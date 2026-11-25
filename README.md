@@ -14,6 +14,16 @@ Model names here are Claude's; substitute your tool's tiers. It is plain markdow
 - AI-only "improve" loops can get worse. [arXiv 2506.11022](https://arxiv.org/abs/2506.11022) reports a 37.6% increase in critical vulnerabilities after five iterations.
 - Review time gets spent on what a linter or a test would catch.
 
+## Why use it
+
+- **A second look from a reviewer who did not write the code.** The reviewer gets a read-only brief with no author claims, so it checks the change instead of the author's story.
+- **Review effort goes where the risk is.** Docs and tests pass on gates alone. Auth, payments, migrations and input parsing get a plan and a stronger reviewer. You do not pay for deep review on a typo fix.
+- **Machines check first.** Tests, linters and CI run before any model reviews, so a review is not spent on what a linter would catch.
+- **No endless fix-and-review spiral.** Rounds are capped. A blocker still open at the cap goes to a person instead of another model pass.
+- **Every finding comes with a reproduction and a severity.** MUST blocks the merge. SHOULD is fixed now only if it is small and tested. CONSIDER never starts another round. Nothing is vague.
+- **Small and portable.** One 2 KB rule file is enough to start. Add the skills and templates when you want them. Plain markdown, any stack, any editor or agent; Supercharger is optional.
+- **Honest about its limits.** Claims carry MEASURED, INFERRED or NOT KNOWN labels. One team's history is not a controlled study, and savings against working without it have not been measured. See [Evidence and limits](#evidence-and-limits).
+
 ## The loop
 
 ```mermaid
