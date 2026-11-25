@@ -76,6 +76,20 @@ Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of C
 - MEASURED, one security-fix loop, before this workflow existed: build 34% of spend, review 32% (38 model calls), audit 20%, fix 15%.
 - INFERRED: cost is driven by calls times carried context, not by output. Levers: short sessions, few subagents (reviewer subagents are the deliberate exception), no screenshots left in context, deterministic checks before AI review.
 
+Readback adds review calls, so it does not minimize total tokens per change. It spends them where a defect is expensive and saves them where it is not. "Reduces" is relative to reviewing every change the same way.
+
+| Lever | What it reduces | Evidence |
+|---|---|---|
+| Cheaper model builds | cost per token on build work | INFERRED. In one security-fix loop, before this workflow existed, build was 34% of spend and review 32%. One case of a stronger model used as builder cost more (no multiplier claimed) |
+| Tiers by path | review calls on docs, tests and copy (T0 none, T1 one, max 2) | By construction; savings NOT KNOWN |
+| Gates before review | review calls spent on failures a test or linter finds | INFERRED |
+| Fresh-context reviewer with a read-only brief | context carried into each review call, because it reads the diff and brief, not the conversation. Trade-off: it has to re-gather context from the repo | INFERRED for cost |
+| Re-review of the fix diff only | context in repeat rounds | INFERRED. The reviewer has read tools, so its context is not bounded by the diff |
+| Round caps | review rounds, and so worst-case spend per change | By construction for the cap itself; calls inside a round are not capped (one review round was 38 calls) |
+| Handoff and a new session per chunk | carried context | MEASURED ratio above; effect of handoffs INFERRED |
+| Short findings format | reviewer output | INFERRED. Output was only 23% of spend for one measured builder, so trimming output moves the total little |
+| Async probe list in the brief | missed async and state bugs per review | MEASURED in the replay (section 8): no extra tokens per review observed (about 104k to 134k either way) |
+
 ## 8. What the evidence does and does not say
 MEASURED items come from three repositories of one team; they show correlation, not cause.
 - MEASURED: 27 of 140 security-sensitive PRs (19%) had a later fix commit rewriting their lines within 7 days, against 10 of 42 feature PRs (24%). Hand-triaged defect rates were 7 of 140 (5%) for security-sensitive and 6 of 42 (14%) for features. These figures do not show security code failing more. Pure additions are invisible to this method, so it undercounts.
