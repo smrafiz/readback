@@ -3,3 +3,6 @@
 *.swp
 .env
 node_modules/
+reports/
+research_notes/
+generated-images/
