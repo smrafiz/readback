@@ -175,7 +175,7 @@ Not for: repos with no tests or CI (the gates have nothing to run), single-model
 
 ## Without Supercharger
 
-Everything here is advice to a model. Nothing forces compliance. If a rule must hold, put the gate in CI and branch protection: required checks, required reviews, no direct pushes to protected branches.
+Everything here is advice to a model. Nothing forces compliance. If a rule must hold, put the gate in CI and branch protection: required checks, required reviews, no direct pushes to protected branches. [docs/enforcement.md](docs/enforcement.md) gives a ruleset, CODEOWNERS, a read-only reviewer agent and local deny rules, and says what each can and cannot stop.
 
 ## With Claude Supercharger
 
