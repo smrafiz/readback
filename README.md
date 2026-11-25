@@ -20,11 +20,17 @@ Pick one route. Using both loads the rule and the skills twice.
 ```
 
 - The plugin loads the rule at the start of every session (startup, clear, compact) and adds the five skills. Skill names carry the plugin name: `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-tier`, `/readback:readback-triage`, `/readback:readback-handoff`.
+<details>
+<summary>Plugin details: scope, teams, updates, private repository</summary>
+
 - Scope: a user-scope install loads the rule in every repository. To limit it to one project, install with `claude plugin install readback@readback-marketplace --scope project`.
 - Teams: each teammate adds the marketplace and installs the plugin themselves, once per clone. A committed `.claude/settings.json` records the project-scope setting but does not load the plugin on its own. To share files that load without a per-person step, use install.sh and commit its output.
 - Updates: auto-update is off by default for third-party marketplaces; turn it on under `/plugin`, Marketplaces. To update by hand, run `/plugin marketplace update readback-marketplace`, or `claude plugin update readback@readback-marketplace`.
 - While the repository is private, Claude Code fetches it with your own git credentials: an SSH key in your agent, or `gh auth login && gh auth setup-git` for HTTPS. If you have no SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
-- Then create `READBACK.md` at the repo root from [templates/PROJECT.md](templates/PROJECT.md) and fill in the tier map.
+
+</details>
+
+Then create `READBACK.md` at the repo root from [templates/PROJECT.md](templates/PROJECT.md) and fill in the tier map.
 
 ### Copy into a project with install.sh
 
@@ -33,6 +39,9 @@ git clone https://github.com/smrafiz/readback
 cd your-project
 ../readback/install.sh
 ```
+
+<details>
+<summary>install.sh options, updating, Windows</summary>
 
 - Default: installs into the current project: `.claude/rules/readback.md`, `.claude/skills/readback-*/`, and a `READBACK.md` from the template if you have none. Commit these files to share them.
 - `--project DIR` targets another project. `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` for every project.
@@ -43,9 +52,16 @@ cd your-project
 - Updating: run `git pull` in the clone, then run `install.sh --force` again. It saves any file you edited as `<file>.bak.<timestamp>` before replacing it. Or run `install.sh --uninstall` and then install again. Without `--force`, an installed file from an older version that you did not edit is reported as "differs, skipped".
 - Windows: untested. `install.sh` is expected to work under Git Bash. The plugin's session-start hook uses `cat` and is untested without Git Bash.
 
+</details>
+
 ### Other agents
 
+<details>
+<summary>Codex, Cursor, Gemini CLI and others</summary>
+
 Automatic install is Claude Code only. For Codex, Cursor, Gemini CLI and other agents that read `AGENTS.md`: run `install.sh --agents` to copy the skills to `.agents/skills` as well, then paste the text of `rules/readback.md` into your `AGENTS.md` or the tool's persistent instructions.
+
+</details>
 
 ### Check that it loaded
 
@@ -71,6 +87,9 @@ Start a new session and ask the model to quote the first line of the readback ru
 
 Readback adds review calls, so it does not minimize total tokens per change. It spends tokens where a defect is expensive and saves them where it is not. Each row says how it works and how well that is known. "Reduces" is relative to reviewing every change the same way.
 
+<details>
+<summary>The table: each lever, what it reduces, and how well that is known</summary>
+
 | Lever (what it maximizes) | What it reduces | Evidence |
 |---|---|---|
 | Cheaper model builds | cost per token on build work | INFERRED. In one security-fix loop, before this workflow existed, build was 34% of spend and review 32%. One case of a stronger model used as builder cost more (no multiplier claimed) |
@@ -81,6 +100,8 @@ Readback adds review calls, so it does not minimize total tokens per change. It 
 | Round caps | review rounds, and so worst-case spend per change; a blocker at the cap goes to a person | By construction for the round cap itself; calls inside a round are not capped (one review round was 38 calls) |
 | Handoff and a new session per chunk | carried context | MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1. That is a token ratio, not spend. The spend evidence is one builder: cache read 50%, cache write 27%, output 23%. Effect of handoffs is INFERRED |
 | Short findings format (severity, reproduction, "skip style") (signal per output token) | reviewer output | INFERRED. Output was only 23% of spend for one measured builder, so trimming output moves the total little |
+
+</details>
 
 The aim is defects caught before merge per unit of review spend. That ratio has not been measured. See [Evidence and limits](#evidence-and-limits).
 
@@ -125,6 +146,9 @@ First run: on your next diff, ask for `readback-tier`. Then run the gates, ask f
 
 ## What is in the box
 
+<details>
+<summary>Files in the repository</summary>
+
 - `rules/readback.md`: the always-loaded rule.
 - `skills/readback-tier`: classify a diff T0, T1 or T2 by path and escalation triggers.
 - `skills/readback-plan`: write the literal test table before building a T2 change.
@@ -138,6 +162,8 @@ First run: on your next diff, ask for `readback-tier`. Then run the gates, ask f
 - `templates/reviewer-brief.md`: the read-only reviewer brief.
 - `templates/issues-list.md`: the issues list that ends every report.
 - [WORKFLOW.md](WORKFLOW.md): the full workflow, cost shape and evidence.
+
+</details>
 
 ## Who it is for
 
@@ -153,7 +179,8 @@ Everything here is advice to a model. Nothing forces compliance. If a rule must 
 
 [Claude Supercharger](https://github.com/smrafiz/claude-supercharger) is an MIT-licensed safety and workflow layer for Claude Code. Most of it is Claude Code hooks: scripts that run outside the model before or after each tool call, prompt and turn, and can deny, ask or add a note. It is not an orchestrator or a sandbox. Readback works without it. Both projects are by the same author. These hooks are registered in Supercharger's Full install mode (the default); Safe mode does not install them.
 
-What it does for this loop:
+<details>
+<summary>What Supercharger does for this loop (table)</summary>
 
 | Loop rule | Supercharger behavior |
 |---|---|
@@ -171,6 +198,8 @@ What it does for this loop:
 | Tier by path, round caps, triage, plan step | Not enforced |
 | "Agents never push" | Not enforced. A plain `git push` is not blocked by default; pushes are logged after they run. A push to a foreign host still gets an ask |
 
+</details>
+
 For hook counts and coverage, see its README and [docs/HOOKS.md](https://github.com/smrafiz/claude-supercharger/blob/master/docs/HOOKS.md). Releases: [github.com/smrafiz/claude-supercharger/releases](https://github.com/smrafiz/claude-supercharger/releases).
 
 ## Evidence and limits
@@ -184,17 +213,47 @@ Details and numbers: [WORKFLOW.md, section 8](WORKFLOW.md#8-what-the-evidence-do
 
 ## FAQ
 
-**Does it work with other models or tools?** The files are plain markdown. Replace Sonnet and Opus with your tool's mid-tier and stronger models; paste the rule where your tool keeps persistent instructions.
+<details>
+<summary>Does it work with other models or tools?</summary>
 
-**What does it cost?** Extra review calls on T1 and T2 changes. INFERRED: cost follows calls times carried context, not output. MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1 (a token ratio, not a spend share); for one builder, spend was cache read 50%, cache write 27%, output 23%. Short sessions and a handoff per chunk are the levers (WORKFLOW.md section 7). Yours will differ.
+The files are plain markdown. Replace Sonnet and Opus with your tool's mid-tier and stronger models; paste the rule where your tool keeps persistent instructions.
 
-**Why capped rounds?** Open-ended AI-only fix loops can add vulnerabilities (arXiv 2506.11022, above). The cap ends the loop at zero MUSTs or hands the open one to a human.
+</details>
 
-**Can T1 use the stronger reviewer?** Yes. Set `T1 reviewer:` in `READBACK.md`. Mid-tier is the default; this team has not measured whether stronger is worth it on ordinary code.
+<details>
+<summary>What does it cost?</summary>
 
-**Does it replace human review?** No. Merge happens on a person's word, and a MUST open at the cap goes to a human.
+Extra review calls on T1 and T2 changes. INFERRED: cost follows calls times carried context, not output. MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1 (a token ratio, not a spend share); for one builder, spend was cache read 50%, cache write 27%, output 23%. Short sessions and a handoff per chunk are the levers (WORKFLOW.md section 7). Yours will differ.
 
-**What is a tier?** A risk class set by file path: T0 docs and tests, T1 features, T2 security-sensitive code. The tier decides the review depth and the round cap.
+</details>
+
+<details>
+<summary>Why capped rounds?</summary>
+
+Open-ended AI-only fix loops can add vulnerabilities (arXiv 2506.11022, above). The cap ends the loop at zero MUSTs or hands the open one to a human.
+
+</details>
+
+<details>
+<summary>Can T1 use the stronger reviewer?</summary>
+
+Yes. Set `T1 reviewer:` in `READBACK.md`. Mid-tier is the default; this team has not measured whether stronger is worth it on ordinary code.
+
+</details>
+
+<details>
+<summary>Does it replace human review?</summary>
+
+No. Merge happens on a person's word, and a MUST open at the cap goes to a human.
+
+</details>
+
+<details>
+<summary>What is a tier?</summary>
+
+A risk class set by file path: T0 docs and tests, T1 features, T2 security-sensitive code. The tier decides the review depth and the round cap.
+
+</details>
 
 ## Contributing
 
