@@ -24,6 +24,23 @@ Model names here are Claude's; substitute your tool's tiers. It is plain markdow
 - **Small and portable.** One 2 KB rule file is enough to start. Add the skills and templates when you want them. Plain markdown, any stack, any editor or agent; Supercharger is optional.
 - **Honest about its limits.** Claims carry MEASURED, INFERRED or NOT KNOWN labels. One team's history is not a controlled study, and savings against working without it have not been measured. See [Evidence and limits](#evidence-and-limits).
 
+## What it optimizes (tokens, cost, output)
+
+Readback adds review calls, so it does not minimize total tokens per change. It spends tokens where a defect is expensive and saves them where it is not. Each row says how it works and how well that is known.
+
+| Lever | Reduces | Maximizes | Evidence |
+|---|---|---|---|
+| Cheaper model builds | cost per token on the largest share of work | | INFERRED. In one measured T2 loop, build was 34% of spend, review 32%, audit 20%, fix 15% |
+| Tiers by path | review calls on docs, tests and small changes (T0 none, T1 one) | review depth on risky paths | By construction; savings NOT KNOWN |
+| Gates before review | review calls spent on failures a test or linter finds | | INFERRED |
+| Fresh-context reviewer with a read-only brief | context carried into each review call, because it reads the diff and brief, not the conversation | defects found per review | INFERRED for cost; fresh context is PUBLISHED as better ([source](https://code.claude.com/docs/en/best-practices)) |
+| Re-review of the fix diff only | context in repeat rounds | | By construction |
+| Round caps | worst-case spend per change; a blocker at the cap goes to a person | | By construction |
+| Handoff and a new session per chunk | carried context, where most cost sits | | MEASURED: cache reads outweighed output about 600 to 1 in long sessions; INFERRED effect |
+| Short findings format (severity, reproduction, "skip style") | reviewer output | signal per output token | INFERRED. Output was only 23% of spend for one measured builder, so trimming output moves the total little |
+
+The aim is defects caught before merge per unit of review spend. That ratio has not been measured. See [Evidence and limits](#evidence-and-limits).
+
 ## The loop
 
 ```mermaid

@@ -71,6 +71,7 @@ Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of C
 ## 7. Cost shape (one team's measurements; yours will differ)
 - MEASURED: in long sessions cache reads outweighed output about 600 to 1; the sessions had 25 to 48 compactions.
 - MEASURED: for one builder agent, the split was cache read 50%, cache write 27%, output 23%.
+- MEASURED, one T2 loop: build 34% of spend, review 32% (38 model calls), audit 20%, fix 15%.
 - INFERRED: cost is driven by calls times carried context, not by output. Levers: short sessions, few subagents, no screenshots left in context, deterministic checks before AI review.
 
 ## 8. What the evidence does and does not say
