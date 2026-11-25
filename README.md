@@ -17,27 +17,27 @@ Model names here are Claude's; substitute your tool's tiers. It is plain markdow
 ## Why use it
 
 - **A second look from a reviewer who did not write the code.** The reviewer gets a read-only brief with no author claims, so it checks the change instead of the author's story.
-- **Review effort goes where the risk is.** Docs and tests pass on gates alone. Auth, payments, migrations and input parsing get a plan and a stronger reviewer. You do not pay for deep review on a typo fix.
+- **Review effort goes where the risk is.** Docs and tests pass on gates alone. Auth, payments, migrations and input parsing get a plan and a stronger reviewer.
 - **Machines check first.** Tests, linters and CI run before any model reviews, so a review is not spent on what a linter would catch.
 - **No endless fix-and-review spiral.** Rounds are capped. A blocker still open at the cap goes to a person instead of another model pass.
-- **Every finding comes with a reproduction and a severity.** MUST blocks the merge. SHOULD is fixed now only if it is small and tested. CONSIDER never starts another round. Nothing is vague.
-- **Small and portable.** One 2 KB rule file is enough to start. Add the skills and templates when you want them. Plain markdown, any stack, any editor or agent; Supercharger is optional.
-- **Honest about its limits.** Claims carry MEASURED, INFERRED or NOT KNOWN labels. One team's history is not a controlled study, and savings against working without it have not been measured. See [Evidence and limits](#evidence-and-limits).
+- **Every MUST and SHOULD comes with a reproduction and a severity; a finding without one is CONSIDER at most.** MUST blocks the merge. SHOULD is fixed now only if it is small and tested. CONSIDER never starts another round.
+- **Small and portable.** The rule file is short; with a READBACK.md path map it is enough to start; until you write the map, the rule's tier list applies. Add the skills and templates when you want them. Plain markdown, any stack, any editor or agent; Supercharger is optional.
+- **Honest about its limits.** Claims carry MEASURED, INFERRED, NOT KNOWN, PUBLISHED or By construction labels. One team's history is not a controlled study, and savings against working without it have not been measured. See [Evidence and limits](#evidence-and-limits).
 
 ## What it optimizes (tokens, cost, output)
 
-Readback adds review calls, so it does not minimize total tokens per change. It spends tokens where a defect is expensive and saves them where it is not. Each row says how it works and how well that is known.
+Readback adds review calls, so it does not minimize total tokens per change. It spends tokens where a defect is expensive and saves them where it is not. Each row says how it works and how well that is known. "Reduces" is relative to reviewing every change the same way.
 
-| Lever | Reduces | Maximizes | Evidence |
-|---|---|---|---|
-| Cheaper model builds | cost per token on the largest share of work | | INFERRED. In one measured T2 loop, build was 34% of spend, review 32%, audit 20%, fix 15% |
-| Tiers by path | review calls on docs, tests and small changes (T0 none, T1 one) | review depth on risky paths | By construction; savings NOT KNOWN |
-| Gates before review | review calls spent on failures a test or linter finds | | INFERRED |
-| Fresh-context reviewer with a read-only brief | context carried into each review call, because it reads the diff and brief, not the conversation | defects found per review | INFERRED for cost; fresh context is PUBLISHED as better ([source](https://code.claude.com/docs/en/best-practices)) |
-| Re-review of the fix diff only | context in repeat rounds | | By construction |
-| Round caps | worst-case spend per change; a blocker at the cap goes to a person | | By construction |
-| Handoff and a new session per chunk | carried context, where most cost sits | | MEASURED: cache reads outweighed output about 600 to 1 in long sessions; INFERRED effect |
-| Short findings format (severity, reproduction, "skip style") | reviewer output | signal per output token | INFERRED. Output was only 23% of spend for one measured builder, so trimming output moves the total little |
+| Lever (what it maximizes) | What it reduces | Evidence |
+|---|---|---|
+| Cheaper model builds | cost per token on build work | INFERRED. In one security-fix loop, before this workflow existed, build was 34% of spend and review 32%. One case of a stronger model used as builder cost more (no multiplier claimed) |
+| Tiers by path (review depth on risky paths) | review calls on docs, tests and copy (T0 none, T1 one, max 2) | By construction; savings NOT KNOWN |
+| Gates before review | review calls spent on failures a test or linter finds | INFERRED |
+| Fresh-context reviewer with a read-only brief (defects found per review) | context carried into each review call, because it reads the diff and brief, not the conversation. Trade-off: it has to re-gather context from the repo, and a resumed reviewer is cheaper per call | INFERRED for cost; fresh context is recommended by Anthropic's best-practices page ([source](https://code.claude.com/docs/en/best-practices)) |
+| Re-review of the fix diff only | context in repeat rounds | INFERRED. The reviewer has read tools, so its context is not bounded by the diff, and no second review was measured |
+| Round caps | review rounds, and so worst-case spend per change; a blocker at the cap goes to a person | By construction for the round cap itself; calls inside a round are not capped (one review round was 38 calls) |
+| Handoff and a new session per chunk | carried context | MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1. That is a token ratio, not spend. The spend evidence is one builder: cache read 50%, cache write 27%, output 23%. Effect of handoffs is INFERRED |
+| Short findings format (severity, reproduction, "skip style") (signal per output token) | reviewer output | INFERRED. Output was only 23% of spend for one measured builder, so trimming output moves the total little |
 
 The aim is defects caught before merge per unit of review spend. That ratio has not been measured. See [Evidence and limits](#evidence-and-limits).
 
@@ -142,7 +142,7 @@ Details and numbers: [WORKFLOW.md, section 8](WORKFLOW.md#8-what-the-evidence-do
 
 **Does it work with other models or tools?** The files are plain markdown. Replace Sonnet and Opus with your tool's mid-tier and stronger models; paste the rule where your tool keeps persistent instructions.
 
-**What does it cost?** Extra review calls on T1 and T2 changes. INFERRED: cost follows calls times carried context, not output. MEASURED: in this team's long sessions, cache reads outweighed output about 600 to 1. Short sessions and a handoff per chunk are the levers (WORKFLOW.md section 7). Yours will differ.
+**What does it cost?** Extra review calls on T1 and T2 changes. INFERRED: cost follows calls times carried context, not output. MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1 (a token ratio, not a spend share); for one builder, spend was cache read 50%, cache write 27%, output 23%. Short sessions and a handoff per chunk are the levers (WORKFLOW.md section 7). Yours will differ.
 
 **Why capped rounds?** Open-ended AI-only fix loops can add vulnerabilities (arXiv 2506.11022, above). The cap ends the loop at zero MUSTs or hands the open one to a human.
 

@@ -69,10 +69,10 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
 Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of CLAUDE.md/AGENTS.md): tier map, `T1 reviewer:`, targeted test, full suite, rendered check, platform CI, domain hunt list.
 
 ## 7. Cost shape (one team's measurements; yours will differ)
-- MEASURED: in long sessions cache reads outweighed output about 600 to 1; the sessions had 25 to 48 compactions.
+- MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1 (a token ratio, not a spend share). Separately, the longest sessions measured had 25 to 48 compactions each.
 - MEASURED: for one builder agent, the split was cache read 50%, cache write 27%, output 23%.
-- MEASURED, one T2 loop: build 34% of spend, review 32% (38 model calls), audit 20%, fix 15%.
-- INFERRED: cost is driven by calls times carried context, not by output. Levers: short sessions, few subagents, no screenshots left in context, deterministic checks before AI review.
+- MEASURED, one security-fix loop, before this workflow existed: build 34% of spend, review 32% (38 model calls), audit 20%, fix 15%.
+- INFERRED: cost is driven by calls times carried context, not by output. Levers: short sessions, few subagents (reviewer subagents are the deliberate exception), no screenshots left in context, deterministic checks before AI review.
 
 ## 8. What the evidence does and does not say
 MEASURED items come from three repositories of one team; they show correlation, not cause.
