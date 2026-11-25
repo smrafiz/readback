@@ -136,6 +136,29 @@ These slow an agent down but don't stop a determined or confused one. Claude Cod
 - **"Every fix has a test that fails without it"** has no automated check yet. Use the manual worktree procedure in [deferred.md](deferred.md), section 1.
 - **Claude Code's sandbox, or a dev container without your credentials,** is the strongest local option, because the agent then has no write token to misuse. Setting either up is outside readback's scope.
 
+## With Claude Supercharger
+
+[Claude Supercharger](https://github.com/smrafiz/claude-supercharger) is an MIT-licensed safety and workflow layer for Claude Code, by the same author as readback. Most of it is Claude Code hooks: scripts that run outside the model before or after each tool call, prompt and turn, and can deny, ask or add a note.
+- It is not an orchestrator or a sandbox.
+- Readback works without it.
+- These hooks are registered in its Full install mode (the default); Safe mode does not install them.
+
+| Loop rule | Supercharger behavior |
+|---|---|
+| Gates before "done" | Blocks the stop when `.claude/verify.sh` fails within its 10s budget (raise with `SUPERCHARGER_VERIFY_BUDGET_S`); releases after repeated blocks on an unchanged tree. Opt-in: you add the script |
+| Claim matches evidence | Blocks a "tests pass" claim against a failing last run; a claim with no run only gets a note |
+| Tests not weakened | Asks on skipped tests, removed assertions, loosened lint config |
+| Exit code not masked | Asks on `pytest \|\| true` and `; exit 0` |
+| No hook bypass | Blocks `--no-verify` on commit and push |
+| No history rewrite | Blocks force-push to protected branches; asks on `--force` to other branches (`--force-with-lease` is allowed) |
+| Push only to origin's host | Asks on a foreign remote or host |
+| Merge on a person's word | The GitHub MCP `merge_pull_request` is denied by default, as are `push_files` and similar writes to main, master or production. The `gh pr merge` approval-code gate is off by default |
+| Read-only review | `/sc-readonly` blocks edits and mutating commands while on; Bash coverage is best-effort |
+| Tier by path, round caps, triage, plan step | Not enforced |
+| "Agents never push" | Not enforced. A plain `git push` is not blocked by default; pushes are logged after they run. A push to a foreign host still gets an ask |
+
+For hook counts and coverage, see its README and [docs/HOOKS.md](https://github.com/smrafiz/claude-supercharger/blob/master/docs/HOOKS.md).
+
 Sources:
 - GitHub REST docs, "Create a repository ruleset";
 - GitHub docs, "About code owners";
