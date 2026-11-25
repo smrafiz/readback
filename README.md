@@ -64,8 +64,8 @@ Start a new session and ask the model to quote the first line of the readback ru
 - **Machines check first.** Tests, linters and CI run before any model reviews, so a review is not spent on what a linter would catch.
 - **No endless fix-and-review spiral.** Rounds are capped. A blocker still open at the cap goes to a person instead of another model pass.
 - **Every MUST and SHOULD comes with a reproduction and a severity; a finding without one is CONSIDER at most.** MUST blocks the merge. SHOULD is fixed now only if it is small and tested. CONSIDER never starts another round.
-- **Small and portable.** The rule file is short; with a READBACK.md path map it is enough to start; until you write the map, the rule's tier list applies. Add the skills and templates when you want them. Plain markdown, any stack, any editor or agent; Supercharger is optional.
-- **Honest about its limits.** Claims carry MEASURED, INFERRED, NOT KNOWN, PUBLISHED or By construction labels. One team's history is not a controlled study, and savings against working without it have not been measured. See [Evidence and limits](#evidence-and-limits).
+- **Small and portable.** The rule file is short. With a READBACK.md path map it is enough to start; until you write the map, the rule's tier list applies. Add the skills and templates when you want them. Plain markdown, any stack, any editor or agent; Supercharger is optional.
+- **Limits are labeled.** Claims carry MEASURED, INFERRED, NOT KNOWN, PUBLISHED or By construction labels. One team's history is not a controlled study, and savings against working without it have not been measured. See [Evidence and limits](#evidence-and-limits).
 
 ## What it optimizes (tokens, cost, output)
 
