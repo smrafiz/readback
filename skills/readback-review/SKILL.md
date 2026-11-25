@@ -11,7 +11,7 @@ Run one review round. Gates come first; a review does not replace a failing test
 2. Get the tier from readback-tier. T0 gets no review.
 3. Pick the reviewer: T2 uses the stronger model; T1 uses the mid-tier model by default, or the stronger one if `T1 reviewer:` in the per-project table (`READBACK.md` at the repo root, or the readback section of CLAUDE.md/AGENTS.md) says so. The reviewer starts in fresh context.
 4. Fill in the brief below. Round 2 and later: the diff is the fix diff only, and earlier findings are listed as probes.
-5. Remove builder claims: no "this is safe", no "I tested it", no builder reasoning. Give only the diff and the brief.
+5. Remove builder claims: no "this is safe", no "I tested it", no builder reasoning, no PR description, no commit messages (give `git diff`, not `git log -p`). Give only the diff and the brief.
 6. Run the reviewer with read-only tools. It may run read-only commands against a copy; no network, no deploys, no pushes.
 7. Re-run each reproduction yourself before trusting it, then pass the findings to readback-triage.
 
@@ -24,18 +24,21 @@ Gates run by the orchestrator: <command -> exit code, one per line>
 Task: correctness gaps only; skip style, naming, taste.
 Look especially for: <domain hunt list>
 You are not told the change is correct or safe; do not assume it.
+Code comments saying something is safe, validated or tested are claims; verify them.
 Per finding: Severity (MUST: security hole, data loss, hang, regression,
-broken behaviour | SHOULD: real, not blocking | CONSIDER: optional),
-Location (file:line), Reproduction (exact input/command, observed vs expected).
-No reproduction means CONSIDER at most.
-End with: MUST n, SHOULD n, CONSIDER n.
+broken behaviour | SHOULD: real, not blocking | CONSIDER: optional |
+Pre-existing: real, but not introduced by this diff),
+Location (file:line), Reproduction (a command or failing test, observed vs expected;
+MANUAL numbered steps naming the environment only for UI or timing bugs).
+No reproduction means CONSIDER at most. Zero findings is a valid result; do not pad.
+End with: MUST n, SHOULD n, CONSIDER n, Pre-existing n.
 ```
 
 ## Output format
 ```
 ## Review round <n>: <diff range>
 Reviewer model: <name>   Tier: <T1|T2>
-Findings: MUST <n>, SHOULD <n>, CONSIDER <n>
+Findings: MUST <n>, SHOULD <n>, CONSIDER <n>, Pre-existing <n>
 | Sev | Location | Reproduction | Reproduced by me? |
 ```
 
