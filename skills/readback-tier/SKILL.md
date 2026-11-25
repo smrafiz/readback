@@ -11,11 +11,13 @@ Tiers are set by path and by what the diff adds, never by the author's opinion.
 2. Define `<base>` as the merge-base with the target branch (`git merge-base HEAD <target>`).
 3. List changed files: `git diff --name-only <base>`, plus `git status --short` for uncommitted and untracked files.
 4. Match each file to the map. The change takes the highest tier of any file.
-5. Scan the added lines for escalation triggers. Any hit raises T1 to T2:
+5. Scan the added lines for escalation triggers: the `Escalation triggers` row of the per-project table if filled in (it replaces the defaults), else the defaults below. Any hit raises T1 to T2:
    - a new regular expression
    - a new loop over input you do not control
    - a new timeout or time budget
    - a new exemption, allowlist or bypass
+   - new concurrency: a task, thread, spawn or async callback
+   - new shared mutable state, a state machine, or a handler that can re-enter during its own update
 6. A diff that deletes, skips or weakens tests is T1 at least, even when the files sit under a T0 path.
 7. A person may raise a tier, never lower it. The builder cannot lower one.
 

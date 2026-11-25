@@ -27,9 +27,9 @@ Name the model in every agent brief. A wrong default (for example the stronger m
 - **T0** docs, tests, copy: automated gates only. A diff that deletes, skips or weakens tests is T1 at least.
 - **T1** features, tools, refactors: one fresh review per chunk of work.
 - **T2** auth, payments, security checks, data migrations, input parsing, CI/deploy: plan first, gates, reviews.
-- A T1 change that adds a regex, an input loop, a timeout or an exemption is treated as T2. A person may raise a tier, never lower it.
+- A T1 change that adds a regex, an input loop, a timeout, an exemption, or concurrency or shared state (a task, thread, spawn or async callback; shared mutable state; a state machine or re-entrant handler) is treated as T2 (defaults; a filled-in `Escalation triggers` row in READBACK.md replaces them). A person may raise a tier, never lower it.
 
-Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a human.
+Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a person, who picks one: waive the cap for one more round on the fix diff only (a narrow fix with a test that fails without it), split or re-plan the chunk, or accept the risk in writing. Record each waiver in the issues list. No fix merges unreviewed unless a person waived its review in writing.
 
 ## 4. The loop
 | Step | What | Skill |
@@ -46,7 +46,7 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
 
 1. **Plan (T2 only):** a table of literal inputs and the expected result, written before building.
 2. **Build** against the table. Fixes add code rather than rewrite it (INFERRED: rewrites give new defects room). Each fix gets a test that fails without it.
-3. **Gates:** targeted tests every step; full suite at merge or milestone, run unpiped with the exit code checked; linter; CI on every platform you ship to (INFERRED: pull-request CI often skips some, so trigger it by hand).
+3. **Gates:** targeted tests every step; full suite at merge or milestone, run unpiped with the exit code checked; linter; CI on every platform you ship to (INFERRED: pull-request CI often skips some, so trigger it by hand). The orchestrating session runs the gates, not the reviewer: a read-only reviewer may be unable to run the build. Pass each command and its exit code into the brief.
 4. **Review** with a read-only brief: "correctness gaps only, skip style", no author claims, a reproduction for every finding. The reviewer may run read-only commands against a copy; no network, no deploys, no pushes.
 5. **Triage:**
    - MUST (security hole, data loss, hang, regression, broken behaviour) blocks merge.

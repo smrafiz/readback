@@ -11,7 +11,7 @@ The builder and orchestrator read this. Give the reviewer only the brief, not th
 | Rendered check | | open the page on the dev server; screenshot |
 | Platform CI | | how to trigger every OS / browser job that pull-request CI skips |
 | Domain hunt list | | the 5 mistakes this codebase makes most (e.g. missing auth check, missing escaping) |
-| Escalation triggers | | regex, input loop, timeout, exemption (defaults; add your own) |
+| Escalation triggers | | regex, input loop, timeout, exemption, task/spawn/async callback, shared mutable state, state machine (defaults; your list replaces them, so keep the ones you still want) |
 | Test-weakening rule | | a diff that deletes, skips or weakens tests is T1 at least, even under `tests/**` (T0) |
 | Models | | builder: Sonnet; reviewer/planner: Opus (substitute equivalents) |
 
