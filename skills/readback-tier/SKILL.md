@@ -18,6 +18,19 @@ Tiers are set by path and by what the diff adds, never by the author's opinion.
    - a new exemption, allowlist or bypass
    - new concurrency: a task, thread, spawn or async callback
    - new shared mutable state, a state machine, or a handler that can re-enter during its own update
+   Deterministic first pass (a hit raises the tier; no hit lowers nothing, so still read the diff for loops over input and state machines, which grep cannot see):
+   ```
+   added()   { git diff -U0 <base> | grep -E '^\+([^+]|$)'; }
+   removed() { git diff -U0 <base> | grep -E '^-([^-]|$)'; }
+   added | grep -nE 'Regex::new|regex!|re\.compile|new RegExp|Pattern\.compile|regexp\.(Must)?Compile'   # regex
+   added | grep -niE 'timeout|deadline|setTimeout|setInterval|Duration::from|time\.sleep|asyncio\.sleep'  # timeout
+   added | grep -niE 'allowlist|whitelist|bypass|exempt|skip_auth|noqa|eslint-disable|#\[allow|@SuppressWarnings'  # exemption
+   added | grep -nE 'async |await|spawn|thread::|go func|Promise|asyncio|Task\.Run|addEventListener|\.on\('  # concurrency
+   added | grep -nE 'Mutex|RwLock|RefCell|Rc<|Arc<|[Aa]tomic|static mut|lazy_static|OnceCell|global '  # shared state
+   added | grep -nE '\.skip\(|xit\(|xdescribe\(|@pytest\.mark\.skip|#\[ignore\]|t\.Skip|@Disabled'  # skipped tests -> T1 at least
+   removed | grep -nE 'fn test_|#\[test\]|def test_|\bit\(|\btest\(|@Test'  # deleted tests -> T1 at least
+   ```
+   Adjust the patterns to your stack in the per-project table's `Escalation triggers` row.
 6. A diff that deletes, skips or weakens tests is T1 at least, even when the files sit under a T0 path.
 7. A person may raise a tier, never lower it. The builder cannot lower one.
 

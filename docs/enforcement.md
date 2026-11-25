@@ -1,0 +1,142 @@
+# Enforcing readback's rules
+
+Readback's rules are text a model reads. A model can ignore text, and in practice one did: an agent pushed to origin unasked. This page lists the controls that turn the rules most worth enforcing into checks something else performs, strongest first.
+
+| Rule | Strongest control | Where |
+|---|---|---|
+| Agents never push to protected branches | GitHub ruleset | Server |
+| Merge only on a person's word | Ruleset requiring an approval, plus a separate identity for the agent | Server |
+| Gates pass before merge | Ruleset requiring status checks | Server |
+| T2 paths get a person's review | CODEOWNERS plus a ruleset requiring code-owner review | Server |
+| Reviewer is read-only | Reviewer agent with no write or shell tools | Claude Code |
+| Agents don't push at all | Deny rules plus a Claude Code hook (both bypassable; see below) | Local |
+
+Only the server-side controls stop an agent that holds a write token. Everything local is a speed bump.
+
+## 1. GitHub ruleset (server-side)
+
+**Availability.** Rulesets work on public repositories on any plan. Private repositories need GitHub Pro, Team or Enterprise. On a Free private repository the API answers `403: Upgrade to GitHub Pro or make this repository public`. Branch protection rules have the same plan limits for private repositories.
+
+Rules a ruleset can apply to the default branch:
+
+- **`pull_request`:** changes must arrive through a PR, with the given number of approvals.
+- **`required_status_checks`:** named CI checks must pass. `strict` means the branch must be up to date with the base first.
+- **`non_fast_forward`:** no force pushes.
+- **`deletion`:** the branch can't be deleted.
+- **`bypass_actors: []`:** nobody, admins included, can skip the rules. Add an actor here only on purpose.
+
+`ruleset.json` (field names checked against GitHub's REST docs, "Create a repository ruleset"):
+
+```json
+{
+  "name": "readback: protect default branch",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "pull_request", "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": true,
+        "require_last_push_approval": true,
+        "required_review_thread_resolution": false } },
+    { "type": "required_status_checks", "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [ { "context": "<your CI check name>" } ] } }
+  ]
+}
+```
+
+Apply it with:
+
+```
+gh api repos/OWNER/REPO/rulesets --method POST --input ruleset.json
+```
+
+For `context`, use the check name exactly as the PR's checks list shows it (for this repository's workflow, for example, `install-tests (ubuntu-latest, bash)`). Add one entry per required check.
+
+`require_last_push_approval` means someone other than the person who pushed last must approve. Without it, an agent could push a change after you approved.
+
+## 2. Give the agent its own identity
+
+GitHub enforces the rules above per account. If the agent runs `git` and `gh` as **you**, GitHub cannot tell its pushes, PRs and merges from yours:
+
+- With a required approval, you can't approve PRs the agent opened as you, because GitHub doesn't let a PR's author approve it. You'd have to lower the count to 0, and then the agent can merge alone.
+- Without a required approval, anything you can merge, the agent can merge.
+
+What works:
+
+- **A separate account or GitHub App for the agent**, given write access to the repository and **not** listed in `bypass_actors`. The agent pushes branches and opens PRs as that identity. You approve and merge as yourself.
+- In the agent's environment, authenticate `gh` and git with that identity only, so your own credentials aren't available to it.
+
+A fine-grained personal access token from *your* account is still you, so it doesn't separate the two identities. It does limit which repositories and permissions the agent has, which is still worth doing.
+
+In the repository settings, leave "Allow GitHub Actions to create and approve pull requests" off, so a workflow can't approve the agent's PR for it.
+
+## 3. CODEOWNERS for T2 paths (server-side)
+
+`.github/CODEOWNERS` names who must approve changes under the listed paths:
+
+```
+# T2 paths: a person must approve
+/auth/        @your-handle
+/payments/    @your-handle
+/migrations/  @your-handle
+/.github/     @your-handle
+```
+
+Match it to the T2 paths in your `READBACK.md`. It takes effect through `require_code_owner_review: true` in the ruleset above.
+- The file is read from the base branch, so a PR can't change who reviews it.
+- The last matching pattern wins.
+- Owners need write access to the repository.
+
+## 4. Read-only reviewer (Claude Code)
+
+A reviewer agent that has no tool to write with can't write. Define it in `.claude/agents/readback-reviewer.md`:
+
+```markdown
+---
+name: readback-reviewer
+description: Fresh-context, read-only reviewer for readback-review rounds.
+tools: Read, Grep, Glob
+model: opus
+---
+Follow the brief you are given. Report findings only; never edit.
+```
+
+With no `Bash`, the reviewer can't run commands, so the orchestrator must run the gates, compute the diff, and pass both in the brief. Readback's rule already says the orchestrator runs the gates. If the reviewer needs to run read-only probes, give it `Bash` and accept that only the local layer below stops it from writing.
+
+Use `model: opus` for T2 reviews. For T1, a second definition with your mid-tier model, or `model: inherit`, follows `T1 reviewer:` in `READBACK.md`.
+
+## 5. Local guards (bypassable)
+
+These slow an agent down but don't stop a determined or confused one. Claude Code's own documentation says permission rules are not a security boundary.
+
+**Deny rules** in `.claude/settings.json`:
+
+```json
+{ "permissions": { "deny": [ "Bash(git push *)", "Bash(gh pr merge *)" ] } }
+```
+
+- These rules match the command as written. `git -C . push`, `git -c x=y push`, `sh -c 'git push'` and `/usr/bin/git push` all get past `Bash(git push *)`.
+- They do apply inside compound commands and subshells.
+- They apply to subagents too.
+- A plugin can't ship these rules for you; add them to your own settings.
+
+**A PreToolUse hook** sees the full command and can match `git ... push` anywhere in it. That catches more forms than a deny rule, but it is still pattern matching. Claude Code's hooks reference documents the input format and how to block (exit code 2). Readback doesn't ship such a hook, because a plugin's hooks load for everyone who installs it.
+
+**Git hooks** (pre-commit, pre-push) are skipped with `--no-verify`. If you use them, deny `--no-verify` in the hook or rules above.
+
+## What this does not cover
+
+- **Round caps** have no server-side counter. Triage records `Triage round <n> of <cap>` and any waivers; check them in the handoff note. A counting Action is deferred; see [deferred.md](deferred.md).
+- **"Every fix has a test that fails without it"** has no automated check yet. Use the manual worktree procedure in [deferred.md](deferred.md), section 1.
+- **Claude Code's sandbox, or a dev container without your credentials,** is the strongest local option, because the agent then has no write token to misuse. Setting either up is outside readback's scope.
+
+Sources:
+- GitHub REST docs, "Create a repository ruleset";
+- GitHub docs, "About code owners";
+- Claude Code docs: permissions (deny rules, and their statement that the rules are not a security boundary), sub-agents (`tools`, `model`), hooks.
