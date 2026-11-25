@@ -1,0 +1,42 @@
+---
+name: readback-review
+description: Use after the gates pass on a T1 or T2 chunk to build the read-only reviewer brief and run a fresh-context reviewer for one round.
+---
+# readback-review
+
+Run one review round. Gates come first; a review does not replace a failing test.
+
+## Steps
+1. Confirm the gates passed (targeted tests, linter, full suite at merge). If not, stop and fix them.
+2. Get the tier from readback-tier. T0 gets no review.
+3. Pick the reviewer: T2 uses the stronger model; T1 uses the mid-tier model by default, or the stronger one if `T1 reviewer:` in the per-project table (`READBACK.md` at the repo root, or the readback section of CLAUDE.md/AGENTS.md) says so. The reviewer starts in fresh context.
+4. Fill in the brief below. Round 2 and later: the diff is the fix diff only, and earlier findings are listed as probes.
+5. Remove builder claims: no "this is safe", no "I tested it", no builder reasoning. Give only the diff and the brief.
+6. Run the reviewer with read-only tools. It may run read-only commands against a copy; no network, no deploys, no pushes.
+7. Re-run each reproduction yourself before trusting it, then pass the findings to readback-triage.
+
+## Reviewer brief (paste into the reviewer)
+```
+Model: <name>   Mode: READ-ONLY (no edits; read-only probes on a copy; no network, deploy or push)
+Scope: diff <base>..<head>   Tier: <T1|T2>   Round: <n>
+Prior findings to re-probe: <list or none>
+Task: correctness gaps only; skip style, naming, taste.
+Look especially for: <domain hunt list>
+You are not told the change is correct or safe; do not assume it.
+Per finding: Severity (MUST: security hole, data loss, hang, regression,
+broken behaviour | SHOULD: real, not blocking | CONSIDER: optional),
+Location (file:line), Reproduction (exact input/command, observed vs expected).
+No reproduction means CONSIDER at most.
+End with: MUST n, SHOULD n, CONSIDER n.
+```
+
+## Output format
+```
+## Review round <n>: <diff range>
+Reviewer model: <name>   Tier: <T1|T2>
+Findings: MUST <n>, SHOULD <n>, CONSIDER <n>
+| Sev | Location | Reproduction | Reproduced by me? |
+```
+
+## Rules
+- The reviewer never edits. The builder never reviews its own work.

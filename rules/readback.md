@@ -1,0 +1,11 @@
+# Readback workflow
+- Models: a mid-tier model builds (Sonnet or equivalent; stronger = Opus or equivalent). T2 reviews, security work, audits, plans and research use the stronger model; T1 gets one fresh-context review by the mid-tier model by default, or the stronger model if the team chooses (`T1 reviewer:` in READBACK.md). Name the model in every agent brief.
+- Tiers come from the path map in READBACK.md at the repo root (or a section of CLAUDE.md/AGENTS.md), never from the builder's opinion. A person may raise a tier, never lower it. T0 docs/tests/copy: gates only. T1 features/refactors. T2 auth, payments, security checks, migrations, input parsing, CI/deploy: plan first, gates, review. A T1 diff that adds a regex, an input loop, a timeout or an exemption becomes T2; a diff that deletes, skips or weakens tests is T1 at least.
+- Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a human.
+- Gates run before any AI review: targeted tests each step, full suite at merge, linter, CI on every platform shipped. Run unpiped and check the exit code.
+- Reviewer brief: read-only, no builder claims, "correctness gaps only, skip style", MUST/SHOULD/CONSIDER, a reproduction per finding. MUST (security hole, data loss, hang, regression, broken behaviour) blocks merge. SHOULD is fixed now only if about 10 added lines with its own test, else the issues list. CONSIDER never starts a round.
+- Fixes add code rather than rewrite; each has a test that fails without it.
+- UI work: "fixed" needs the rendered page, else "unknown". Every claim names its environment.
+- Agents never push. Before a push, a person runs `git show --stat`, or the agent reports its output and waits. Commit named paths (`git commit --only`).
+- One step at a time: report evidence, wait for "go". New session per PR or chunk, with a handoff note.
+- End every reply that reports work with an issues list: broken, risky, not done, not checked.

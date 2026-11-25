@@ -1,0 +1,83 @@
+# Readback: a build-and-review workflow for AI-assisted development
+
+Works for any stack. Stack-specific parts live in one per-project table (section 6, `templates/PROJECT.md`, kept as `READBACK.md` at the repo root).
+
+Model names: this document says Sonnet (mid-tier, builds) and Opus (stronger, reviews and plans). Substitute the equivalent tiers of whatever tool you use.
+
+## 1. Principles
+1. A fresh-context reviewer, ideally stronger for T2. A reviewer who has not seen the author's reasoning is the point. PUBLISHED: Anthropic's Claude Code best-practices page recommends a fresh-context reviewer; arXiv 2603.18740 found that telling a reviewer a change is safe lowers detection (one model, Claude Opus 4.5, dropped only 6.9%; most dropped 16 to 60 points).
+2. Machines check first. Tests, linters and CI come before any AI review. A review spent on something a linter would catch is wasted.
+3. Review effort follows risk, not diff size, and is decided by file path, not by the author.
+4. Rounds are capped. PUBLISHED: arXiv 2506.11022 reports a 37.6% increase in critical vulnerabilities after five iterations of AI-only "improve" rounds. Stop at zero blockers or at the cap, then ask a human.
+5. "Done" means verified on the surface the user sees, in a named environment.
+
+## 2. Roles
+| Role | Does | Model class |
+|---|---|---|
+| Builder | writes code and tests | Sonnet |
+| T2 reviewer / security / audit | read-only review, fresh context | Opus |
+| T1 reviewer | one read-only review, fresh context | Sonnet by default, Opus if the team chooses |
+| Planner / researcher | design, test table, research | Opus |
+
+T2 reviews, security work, audits, plans and research use the stronger model; T1 gets one fresh-context review by the mid-tier model by default, or the stronger model if the team chooses (`T1 reviewer:` in READBACK.md).
+
+Name the model in every agent brief. A wrong default (for example the stronger model as builder) costs more; this team measured one such case, and the multiplier is not claimed here.
+
+## 3. Risk tiers (path map, set once per project)
+- **T0** docs, tests, copy: automated gates only. A diff that deletes, skips or weakens tests is T1 at least.
+- **T1** features, tools, refactors: one fresh review per chunk of work.
+- **T2** auth, payments, security checks, data migrations, input parsing, CI/deploy: plan first, gates, reviews.
+- A T1 change that adds a regex, an input loop, a timeout or an exemption is treated as T2. A person may raise a tier, never lower it.
+
+Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a human.
+
+## 4. The loop
+| Step | What | Skill |
+|---|---|---|
+| 0 | Classify the diff by path | readback-tier |
+| 1 | Plan (T2): literal test table before building | readback-plan |
+| 2 | Build against the table | |
+| 3 | Gates: tests, linter, CI | |
+| 4 | Review with a read-only brief | readback-review |
+| 5 | Triage, caps, issues list | readback-triage |
+| 6 | Re-review the fix diff only; repeat 5 | readback-review |
+| 7 | Merge on a person's word | |
+| 8 | Handoff, new session | readback-handoff |
+
+1. **Plan (T2 only):** a table of literal inputs and the expected result, written before building.
+2. **Build** against the table. Fixes add code rather than rewrite it (INFERRED: rewrites give new defects room). Each fix gets a test that fails without it.
+3. **Gates:** targeted tests every step; full suite at merge or milestone, run unpiped with the exit code checked; linter; CI on every platform you ship to (INFERRED: pull-request CI often skips some, so trigger it by hand).
+4. **Review** with a read-only brief: "correctness gaps only, skip style", no author claims, a reproduction for every finding. The reviewer may run read-only commands against a copy; no network, no deploys, no pushes.
+5. **Triage:**
+   - MUST (security hole, data loss, hang, regression, broken behaviour) blocks merge.
+   - SHOULD is fixed now only if tiny (INFERRED threshold: about 10 added lines) and tested; otherwise it goes on the issues list.
+   - CONSIDER never triggers another round.
+6. **Re-review** only the fix diff, with the earlier findings as probes, within the caps above.
+7. **Merge** on a person's say-so. Before a release, one batch review of the risky changes merged since the last one.
+
+## 5. Working rules
+- One step at a time: report evidence, wait for "go".
+- Every claim of "fixed" names its environment (local, staging, prod). Check pending migrations or missing tokens before claiming a staging fix.
+- UI work needs a look at the real rendered page (browser or screenshot); otherwise the claim is "unknown".
+- Commit named paths (`git commit --only <paths>`), and check `git show --stat` before pushing: shared checkouts have swept other people's work into commits. A person runs the check, or the agent reports the `git show --stat` output and waits.
+- Agents never push.
+- Start a new session per PR or chunk and leave a handoff note. Long sessions (dozens of compactions) are where most of the cost goes.
+- Every reply that reports work ends with an issues list: what is broken, risky, not done or not checked (`templates/issues-list.md`).
+- Optional local model policy: see the commented example in `templates/PROJECT.md`.
+
+## 6. Per-project table
+Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of CLAUDE.md/AGENTS.md): tier map, `T1 reviewer:`, targeted test, full suite, rendered check, platform CI, domain hunt list.
+
+## 7. Cost shape (one team's measurements; yours will differ)
+- MEASURED: in long sessions cache reads outweighed output about 600 to 1; the sessions had 25 to 48 compactions.
+- MEASURED: for one builder agent, the split was cache read 50%, cache write 27%, output 23%.
+- INFERRED: cost is driven by calls times carried context, not by output. Levers: short sessions, few subagents, no screenshots left in context, deterministic checks before AI review.
+
+## 8. What the evidence does and does not say
+MEASURED items come from three repositories of one team; they show correlation, not cause.
+- MEASURED: 27 of 140 security-sensitive PRs (19%) had a later fix commit rewriting their lines within 7 days, against 10 of 42 feature PRs (24%). Hand-triaged defect rates were 7 of 140 (5%) for security-sensitive and 6 of 42 (14%) for features. These figures do not show security code failing more. Pure additions are invisible to this method, so it undercounts.
+- MEASURED: a fresh-agent review of about 12 merged security-sensitive PRs led to fix commits on 11 of them, mostly incomplete-coverage gaps plus 3 true defects. INFERRED: defects in that kind of code are silent, so organic defect rates mostly measure detection effort.
+- MEASURED: about 10 of 44 PRs with fix follow-ups were platform-specific breakages, on a platform job that did not run on pull requests. A deterministic gate existed and was not in the PR path.
+- MEASURED: 0 fix follow-ups in 50 docs PRs, so reviewing docs has no measured target.
+- NOT KNOWN: whether a top-tier reviewer beats a mid-tier one on ordinary (non-security) code. There was no mid-tier reviewer comparison. Start mid-tier for T1 and measure what slips through.
+- NOT KNOWN: the value of the plan step.

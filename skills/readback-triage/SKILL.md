@@ -1,0 +1,39 @@
+---
+name: readback-triage
+description: Use after a review round to sort findings into MUST/SHOULD/CONSIDER, apply the round caps, and produce the issues list.
+---
+# readback-triage
+
+Decide what happens to each finding. Only a MUST starts another round.
+
+## Steps
+1. For each finding, confirm the reproduction fails now. If it does not reproduce, drop it and say so.
+2. Classify:
+   - MUST: security hole, data loss, hang, regression, broken behaviour. Blocks merge.
+   - SHOULD: real, not blocking. Fix now only if about 10 added lines and it gets its own test; otherwise issues list.
+   - CONSIDER: optional. Issues list only.
+3. Order the fixes for each MUST and accepted SHOULD. A fix adds code and a test that fails without it; no rewrites of surrounding code.
+4. Apply the round caps below. If another round is due, run readback-review on the fix diff only, with earlier findings as probes.
+5. At zero MUSTs, stop and write the issues list.
+
+## Round caps
+Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a human.
+
+## Output format
+```
+## Triage round <n> of <cap>
+MUST: <n> -> fix list: ...
+SHOULD fixed now: ...   SHOULD deferred: ...
+CONSIDER: ...
+Decision: <another round | merge-ready, awaiting a person | escalate to human>
+
+## Issues
+- BROKEN: <fails now>. Fix: <what, or "not done">.
+- RISK: <fails later>. Fix: <...>
+- NOT DONE: <unbuilt or skipped>. Fix: <...>
+- UNKNOWN: <not checked, and why>. Fix: <how to check>
+(one line each; name the environment; if none, write "None.")
+```
+
+## Rules
+- Merge only on a person's say-so.
