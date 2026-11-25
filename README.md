@@ -8,6 +8,8 @@ In aviation, a readback is the instruction repeated back and confirmed before an
 
 Model names here are Claude's; substitute your tool's tiers. It is plain markdown: a rule file, five skills and three templates, plus a plugin manifest and an install script. No runtime, no dependencies.
 
+Lines in bold that start with "Show:" expand when clicked. The FAQ questions expand too.
+
 ## Install
 
 Pick one route. Using both loads the rule and the skills twice.
@@ -21,7 +23,7 @@ Pick one route. Using both loads the rule and the skills twice.
 
 - The plugin loads the rule at the start of every session (startup, clear, compact) and adds the five skills. Skill names carry the plugin name: `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-tier`, `/readback:readback-triage`, `/readback:readback-handoff`.
 <details>
-<summary>Plugin details: scope, teams, updates, private repository</summary>
+<summary><b>Show: plugin details (scope, teams, updates, private repository)</b></summary>
 
 - Scope: a user-scope install loads the rule in every repository. To limit it to one project, install with `claude plugin install readback@readback-marketplace --scope project`.
 - Teams: each teammate adds the marketplace and installs the plugin themselves, once per clone. A committed `.claude/settings.json` records the project-scope setting but does not load the plugin on its own. To share files that load without a per-person step, use install.sh and commit its output.
@@ -41,7 +43,7 @@ cd your-project
 ```
 
 <details>
-<summary>install.sh options, updating, Windows</summary>
+<summary><b>Show: install.sh options, updating, Windows</b></summary>
 
 - Default: installs into the current project: `.claude/rules/readback.md`, `.claude/skills/readback-*/`, and a `READBACK.md` from the template if you have none. Commit these files to share them.
 - `--project DIR` targets another project. `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` for every project.
@@ -57,7 +59,7 @@ cd your-project
 ### Other agents
 
 <details>
-<summary>Codex, Cursor, Gemini CLI and others</summary>
+<summary><b>Show: Codex, Cursor, Gemini CLI and others</b></summary>
 
 Automatic install is Claude Code only. For Codex, Cursor, Gemini CLI and other agents that read `AGENTS.md`: run `install.sh --agents` to copy the skills to `.agents/skills` as well, then paste the text of `rules/readback.md` into your `AGENTS.md` or the tool's persistent instructions.
 
@@ -88,7 +90,7 @@ Start a new session and ask the model to quote the first line of the readback ru
 Readback adds review calls, so it does not minimize total tokens per change. It spends tokens where a defect is expensive and saves them where it is not. Each row says how it works and how well that is known. "Reduces" is relative to reviewing every change the same way.
 
 <details>
-<summary>The table: each lever, what it reduces, and how well that is known</summary>
+<summary><b>Show: the table of levers, what each reduces and how well that is known</b></summary>
 
 | Lever (what it maximizes) | What it reduces | Evidence |
 |---|---|---|
@@ -147,7 +149,7 @@ First run: on your next diff, ask for `readback-tier`. Then run the gates, ask f
 ## What is in the box
 
 <details>
-<summary>Files in the repository</summary>
+<summary><b>Show: Files in the repository</b></summary>
 
 - `rules/readback.md`: the always-loaded rule.
 - `skills/readback-tier`: classify a diff T0, T1 or T2 by path and escalation triggers.
@@ -180,7 +182,7 @@ Everything here is advice to a model. Nothing forces compliance. If a rule must 
 [Claude Supercharger](https://github.com/smrafiz/claude-supercharger) is an MIT-licensed safety and workflow layer for Claude Code. Most of it is Claude Code hooks: scripts that run outside the model before or after each tool call, prompt and turn, and can deny, ask or add a note. It is not an orchestrator or a sandbox. Readback works without it. Both projects are by the same author. These hooks are registered in Supercharger's Full install mode (the default); Safe mode does not install them.
 
 <details>
-<summary>What Supercharger does for this loop (table)</summary>
+<summary><b>Show: the table of what Supercharger does for this loop</b></summary>
 
 | Loop rule | Supercharger behavior |
 |---|---|
@@ -214,42 +216,42 @@ Details and numbers: [WORKFLOW.md, section 8](WORKFLOW.md#8-what-the-evidence-do
 ## FAQ
 
 <details>
-<summary>Does it work with other models or tools?</summary>
+<summary><b>Does it work with other models or tools?</b></summary>
 
 The files are plain markdown. Replace Sonnet and Opus with your tool's mid-tier and stronger models; paste the rule where your tool keeps persistent instructions.
 
 </details>
 
 <details>
-<summary>What does it cost?</summary>
+<summary><b>What does it cost?</b></summary>
 
 Extra review calls on T1 and T2 changes. INFERRED: cost follows calls times carried context, not output. MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1 (a token ratio, not a spend share); for one builder, spend was cache read 50%, cache write 27%, output 23%. Short sessions and a handoff per chunk are the levers (WORKFLOW.md section 7). Yours will differ.
 
 </details>
 
 <details>
-<summary>Why capped rounds?</summary>
+<summary><b>Why capped rounds?</b></summary>
 
 Open-ended AI-only fix loops can add vulnerabilities (arXiv 2506.11022, above). The cap ends the loop at zero MUSTs or hands the open one to a human.
 
 </details>
 
 <details>
-<summary>Can T1 use the stronger reviewer?</summary>
+<summary><b>Can T1 use the stronger reviewer?</b></summary>
 
 Yes. Set `T1 reviewer:` in `READBACK.md`. Mid-tier is the default; this team has not measured whether stronger is worth it on ordinary code.
 
 </details>
 
 <details>
-<summary>Does it replace human review?</summary>
+<summary><b>Does it replace human review?</b></summary>
 
 No. Merge happens on a person's word, and a MUST open at the cap goes to a human.
 
 </details>
 
 <details>
-<summary>What is a tier?</summary>
+<summary><b>What is a tier?</b></summary>
 
 A risk class set by file path: T0 docs and tests, T1 features, T2 security-sensitive code. The tier decides the review depth and the round cap.
 
