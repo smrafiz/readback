@@ -8,7 +8,7 @@ Model names: this document says Sonnet (mid-tier, builds) and Opus (stronger, re
 1. A fresh-context reviewer, ideally stronger for T2. A reviewer who has not seen the author's reasoning is the point. PUBLISHED: Anthropic's Claude Code best-practices page recommends a fresh-context reviewer; arXiv 2603.18740 found that framing a change as bug-free lowers vulnerability detection (full text checked: under strong bug-free framing, most models dropped 16 to 60 percentage points and GPT-4o-mini about 94; Claude Opus 4.5 dropped 6.9 points).
 2. Machines check first. Tests, linters and CI come before any AI review. A review spent on something a linter would catch is wasted.
 3. Review effort follows risk, not diff size, and is decided by file path, not by the author.
-4. Rounds are capped. PUBLISHED: arXiv 2506.11022 reports a 37.6% increase in critical vulnerabilities after five iterations of AI-only "improve" rounds. Stop at zero blockers or at the cap, then ask a human.
+4. Rounds are capped. PUBLISHED (preprint): in arXiv 2603.08520, 43.7% of GPT-4o refinement chains had more vulnerabilities than the baseline after ten rounds; arXiv 2608.13404 (infrastructure-as-code repair) found iteration 3 the best stopping point. PUBLISHED, smaller: arXiv 2506.11022 (one model, 10 seed programs, no tests between rounds) reports a 37.6% increase in critical vulnerabilities after five iterations; the figure is stated in its abstract. Stop at zero blockers or at the cap, then ask a human.
 5. "Done" means verified on the surface the user sees, in a named environment.
 
 ## 2. Roles
@@ -47,11 +47,13 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
 1. **Plan (T2 only):** a table of literal inputs and the expected result, written before building.
 2. **Build** against the table. Fixes add code rather than rewrite it (INFERRED: rewrites give new defects room). Each fix gets a test that fails without it.
 3. **Gates:** targeted tests every step; full suite at merge or milestone, run unpiped with the exit code checked; linter; CI on every platform you ship to (INFERRED: pull-request CI often skips some, so trigger it by hand). The orchestrating session runs the gates, not the reviewer: a read-only reviewer may be unable to run the build. Pass each command and its exit code into the brief.
-4. **Review** with a read-only brief: "correctness gaps only, skip style", no author claims, a reproduction for every finding. The reviewer may run read-only commands against a copy; no network, no deploys, no pushes.
+4. **Review** with a read-only brief: "correctness gaps only, skip style", no author claims (no PR description, commit messages or builder reasoning; code comments that say something is safe or tested are claims to verify, per arXiv 2603.18740), a reproduction for every finding. Zero findings is a valid result. The reviewer may run read-only commands against a copy; no network, no deploys, no pushes.
 5. **Triage:**
    - MUST (security hole, data loss, hang, regression, broken behaviour) blocks merge.
    - SHOULD is fixed now only if tiny (INFERRED threshold: about 10 added lines) and tested; otherwise it goes on the issues list.
    - CONSIDER never triggers another round.
+   - Pre-existing (a bug this diff did not introduce) goes on the issues list; it never starts a round or counts toward a cap.
+   - The orchestrator runs each MUST reproduction against HEAD and records the command and exit code (a person runs MANUAL steps). One that does not fail is dropped.
 6. **Re-review** only the fix diff, with the earlier findings as probes, within the caps above.
 7. **Merge** on a person's say-so. Before a release, one batch review of the risky changes merged since the last one.
 

@@ -72,7 +72,7 @@ Start a new session and ask the model to quote the first line of the readback ru
 ## The problem
 
 - The author reviews its own reasoning, so it shares its own blind spots. Anthropic's [best-practices page](https://code.claude.com/docs/en/best-practices) describes `/code-review` as reviewing the diff in a fresh subagent that never saw your conversation.
-- AI-only "improve" loops can get worse. [arXiv 2506.11022](https://arxiv.org/abs/2506.11022) reports a 37.6% increase in critical vulnerabilities after five iterations.
+- AI-only "improve" loops can get worse. In [arXiv 2603.08520](https://arxiv.org/abs/2603.08520), 43.7% of GPT-4o refinement chains had more vulnerabilities than the starting code after ten rounds. An infrastructure-as-code repair study ([arXiv 2608.13404](https://arxiv.org/abs/2608.13404)) found iteration 3 the best stopping point. An earlier, smaller study ([arXiv 2506.11022](https://arxiv.org/abs/2506.11022): one model, 10 seed programs, no tests between rounds) reports a 37.6% increase in critical vulnerabilities after five iterations.
 - Review time gets spent on what a linter or a test would catch.
 
 ## Why use it
@@ -155,7 +155,7 @@ First run: on your next diff, ask for `readback-tier`. Then run the gates, ask f
 - `skills/readback-tier`: classify a diff T0, T1 or T2 by path and escalation triggers.
 - `skills/readback-plan`: write the literal test table before building a T2 change.
 - `skills/readback-review`: build the read-only reviewer brief and run one fresh-context round.
-- `skills/readback-triage`: sort findings into MUST, SHOULD, CONSIDER; apply the caps; write the issues list.
+- `skills/readback-triage`: run each MUST reproduction, sort findings into MUST, SHOULD, CONSIDER and Pre-existing; apply the caps; write the issues list.
 - `skills/readback-handoff`: write the note that starts the next session clean.
 - `templates/PROJECT.md`: the per-project table, kept as `READBACK.md`. `skills/readback-tier/PROJECT.md` is a copy that ships with the skill, so the plugin works from its cache alone.
 - `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`: the Claude Code plugin and its marketplace.
@@ -232,7 +232,7 @@ Extra review calls on T1 and T2 changes. INFERRED: cost follows calls times carr
 <details>
 <summary><b>Why capped rounds?</b></summary>
 
-Open-ended AI-only fix loops can add vulnerabilities (arXiv 2506.11022, above). The cap ends the loop at zero MUSTs or hands the open one to a human.
+Open-ended AI-only fix loops can add vulnerabilities, and the studies above put the best stopping point around round 3. The cap ends the loop at zero MUSTs or hands the open one to a human.
 
 </details>
 

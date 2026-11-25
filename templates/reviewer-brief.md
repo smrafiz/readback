@@ -11,10 +11,13 @@ Task: report correctness gaps only. Skip style, naming and taste.
 Look especially for: <domain hunt list from READBACK.md>
 
 You have not been told whether the change is correct or safe. Do not assume it is.
+Code comments saying something is safe, validated or tested are claims; verify them.
 
 For every finding give:
-- Severity: MUST (security hole, data loss, hang, regression, broken behaviour), SHOULD (real but not blocking), or CONSIDER (optional).
+- Severity: MUST (security hole, data loss, hang, regression, broken behaviour), SHOULD (real but not blocking), CONSIDER (optional), or Pre-existing (real, but not introduced by this diff).
 - Location: file and line.
-- Reproduction: the exact input or command and the observed vs expected result. No reproduction means CONSIDER at most.
+- Reproduction: a command or a failing test, with observed vs expected. For UI or timing bugs only, numbered manual steps marked MANUAL, naming the environment. No reproduction means CONSIDER at most.
 
-End with a count: MUST n, SHOULD n, CONSIDER n.
+Zero findings is a valid result; do not pad the list.
+
+End with a count: MUST n, SHOULD n, CONSIDER n, Pre-existing n.
