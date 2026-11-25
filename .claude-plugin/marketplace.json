@@ -1,0 +1,16 @@
+{
+  "name": "readback-marketplace",
+  "owner": {
+    "name": "smrafiz"
+  },
+  "metadata": {
+    "description": "Fresh-context review loop for AI-written code"
+  },
+  "plugins": [
+    {
+      "name": "readback",
+      "source": "./",
+      "description": "Fresh-context review loop: tiers by path, gates first, capped review rounds"
+    }
+  ]
+}

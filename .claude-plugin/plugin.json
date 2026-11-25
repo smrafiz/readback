@@ -1,0 +1,8 @@
+{
+  "name": "readback",
+  "description": "Fresh-context review loop: tiers by path, gates first, capped review rounds",
+  "author": { "name": "smrafiz" },
+  "repository": "https://github.com/smrafiz/readback",
+  "license": "MIT",
+  "keywords": ["review", "workflow"]
+}

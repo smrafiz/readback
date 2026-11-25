@@ -6,7 +6,49 @@ In aviation, a readback is the instruction repeated back and confirmed before an
 
 *Build cheap. Read it back. Ship.*
 
-Model names here are Claude's; substitute your tool's tiers. It is plain markdown: a rule file, five skills and three templates. No runtime, no dependencies.
+Model names here are Claude's; substitute your tool's tiers. It is plain markdown: a rule file, five skills and three templates, plus a plugin manifest and an install script. No runtime, no dependencies.
+
+## Install
+
+Pick one route. Using both loads the rule and the skills twice.
+
+### Claude Code plugin (recommended)
+
+```
+/plugin marketplace add smrafiz/readback
+/plugin install readback@readback-marketplace
+```
+
+- The plugin loads the rule at the start of every session (startup, clear, compact) and adds the five skills. Skill names carry the plugin name: `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-tier`, `/readback:readback-triage`, `/readback:readback-handoff`.
+- Scope: a user-scope install loads the rule in every repository. To limit it to one project, install with `claude plugin install readback@readback-marketplace --scope project`.
+- Teams: each teammate adds the marketplace and installs the plugin themselves, once per clone. A committed `.claude/settings.json` records the project-scope setting but does not load the plugin on its own. To share files that load without a per-person step, use install.sh and commit its output.
+- Updates: auto-update is off by default for third-party marketplaces; turn it on under `/plugin`, Marketplaces. To update by hand, run `/plugin marketplace update readback-marketplace`, or `claude plugin update readback@readback-marketplace`.
+- While the repository is private, Claude Code fetches it with your own git credentials: an SSH key in your agent, or `gh auth login && gh auth setup-git` for HTTPS. If you have no SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
+- Then create `READBACK.md` at the repo root from [templates/PROJECT.md](templates/PROJECT.md) and fill in the tier map.
+
+### Copy into a project with install.sh
+
+```
+git clone https://github.com/smrafiz/readback
+cd your-project
+../readback/install.sh
+```
+
+- Default: installs into the current project: `.claude/rules/readback.md`, `.claude/skills/readback-*/`, and a `READBACK.md` from the template if you have none. Commit these files to share them.
+- `--project DIR` targets another project. `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` for every project.
+- `--dry-run` prints what would happen and changes nothing. `--force` replaces a file that differs, after saving it as `<file>.bak.<timestamp>`. Without `--force`, a file you edited is skipped and reported.
+- `--uninstall` removes the files it installed, using the list in `.claude/.readback-installed`. A file you edited since is kept. `READBACK.md` is never removed.
+- It never edits `CLAUDE.md` or `AGENTS.md`, uses no network, and refuses to install into the readback clone itself. It runs on bash 3.2 and newer. There is no `curl | bash` route.
+- Skills installed this way are named `/readback-plan` and so on, without the plugin prefix.
+- Windows: untested. `install.sh` is expected to work under Git Bash. The plugin's session-start hook uses `cat` and is untested without Git Bash.
+
+### Other agents
+
+Automatic install is Claude Code only. For Codex, Cursor, Gemini CLI and other agents that read `AGENTS.md`: run `install.sh --agents` to copy the skills to `.agents/skills` as well, then paste the text of `rules/readback.md` into your `AGENTS.md` or the tool's persistent instructions.
+
+### Check that it loaded
+
+Start a new session and ask the model to quote the first line of the readback rule: it should say `# Readback workflow`. Then ask it to list the skills whose names start with `readback`; you should see five. Or ask "what round caps does the readback rule set for T2?" The answer should match the table under [Tiers and caps](#tiers-and-caps).
 
 ## The problem
 
@@ -74,11 +116,9 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
 
 ## Quickstart
 
-1. Copy `rules/readback.md` into your always-loaded rules: `.claude/rules/` (project) or `~/.claude/rules/` (user). Other tools: paste the text wherever persistent instructions go.
-2. Copy each `skills/<name>/` folder into `.claude/skills/` or `~/.claude/skills/`.
-3. Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of CLAUDE.md/AGENTS.md) and fill in the tier map and commands.
-
-Check the rule loaded: start a new session and ask "what round caps does the readback rule set for T2?" The answer should match the table above. If it does not, the file is not in a loaded path.
+1. Install by one of the routes in [Install](#install).
+2. Fill in `READBACK.md` at the repo root (from `templates/PROJECT.md`, or a section of CLAUDE.md/AGENTS.md): the tier map and commands. `install.sh` creates the file if it is missing.
+3. Check that the rule loaded, as described under Install.
 
 First run: on your next diff, ask for `readback-tier`. Then run the gates, ask for `readback-review` on the diff, and finish with `readback-triage`. For a T2 change, start with `readback-plan`.
 
@@ -90,7 +130,10 @@ First run: on your next diff, ask for `readback-tier`. Then run the gates, ask f
 - `skills/readback-review`: build the read-only reviewer brief and run one fresh-context round.
 - `skills/readback-triage`: sort findings into MUST, SHOULD, CONSIDER; apply the caps; write the issues list.
 - `skills/readback-handoff`: write the note that starts the next session clean.
-- `templates/PROJECT.md`: the per-project table, kept as `READBACK.md`.
+- `templates/PROJECT.md`: the per-project table, kept as `READBACK.md`. `skills/readback-tier/PROJECT.md` is a copy that ships with the skill, so the plugin works from its cache alone.
+- `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`: the Claude Code plugin and its marketplace.
+- `hooks/hooks.json`: the plugin's session-start hook that loads the rule.
+- `install.sh`, `tests/test-install.sh`: the copy installer and its tests.
 - `templates/reviewer-brief.md`: the read-only reviewer brief.
 - `templates/issues-list.md`: the issues list that ends every report.
 - [WORKFLOW.md](WORKFLOW.md): the full workflow, cost shape and evidence.

@@ -7,7 +7,7 @@ description: Use at the start of any change, and again when the diff grows, to c
 Tiers are set by path and by what the diff adds, never by the author's opinion.
 
 ## Steps
-1. Read the tier map in the per-project table: `READBACK.md` at the repo root, or the readback section of CLAUDE.md/AGENTS.md. If missing, ask the user to fill in templates/PROJECT.md first.
+1. Read the tier map in the per-project table: `READBACK.md` at the repo root, or the readback section of CLAUDE.md/AGENTS.md. If missing, ask the user to fill in the template next to this skill ([PROJECT.md](PROJECT.md)) and save it as `READBACK.md` first.
 2. Define `<base>` as the merge-base with the target branch (`git merge-base HEAD <target>`).
 3. List changed files: `git diff --name-only <base>`, plus `git status --short` for uncommitted and untracked files.
 4. Match each file to the map. The change takes the highest tier of any file.
