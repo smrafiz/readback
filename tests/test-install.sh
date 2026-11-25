@@ -47,7 +47,7 @@ check "install: READBACK.md created" test -f "$P/READBACK.md"
 check "install: manifest" test -f "$P/.claude/.readback-installed"
 nocheck "install: no .agents without --agents" test -e "$P/.agents"
 nocheck "install: real user config untouched (cfg empty)" test -e "$T/cfg/rules"
-nocheck "install: no temp files left behind" sh -c "ls $P/.claude/rules/*.tmp.* "
+nocheck "install: no temp files left behind" sh -c "ls $P/.claude/rules/.readback.* "
 
 # manifest holds relative paths only
 mf=$(cat "$P/.claude/.readback-installed")
@@ -191,6 +191,112 @@ if [ "$(id -u)" != 0 ]; then
   if [ "$rc" -ne 0 ]; then ok "uninstall: failed rm gives non-zero exit"; else bad "uninstall: failed rm gives non-zero exit"; fi
   check "uninstall: failed entry stays in manifest" grep -q "readback-plan/SKILL.md" "$P8/.claude/.readback-installed"
 fi
+
+# --- clone-target checks: every spelling refuses, writes nothing, and uninstall deletes nothing
+C=$T/c2; mkdir -p "$C"; cp -R "$ROOT" "$C/readback"
+CI=$C/readback/install.sh
+mkdir -p "$C/readback/x/rules"; cp "$C/readback/rules/readback.md" "$C/readback/x/rules/readback.md"
+printf 'claude\trules/readback.md\n' > "$C/readback/x/.readback-installed"
+ln -s "$C/readback" "$C/lnk"
+spell_test() { # spell_test NAME CONFIGDIR [CWD]
+  sn=$1; sd=$2; sw=${3:-$T}
+  rm -rf "$C/readback/y"
+  out=$(cd "$sw" && HOME=$T/home CLAUDE_CONFIG_DIR=$sd "$BASH_BIN" "$CI" --user 2>&1); src=$?
+  if [ "$src" -ne 0 ]; then ok "$sn: install refused"; else bad "$sn: install refused"; fi
+  has "$sn: says refusing" "$out" "refusing"
+  nocheck "$sn: nothing written (y)" test -e "$C/readback/y"
+  (cd "$sw" && HOME=$T/home CLAUDE_CONFIG_DIR=$sd "$BASH_BIN" "$CI" --user --uninstall >/dev/null 2>&1)
+  check "$sn: uninstall deleted nothing" test -f "$C/readback/x/rules/readback.md"
+}
+spell_test "symlinked config dir pointing at the clone" "$C/lnk/x"
+spell_test "trailing slash" "$C/readback/x/"
+spell_test "relative config dir from inside the clone" "./x" "$C/readback"
+spell_test "dot-dot spelling" "$C/readback/skills/../x"
+spell_test "missing dir under the clone" "$C/readback/y"
+case $C in
+  /private/tmp/*) if [ -L /tmp ]; then spell_test "/tmp spelling of a /private/tmp path" "/tmp/${C#/private/tmp/}/readback/x"; fi ;;
+esac
+# a symlinked ~/.claude that resolves inside the clone is refused; one that resolves elsewhere is allowed
+mkdir -p "$T/home2" "$T/dotfiles"; ln -s "$C/readback/x" "$T/home2/.claude"
+out=$(HOME=$T/home2 "$BASH_BIN" "$CI" --user 2>&1)
+has "HOME/.claude symlink into the clone is refused" "$out" "refusing"
+rm "$T/home2/.claude"; ln -s "$T/dotfiles" "$T/home2/.claude"
+HOME=$T/home2 "$BASH_BIN" "$CI" --user >/dev/null 2>&1
+check "HOME/.claude symlink to elsewhere is allowed" test -f "$T/dotfiles/rules/readback.md"
+# trailing slash on an allowed config dir is not a false refusal
+mkdir -p "$T/cfg-ok"
+HOME=$T/home CLAUDE_CONFIG_DIR="$T/cfg-ok/" "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1
+check "trailing slash on a normal config dir installs" test -f "$T/cfg-ok/rules/readback.md"
+
+# --- checks that only the check can satisfy: the bytes at the target match the shipped file
+mkdir -p "$C/proj"
+HOME=$T/home CLAUDE_CONFIG_DIR=$T/cfg "$BASH_BIN" "$CI" --project "$C/proj" >/dev/null 2>&1
+cp "$C/readback/skills/readback-plan/SKILL.md" "$T/victim-a"; cp "$T/victim-a" "$C/victim-a"
+printf 'claude\tskills/readback-plan/../../../../victim-a\n' > "$C/proj/.claude/.readback-installed"
+HOME=$T/home CLAUDE_CONFIG_DIR=$T/cfg "$BASH_BIN" "$CI" --project "$C/proj" --uninstall >/dev/null 2>&1
+check "dot-dot rel with matching bytes: outside file survives" test -f "$C/victim-a"
+# (b) skill dir is a symlink to an outside dir holding an identical SKILL.md
+P9=$T/proj9; mkdir -p "$P9"; run --project "$P9" >/dev/null 2>&1
+mkdir -p "$T/outside/plandir"; cp "$ROOT/skills/readback-plan/SKILL.md" "$T/outside/plandir/SKILL.md"
+rm -rf "$P9/.claude/skills/readback-plan"; ln -s "$T/outside/plandir" "$P9/.claude/skills/readback-plan"
+out=$(run --project "$P9" --uninstall 2>&1)
+check "symlinked skill dir at uninstall: outside file survives" test -f "$T/outside/plandir/SKILL.md"
+has "symlinked skill dir at uninstall: reported" "$out" "symlink in path"
+# (c) manifest is a symlink / a directory
+P10=$T/proj10; mkdir -p "$P10"; run --project "$P10" >/dev/null 2>&1
+printf 'claude\trules/readback.md\n' > "$T/outside/man.txt"; cp "$T/outside/man.txt" "$T/outside/man.orig"
+rm "$P10/.claude/.readback-installed"; ln -s "$T/outside/man.txt" "$P10/.claude/.readback-installed"
+run --project "$P10" --uninstall >/dev/null 2>&1; rc=$?
+check "manifest symlink at uninstall: outside file unchanged" cmp -s "$T/outside/man.txt" "$T/outside/man.orig"
+check "manifest symlink at uninstall: rule kept" test -f "$P10/.claude/rules/readback.md"
+if [ "$rc" -ne 0 ]; then ok "manifest symlink at uninstall: non-zero"; else bad "manifest symlink at uninstall: non-zero"; fi
+rm -rf "$P10/.claude/rules"
+run --project "$P10" >/dev/null 2>&1; rc=$?
+check "manifest symlink at install: outside file unchanged" cmp -s "$T/outside/man.txt" "$T/outside/man.orig"
+nocheck "manifest symlink at install: nothing copied first" test -e "$P10/.claude/rules/readback.md"
+if [ "$rc" -ne 0 ]; then ok "manifest symlink at install: non-zero"; else bad "manifest symlink at install: non-zero"; fi
+P11=$T/proj11; mkdir -p "$P11/.claude/.readback-installed"
+out=$(run --project "$P11" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then ok "manifest is a directory: install non-zero"; else bad "manifest is a directory: install non-zero"; fi
+has "manifest is a directory: ERROR printed" "$out" "ERROR: manifest path is a directory"
+nocheck "manifest is a directory: nothing copied" test -e "$P11/.claude/rules/readback.md"
+run --project "$P11" --uninstall >/dev/null 2>&1; rc=$?
+if [ "$rc" -ne 0 ]; then ok "manifest is a directory: uninstall non-zero"; else bad "manifest is a directory: uninstall non-zero"; fi
+
+# --- manifest write failures exit non-zero (permission based, skipped as root)
+if [ "$(id -u)" != 0 ]; then
+  P12=$T/proj12; mkdir -p "$P12"; run --project "$P12" >/dev/null 2>&1
+  mv "$P12/.claude/.readback-installed" "$T/man.saved"
+  chmod a-w "$P12/.claude"
+  run --project "$P12" >/dev/null 2>&1; rc=$?
+  chmod u+w "$P12/.claude"
+  if [ "$rc" -ne 0 ]; then ok "unwritable manifest at install: non-zero"; else bad "unwritable manifest at install: non-zero"; fi
+  rm -f "$P12/.claude/.readback-installed"
+  run --project "$P12" >/dev/null 2>&1
+  echo edit >> "$P12/.claude/rules/readback.md"
+  chmod a-w "$P12/.claude"
+  run --project "$P12" --uninstall >/dev/null 2>&1; rc=$?
+  chmod u+w "$P12/.claude"
+  if [ "$rc" -ne 0 ]; then ok "unwritable manifest at uninstall rewrite: non-zero"; else bad "unwritable manifest at uninstall rewrite: non-zero"; fi
+fi
+
+# --- manifest is written per file, tolerates a missing final newline, rejects CR lines, prints them sanitized
+P13=$T/proj13; mkdir -p "$P13"; run --project "$P13" >/dev/null 2>&1
+n=$(wc -l < "$P13/.claude/.readback-installed" | tr -d ' ')
+if [ "$n" -ge 6 ]; then ok "manifest lists every installed file"; else bad "manifest lists every installed file ($n)"; fi
+printf 'claude\trules/readback.md' > "$P13/.claude/.readback-installed"
+run --project "$P13" --uninstall >/dev/null 2>&1
+nocheck "manifest without final newline: entry still processed" test -e "$P13/.claude/rules/readback.md"
+run --project "$P13" >/dev/null 2>&1
+printf 'claude\trules/readback.md\r\n' > "$P13/.claude/.readback-installed"
+out=$(run --project "$P13" --uninstall 2>&1)
+check "CR line in manifest: file kept" test -f "$P13/.claude/rules/readback.md"
+has "CR line in manifest: rejected" "$out" "carriage return"
+case $out in *"$(printf '\r')"*) bad "CR line in manifest: output is sanitized";; *) ok "CR line in manifest: output is sanitized";; esac
+
+# --- a full uninstall removes the empty skills dir it created
+P14=$T/proj14; mkdir -p "$P14"; run --project "$P14" >/dev/null 2>&1; run --project "$P14" --uninstall >/dev/null 2>&1
+nocheck "full uninstall removes empty .claude/skills" test -d "$P14/.claude/skills"
 
 # argument handling
 nocheck "unknown option fails" run --bogus

@@ -40,6 +40,7 @@ cd your-project
 - `--uninstall` removes the files it installed, using the list in `.claude/.readback-installed`. A file you edited since is kept. `READBACK.md` is never removed.
 - It never edits `CLAUDE.md` or `AGENTS.md`, uses no network, and refuses to install into the readback clone itself. It runs on bash 3.2 and newer. There is no `curl | bash` route.
 - Skills installed this way are named `/readback-plan` and so on, without the plugin prefix.
+- Updating: run `git pull` in the clone, then run `install.sh --force` again. It saves any file you edited as `<file>.bak.<timestamp>` before replacing it. Or run `install.sh --uninstall` and then install again. Without `--force`, an installed file from an older version that you did not edit is reported as "differs, skipped".
 - Windows: untested. `install.sh` is expected to work under Git Bash. The plugin's session-start hook uses `cat` and is untested without Git Bash.
 
 ### Other agents

@@ -13,6 +13,35 @@ while [ -L "$SELF" ]; do
 done
 ROOT=$(cd -- "$(dirname -- "$SELF")" && pwd -P) || exit 1
 TAB=$(printf '\t')
+CR=$(printf '\r')
+CUR_TMP=
+trap 'if [ -n "$CUR_TMP" ]; then rm -f -- "$CUR_TMP"; fi' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# canon PATH : physical absolute path; a missing tail is appended to its deepest existing ancestor
+canon() {
+  p=$1
+  case $p in /*) ;; *) p=$PWD/$p ;; esac
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do p=${p%/}; done
+  rest=; q=$p
+  while [ ! -d "$q" ] && [ "$q" != / ]; do
+    rest=/$(basename -- "$q")$rest; q=$(dirname -- "$q")
+  done
+  case $rest in */..|*/../*|*/.|*/./*) return 1 ;; esac
+  phys=$(cd -P -- "$q" && pwd -P) || return 1
+  if [ "$phys" = / ]; then phys=; fi
+  printf '%s' "$phys$rest"
+}
+
+# refuse_inside_clone PATH : a target under the readback clone is never written
+refuse_inside_clone() {
+  case $1/ in
+    "$ROOT"/*)
+      echo "install.sh: refusing a target inside the readback clone ($1 is inside $ROOT)." >&2
+      exit 1 ;;
+  esac
+}
 
 usage() {
   cat <<'USAGE'
@@ -56,9 +85,10 @@ done
 
 if [ "$SCOPE" = user ]; then
   if [ -z "${HOME:-}" ]; then echo "install.sh: HOME is not set" >&2; exit 1; fi
-  if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then CFG=$CLAUDE_CONFIG_DIR; else CFG=$HOME/.claude; fi
-  AGENTS_ROOT=$HOME/.agents
-  case $CFG/ in "$ROOT"/*) echo "install.sh: refusing a target inside the readback clone ($CFG)." >&2; exit 1 ;; esac
+  CFG=$(canon "${CLAUDE_CONFIG_DIR:-$HOME/.claude}") || { echo "install.sh: cannot resolve the config directory" >&2; exit 1; }
+  AGENTS_ROOT=$(canon "$HOME/.agents") || { echo "install.sh: cannot resolve $HOME/.agents" >&2; exit 1; }
+  refuse_inside_clone "$CFG"
+  refuse_inside_clone "$AGENTS_ROOT"
 else
   [ -n "$DIR" ] || DIR=$PWD
   if [ ! -d "$DIR" ]; then echo "install.sh: not a directory: $DIR" >&2; exit 1; fi
@@ -69,13 +99,14 @@ else
       echo "Run it from your project, or pass --project DIR." >&2
       exit 1 ;;
   esac
-  CFG=$DIR/.claude
-  AGENTS_ROOT=$DIR/.agents
+  CFG=$(canon "$DIR/.claude") || { echo "install.sh: cannot resolve $DIR/.claude" >&2; exit 1; }
+  AGENTS_ROOT=$(canon "$DIR/.agents") || { echo "install.sh: cannot resolve $DIR/.agents" >&2; exit 1; }
+  refuse_inside_clone "$CFG"
+  refuse_inside_clone "$AGENTS_ROOT"
 fi
 
 MANIFEST=$CFG/.readback-installed
 STAMP=$(date +%Y%m%d%H%M%S)
-NEWLINES=
 FAILED=0
 
 say() { printf '%s\n' "$*"; }
@@ -107,38 +138,53 @@ do_mkdir() {
   mkdir -p "$1" || { say "ERROR: cannot create $1"; FAILED=1; return 1; }
 }
 
-# atomic_copy SRC DST : copy to a temp file in the same directory, then rename
+# atomic_copy SRC DST : copy to an unpredictable temp file in the same directory, then rename
 atomic_copy() {
-  tmp=$2.tmp.$$
-  if cp "$1" "$tmp" && mv -f "$tmp" "$2"; then return 0; fi
-  rm -f "$tmp"
+  CUR_TMP=$(mktemp "$(dirname -- "$2")/.readback.XXXXXX") || { CUR_TMP=; return 1; }
+  if [ -L "$CUR_TMP" ]; then rm -f -- "$CUR_TMP"; CUR_TMP=; return 1; fi
+  if cp "$1" "$CUR_TMP" && chmod 644 "$CUR_TMP" && mv -f "$CUR_TMP" "$2"; then CUR_TMP=; return 0; fi
+  rm -f -- "$CUR_TMP"; CUR_TMP=
   return 1
+}
+
+# manifest_ok : the manifest path must be a plain file path, not a directory or a symlink
+manifest_ok() {
+  if [ -d "$MANIFEST" ]; then say "ERROR: manifest path is a directory: $MANIFEST"; return 1; fi
+  if linked_path "$MANIFEST" "$CFG"; then say "ERROR: manifest is a symlink or sits behind one: $MANIFEST"; return 1; fi
+  return 0
+}
+
+# record ROOTNAME REL : add the entry to the manifest right after the file is in place
+record() {
+  if [ $DRY -eq 1 ]; then return 0; fi
+  line=$1$TAB$2
+  if [ -f "$MANIFEST" ] && grep -qxF -- "$line" "$MANIFEST"; then return 0; fi
+  if [ ! -d "$CFG" ]; then mkdir -p "$CFG" || { say "ERROR: cannot create $CFG"; FAILED=1; return 1; }; fi
+  if ! printf '%s\n' "$line" >> "$MANIFEST"; then say "ERROR: cannot write manifest $MANIFEST"; FAILED=1; fi
 }
 
 # install_file ROOTNAME REL : copy ROOT/REL to the root's REL by state (absent / identical / different)
 install_file() {
   rn=$1; rel=$2; src=$ROOT/$rel
   base=$(root_dir "$rn"); dst=$base/$rel
-  entry="$rn$TAB$rel
-"
   if linked_path "$dst" "$base"; then
     say "ERROR: symlink in path, skipped $dst"; FAILED=1; return 1
   fi
   if [ ! -e "$dst" ]; then
-    if [ $DRY -eq 1 ]; then say "would copy        $dst"; NEWLINES="$NEWLINES$entry"; return 0; fi
+    if [ $DRY -eq 1 ]; then say "would copy        $dst"; return 0; fi
     do_mkdir "$(dirname -- "$dst")" || return 1
-    if atomic_copy "$src" "$dst"; then say "copied           $dst"; NEWLINES="$NEWLINES$entry"
+    if atomic_copy "$src" "$dst"; then say "copied           $dst"; record "$rn" "$rel"
     else say "ERROR: copy failed $dst"; FAILED=1; fi
   elif cmp -s "$src" "$dst"; then
     say "identical        $dst"
-    NEWLINES="$NEWLINES$entry"
+    record "$rn" "$rel"
   elif [ $FORCE -eq 1 ]; then
-    if [ $DRY -eq 1 ]; then say "would back up and replace  $dst"; NEWLINES="$NEWLINES$entry"; return 0; fi
+    if [ $DRY -eq 1 ]; then say "would back up and replace  $dst"; return 0; fi
     bak=$dst.bak.$STAMP; n=0
     while [ -e "$bak" ]; do n=$((n+1)); bak=$dst.bak.$STAMP.$n; done
     if cp "$dst" "$bak" && atomic_copy "$src" "$dst"; then
       say "replaced         $dst (backup: $bak)"
-      NEWLINES="$NEWLINES$entry"
+      record "$rn" "$rel"
     else say "ERROR: replace failed $dst"; FAILED=1; fi
   else
     say "differs, skipped $dst (use --force to replace; a backup is kept)"
@@ -153,19 +199,28 @@ install_skills() {
   done
 }
 
+# printable TEXT : strip control characters before echoing manifest content
+printable() { printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' '?'; }
+
 do_uninstall() {
+  manifest_ok || return 1
   if [ ! -f "$MANIFEST" ]; then say "no manifest at $MANIFEST; nothing to remove"; return 0; fi
-  if linked_path "$MANIFEST" "$CFG"; then say "ERROR: manifest is a symlink, nothing removed"; return 1; fi
   KEEP=; rc=0
-  while IFS="$TAB" read -r rn rel; do
-    [ -n "$rn" ] || continue
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue
+    case $line in
+      *"$CR"*) say "rejected manifest entry (carriage return): $(printable "$line")"; rc=1; continue ;;
+      *"$TAB"*) ;;
+      *) say "rejected manifest entry (no tab): $(printable "$line")"; rc=1; continue ;;
+    esac
+    rn=${line%%"$TAB"*}; rel=${line#*"$TAB"}
     base=$(root_dir "$rn")
     if [ -z "$base" ] || ! valid_rel "$rn" "$rel"; then
-      say "rejected manifest entry (not a readback file): $rn $rel"; rc=1; continue
+      say "rejected manifest entry (not a readback file): $(printable "$line")"; rc=1; continue
     fi
     dst=$base/$rel
     if linked_path "$dst" "$base"; then
-      say "ERROR: symlink in path, kept $dst"; KEEP="$KEEP$rn$TAB$rel
+      say "ERROR: symlink in path, kept $dst"; KEEP="$KEEP$line
 "; rc=1; continue
     fi
     if [ ! -e "$dst" ]; then say "already gone     $dst"; continue; fi
@@ -175,28 +230,39 @@ do_uninstall() {
         say "removed          $dst"
         rmdir "$(dirname -- "$dst")" 2>/dev/null
       else
-        say "ERROR: cannot remove $dst"; KEEP="$KEEP$rn$TAB$rel
+        say "ERROR: cannot remove $dst"; KEEP="$KEEP$line
 "; rc=1
       fi
     else
       say "edited, kept     $dst"
-      KEEP="$KEEP$rn$TAB$rel
+      KEEP="$KEEP$line
 "
     fi
   done < "$MANIFEST"
   if [ $DRY -eq 1 ]; then return $rc; fi
-  if [ -z "$KEEP" ]; then rm -f "$MANIFEST" && say "removed          $MANIFEST"
-  else printf '%s' "$KEEP" > "$MANIFEST"; say "manifest kept with the remaining files: $MANIFEST"; fi
+  if [ -z "$KEEP" ]; then
+    if rm -f "$MANIFEST"; then say "removed          $MANIFEST"
+      rmdir "$CFG/skills" "$AGENTS_ROOT/skills" 2>/dev/null
+    else say "ERROR: cannot remove $MANIFEST"; rc=1; fi
+  else
+    if CUR_TMP=$(mktemp "$CFG/.readback.XXXXXX") && printf '%s' "$KEEP" > "$CUR_TMP" && mv -f "$CUR_TMP" "$MANIFEST"; then
+      CUR_TMP=; say "manifest kept with the remaining files: $MANIFEST"
+    else
+      if [ -n "$CUR_TMP" ]; then rm -f -- "$CUR_TMP"; fi; CUR_TMP=
+      say "ERROR: cannot rewrite manifest $MANIFEST"; rc=1
+    fi
+  fi
   return $rc
 }
 
-[ $DRY -eq 1 ] && say "dry run: nothing will be changed"
+if [ $DRY -eq 1 ]; then say "dry run: nothing will be changed"; fi
 
 if [ $UNINSTALL -eq 1 ]; then
   do_uninstall
   exit $?
 fi
 
+manifest_ok || exit 1
 say "scope: $SCOPE  target: $CFG"
 
 install_file claude rules/readback.md
@@ -210,26 +276,6 @@ if [ "$SCOPE" = project ]; then
   else say "ERROR: cannot write $DIR/READBACK.md"; FAILED=1; fi
 else
   say "user scope: create READBACK.md in each project from $ROOT/templates/PROJECT.md"
-fi
-
-if [ $DRY -eq 0 ] && [ -n "$NEWLINES" ]; then
-  if linked_path "$MANIFEST" "$CFG"; then say "ERROR: manifest is a symlink, not written"; FAILED=1
-  else
-    do_mkdir "$CFG"
-    # keep earlier entries that this run did not list again
-    OLD=
-    if [ -f "$MANIFEST" ]; then
-      while IFS="$TAB" read -r rn rel; do
-        [ -n "$rn" ] || continue
-        case "
-$NEWLINES" in *"
-$rn$TAB$rel
-"*) ;; *) OLD="$OLD$rn$TAB$rel
-" ;; esac
-      done < "$MANIFEST"
-    fi
-    printf '%s%s' "$OLD" "$NEWLINES" > "$MANIFEST.tmp.$$" && mv -f "$MANIFEST.tmp.$$" "$MANIFEST" && say "manifest         $MANIFEST"
-  fi
 fi
 
 say ""
