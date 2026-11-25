@@ -132,11 +132,11 @@ flowchart LR
 | T1 | features, tools, refactors | one fresh-context review |
 | T2 | auth, payments, security checks, data migrations, input parsing, CI/deploy | plan first, gates, reviews |
 
-A T1 diff that adds a regex, an input loop, a timeout or an exemption becomes T2. A person may raise a tier, never lower it. Tiers come from the path map in your `READBACK.md`, not from the builder.
+A T1 diff that adds a regex, an input loop, a timeout, an exemption, or concurrency or shared state (a task, thread, spawn or async callback; shared mutable state; a state machine or re-entrant handler) becomes T2 (defaults; a filled-in `Escalation triggers` row in READBACK.md replaces them). A person may raise a tier, never lower it. Tiers come from the path map in your `READBACK.md`, not from the builder.
 
 T2 reviews, security work, audits, plans and research use the stronger model; T1 gets one fresh-context review by the mid-tier model by default, or the stronger model if the team chooses (`T1 reviewer:` in READBACK.md).
 
-Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a human.
+Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a person, who picks one: waive the cap for one more round on the fix diff only (a narrow fix with a test that fails without it), split or re-plan the chunk, or accept the risk in writing. Record each waiver in the issues list. No fix merges unreviewed unless a person waived its review in writing.
 
 ## Quickstart
 
@@ -246,7 +246,7 @@ Yes. Set `T1 reviewer:` in `READBACK.md`. Mid-tier is the default; this team has
 <details>
 <summary><b>Does it replace human review?</b></summary>
 
-No. Merge happens on a person's word, and a MUST open at the cap goes to a human.
+No. Merge happens on a person's word. A MUST open at the cap goes to a person, who allows one more narrow round, splits or re-plans the chunk, or accepts the risk in writing; each waiver is recorded in the issues list.
 
 </details>
 

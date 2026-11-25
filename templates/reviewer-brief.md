@@ -5,6 +5,7 @@ Mode: READ-ONLY. Do not edit files. You may run read-only commands and probes ag
 
 Scope: the diff `<base>..<head>`. Tier: <T1|T2>. Round: <n>.
 Prior findings to re-probe (round 2+ only): <list, or "none">
+Gates run by the orchestrator: <command and exit code, one per line>
 
 Task: report correctness gaps only. Skip style, naming and taste.
 Look especially for: <domain hunt list from READBACK.md>
