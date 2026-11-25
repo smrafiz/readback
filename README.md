@@ -1,52 +1,134 @@
 # readback
 
-Build cheap. Read it back. Ship.
+A fresh-context review loop for AI-written code: a cheaper model builds, a fresh-context reviewer reads it back, deterministic gates run first, and review effort follows risk by file path.
 
-A stack-agnostic workflow for AI-assisted coding: a cheaper model builds, a fresh-context reviewer (ideally stronger for T2) reads it back, deterministic gates run before any AI review, and review effort follows risk by file path.
 In aviation, a readback is the instruction repeated back and confirmed before anyone acts. Here, the change is read back by a reviewer who did not write it.
-It is plain markdown: a rule file, five skills and three templates. No runtime, no dependencies.
+
+*Build cheap. Read it back. Ship.*
+
+Model names here are Claude's; substitute your tool's tiers. It is plain markdown: a rule file, five skills and three templates. No runtime, no dependencies.
+
+## The problem
+
+- The author reviews its own reasoning, so it shares its own blind spots. Anthropic's [best-practices page](https://code.claude.com/docs/en/best-practices) describes `/code-review` as reviewing the diff in a fresh subagent that never saw your conversation.
+- AI-only "improve" loops can get worse. [arXiv 2506.11022](https://arxiv.org/abs/2506.11022) reports a 37.6% increase in critical vulnerabilities after five iterations.
+- Review time gets spent on what a linter or a test would catch.
 
 ## The loop
 
-| Step | What happens |
-|---|---|
-| Tier | Classify the diff by path map (T0 docs/tests, T1 features, T2 security-sensitive). A diff that deletes, skips or weakens tests is T1 at least |
-| Plan | T2 only: literal test table before building |
-| Build | Cheaper model, against the table |
-| Gates | Tests, linter, CI. Before any AI review |
-| Review | Fresh-context, read-only, correctness gaps only |
-| Triage | MUST blocks, SHOULD if tiny, CONSIDER never loops |
-| Issues | Every report ends with an issues list |
+```mermaid
+flowchart LR
+  T["Tier by path (T0/T1/T2)"] --> P{"T2?"}
+  P -- yes --> PL["Plan: literal test table"] --> B
+  P -- no --> B["Build (mid-tier model)"]
+  B --> G["Gates: tests, lint, CI"]
+  G -- fail --> B
+  G -- "pass, T0" --> M
+  G -- pass --> R["Fresh-context review (read-only)"]
+  R --> TR{"Triage"}
+  TR -- "MUST, under cap" --> F["Fix + test"] --> G
+  TR -- "MUST at cap" --> H["Human"]
+  TR -- none --> M["Merge on a person's word"] --> HO["Handoff, new session"]
+```
+
+## Tiers and caps
+
+| Tier | Paths | Review |
+|---|---|---|
+| T0 | docs, tests, copy | gates only. A diff that deletes, skips or weakens tests is T1 at least |
+| T1 | features, tools, refactors | one fresh-context review |
+| T2 | auth, payments, security checks, data migrations, input parsing, CI/deploy | plan first, gates, reviews |
+
+A T1 diff that adds a regex, an input loop, a timeout or an exemption becomes T2. A person may raise a tier, never lower it. Tiers come from the path map in your `READBACK.md`, not from the builder.
 
 T2 reviews, security work, audits, plans and research use the stronger model; T1 gets one fresh-context review by the mid-tier model by default, or the stronger model if the team chooses (`T1 reviewer:` in READBACK.md).
 
 Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a human.
 
-Details: [WORKFLOW.md](WORKFLOW.md).
+## Quickstart
 
-## Install
-
-1. Copy `rules/readback.md` into your always-loaded rules. Project scope: `.claude/rules/`. User scope: `~/.claude/rules/`. Other tools: paste the text wherever persistent instructions go.
-2. Copy each `skills/<name>/` folder into `.claude/skills/` (project scope) or `~/.claude/skills/` (user scope).
+1. Copy `rules/readback.md` into your always-loaded rules: `.claude/rules/` (project) or `~/.claude/rules/` (user). Other tools: paste the text wherever persistent instructions go.
+2. Copy each `skills/<name>/` folder into `.claude/skills/` or `~/.claude/skills/`.
 3. Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of CLAUDE.md/AGENTS.md) and fill in the tier map and commands.
 
-## With Claude Supercharger (optional)
+Check the rule loaded: start a new session and ask "what round caps does the readback rule set for T2?" The answer should match the table above. If it does not, the file is not in a loaded path.
 
-Readback works without it. If you use Claude Supercharger, its hooks enforce parts of the loop that a rule can only request:
-- block a force-push to a protected branch, and ask before a force-push to any other branch
-- block `--no-verify`
-- police pushes to foreign hosts
-- a claim-gate blocks a "tests pass" claim that contradicts the last recorded test run
+First run: on your next diff, ask for `readback-tier`. Then run the gates, ask for `readback-review` on the diff, and finish with `readback-triage`. For a T2 change, start with `readback-plan`.
 
-A plain `git push` is not blocked by default. An optional human-approval gate exists but is off by default.
+## What is in the box
 
-## Limits
+- `rules/readback.md`: the always-loaded rule.
+- `skills/readback-tier`: classify a diff T0, T1 or T2 by path and escalation triggers.
+- `skills/readback-plan`: write the literal test table before building a T2 change.
+- `skills/readback-review`: build the read-only reviewer brief and run one fresh-context round.
+- `skills/readback-triage`: sort findings into MUST, SHOULD, CONSIDER; apply the caps; write the issues list.
+- `skills/readback-handoff`: write the note that starts the next session clean.
+- `templates/PROJECT.md`: the per-project table, kept as `READBACK.md`.
+- `templates/reviewer-brief.md`: the read-only reviewer brief.
+- `templates/issues-list.md`: the issues list that ends every report.
+- [WORKFLOW.md](WORKFLOW.md): the full workflow, cost shape and evidence.
 
-- The evidence is from three repositories of one team. It is correlation, not proof. See section 8 of WORKFLOW.md.
-- Not known: whether a stronger reviewer beats a mid-tier one on ordinary (non-security) code.
-- Not known: the value of the plan step.
-- The rule is advice to a model. Without hooks or CI, nothing forces it to comply.
+## Who it is for
+
+For: teams that use two model tiers on repos with tests and CI, and want review effort to follow risk.
+
+Not for: repos with no tests or CI (the gates have nothing to run), single-model setups that want speed over review, or work that needs regulated sign-off. It does not replace that.
+
+## Without Supercharger
+
+Everything here is advice to a model. Nothing forces compliance. If a rule must hold, put the gate in CI and branch protection: required checks, required reviews, no direct pushes to protected branches.
+
+## With Claude Supercharger
+
+[Claude Supercharger](https://github.com/smrafiz/claude-supercharger) is an MIT-licensed safety and workflow layer for Claude Code. Most of it is Claude Code hooks: scripts that run outside the model before or after each tool call, prompt and turn, and can deny, ask or add a note. It is not an orchestrator or a sandbox. Readback works without it. Both projects are by the same author. These hooks are registered in Supercharger's Full install mode (the default); Safe mode does not install them.
+
+What it does for this loop:
+
+| Loop rule | Supercharger behavior |
+|---|---|
+| Gates before "done" | Blocks the stop when `.claude/verify.sh` fails within its 10s budget (raise with `SUPERCHARGER_VERIFY_BUDGET_S`); releases after repeated blocks on an unchanged tree. Opt-in: you add the script |
+| Claim matches evidence | Blocks a "tests pass" claim against a failing last run; a claim with no run only gets a note |
+| Tests not weakened | Asks on skipped tests, removed assertions, loosened lint config |
+| Exit code not masked | Asks on `pytest \|\| true` and `; exit 0` |
+| No hook bypass | Blocks `--no-verify` on commit and push |
+| No history rewrite | Blocks force-push to protected branches; asks on `--force` to other branches (`--force-with-lease` is allowed) |
+| Push only to origin's host | Asks on a foreign remote or host |
+| Merge on a person's word | The GitHub MCP `merge_pull_request` is denied by default, as are `push_files` and similar writes to main, master or production. The `gh pr merge` approval-code gate is off by default |
+| Fresh-context stronger reviewer | A reviewer agent definition (stronger model, read-only tools); advice by prompt. A reviewer restricted to Read, Glob and Grep is enforced by Claude Code; Bash access is trust-based |
+| Read-only review | `/sc-readonly` blocks edits and mutating commands while on; Bash coverage is best-effort |
+| Handoff | `/sc-handoff` brief; advisory |
+| Tier by path, round caps, triage, plan step | Not enforced |
+| "Agents never push" | Not enforced. A plain `git push` is not blocked by default; pushes are logged after they run. A push to a foreign host still gets an ask |
+
+For hook counts and coverage, see its README and [docs/HOOKS.md](https://github.com/smrafiz/claude-supercharger/blob/master/docs/HOOKS.md). Releases: [github.com/smrafiz/claude-supercharger/releases](https://github.com/smrafiz/claude-supercharger/releases).
+
+## Evidence and limits
+
+- MEASURED: figures in WORKFLOW.md come from three repositories of one team. They show correlation, not cause.
+- INFERRED: that a fresh-context reviewer helps, and that capped rounds beat open-ended ones, rests on the published work above plus this team's reasoning.
+- NOT KNOWN: whether a stronger reviewer beats a mid-tier one on ordinary (non-security) code.
+- NOT KNOWN: the value of the plan step.
+
+Details and numbers: [WORKFLOW.md, section 8](WORKFLOW.md#8-what-the-evidence-does-and-does-not-say). Related: [arXiv 2603.18740](https://arxiv.org/abs/2603.18740) studies how framing a change as safe affects LLM vulnerability detection.
+
+## FAQ
+
+**Does it work with other models or tools?** The files are plain markdown. Replace Sonnet and Opus with your tool's mid-tier and stronger models; paste the rule where your tool keeps persistent instructions.
+
+**What does it cost?** Extra review calls on T1 and T2 changes. INFERRED: cost follows calls times carried context, not output. MEASURED: in this team's long sessions, cache reads outweighed output about 600 to 1. Short sessions and a handoff per chunk are the levers (WORKFLOW.md section 7). Yours will differ.
+
+**Why capped rounds?** Open-ended AI-only fix loops can add vulnerabilities (arXiv 2506.11022, above). The cap ends the loop at zero MUSTs or hands the open one to a human.
+
+**Can T1 use the stronger reviewer?** Yes. Set `T1 reviewer:` in `READBACK.md`. Mid-tier is the default; this team has not measured whether stronger is worth it on ordinary code.
+
+**Does it replace human review?** No. Merge happens on a person's word, and a MUST open at the cap goes to a human.
+
+**What is a tier?** A risk class set by file path: T0 docs and tests, T1 features, T2 security-sensitive code. The tier decides the review depth and the round cap.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Repository: [github.com/smrafiz/readback](https://github.com/smrafiz/readback).
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+MIT. See [LICENSE](LICENSE).

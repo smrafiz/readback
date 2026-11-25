@@ -5,7 +5,7 @@ Works for any stack. Stack-specific parts live in one per-project table (section
 Model names: this document says Sonnet (mid-tier, builds) and Opus (stronger, reviews and plans). Substitute the equivalent tiers of whatever tool you use.
 
 ## 1. Principles
-1. A fresh-context reviewer, ideally stronger for T2. A reviewer who has not seen the author's reasoning is the point. PUBLISHED: Anthropic's Claude Code best-practices page recommends a fresh-context reviewer; arXiv 2603.18740 found that telling a reviewer a change is safe lowers detection (one model, Claude Opus 4.5, dropped only 6.9%; most dropped 16 to 60 points).
+1. A fresh-context reviewer, ideally stronger for T2. A reviewer who has not seen the author's reasoning is the point. PUBLISHED: Anthropic's Claude Code best-practices page recommends a fresh-context reviewer; arXiv 2603.18740 found that framing a change as bug-free lowers vulnerability detection (full text checked: under strong bug-free framing, most models dropped 16 to 60 percentage points and GPT-4o-mini about 94; Claude Opus 4.5 dropped 6.9 points).
 2. Machines check first. Tests, linters and CI come before any AI review. A review spent on something a linter would catch is wasted.
 3. Review effort follows risk, not diff size, and is decided by file path, not by the author.
 4. Rounds are capped. PUBLISHED: arXiv 2506.11022 reports a 37.6% increase in critical vulnerabilities after five iterations of AI-only "improve" rounds. Stop at zero blockers or at the cap, then ask a human.
@@ -60,7 +60,7 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
 - Every claim of "fixed" names its environment (local, staging, prod). Check pending migrations or missing tokens before claiming a staging fix.
 - UI work needs a look at the real rendered page (browser or screenshot); otherwise the claim is "unknown".
 - Commit named paths (`git commit --only <paths>`), and check `git show --stat` before pushing: shared checkouts have swept other people's work into commits. A person runs the check, or the agent reports the `git show --stat` output and waits.
-- Agents never push.
+- Agents never push. This is a team convention, not enforced by the workflow files themselves. Branch protection limits where pushes land; to stop agent pushes, deny them in the tool (for example a Bash(git push:*) deny rule in Claude Code settings) or withhold push credentials.
 - Start a new session per PR or chunk and leave a handoff note. Long sessions (dozens of compactions) are where most of the cost goes.
 - Every reply that reports work ends with an issues list: what is broken, risky, not done or not checked (`templates/issues-list.md`).
 - Optional local model policy: see the commented example in `templates/PROJECT.md`.

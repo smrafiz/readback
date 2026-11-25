@@ -40,3 +40,4 @@ Findings: MUST <n>, SHOULD <n>, CONSIDER <n>
 
 ## Rules
 - The reviewer never edits. The builder never reviews its own work.
+- A reviewer limited to read-only tools (Read, Glob, Grep) is enforced by Claude Code; Bash access is trust-based.
