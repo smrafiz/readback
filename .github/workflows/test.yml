@@ -1,0 +1,25 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  install-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS runs /bin/bash 3.2, the oldest bash install.sh supports.
+        os: [ubuntu-latest, macos-latest]
+        shell: [bash]
+        include:
+          - os: macos-latest
+            shell: /bin/bash
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: ${{ matrix.shell }} tests/test-install.sh
