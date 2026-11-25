@@ -10,7 +10,7 @@ Run one review round. Gates come first; a review does not replace a failing test
 1. Run the gates yourself (targeted tests, linter, full suite at merge); the reviewer may have read-only tools and be unable to. If any fails, stop and fix it. Put each command and exit code in the brief.
 2. Get the tier from readback-tier. T0 gets no review.
 3. Pick the reviewer: T2 uses the stronger model; T1 uses the mid-tier model by default, or the stronger one if `T1 reviewer:` in the per-project table (`READBACK.md` at the repo root, or the readback section of CLAUDE.md/AGENTS.md) says so. The reviewer starts in fresh context.
-4. Fill in the brief below. Round 2 and later: the diff is the fix diff only, and earlier findings are listed as probes.
+4. Fill in the brief below. Round 2 and later: the diff is the fix diff only, and earlier findings are listed as probes. When readback-tier reported a concurrency or shared-state trigger, replace the `Look especially for:` line with the async probe list below the brief, and append the domain hunt list to it.
 5. Remove builder claims: no "this is safe", no "I tested it", no builder reasoning, no PR description, no commit messages (give `git diff`, not `git log -p`). Give only the diff and the brief.
 6. Run the reviewer with read-only tools. It may run read-only commands against a copy; no network, no deploys, no pushes.
 7. Re-run each reproduction yourself before trusting it, then pass the findings to readback-triage.
@@ -32,6 +32,16 @@ Location (file:line), Reproduction (a command or failing test, observed vs expec
 MANUAL numbered steps naming the environment only for UI or timing bugs).
 No reproduction means CONSIDER at most. Zero findings is a valid result; do not pad.
 End with: MUST n, SHOULD n, CONSIDER n, Pre-existing n.
+```
+
+Async probe list (only when a concurrency or shared-state trigger fired):
+```
+Look especially for (this diff adds async or shared-state code):
+- Re-entrancy: can a callback, observer or event handler run while its owner is being updated or borrowed, or call back into that owner?
+- Completion: is an async write, save or request treated as done (state updated, dialog closed, success shown) before it has actually completed, or when it failed?
+- Cancellation: what happens if the task is dropped, the view closed, or the user acts again while work is pending?
+- Ordering: can two in-flight operations finish out of order, so an older result overwrites a newer one?
+- Stale captures: does a closure capture an index, handle or snapshot that may be stale when it runs?
 ```
 
 ## Output format

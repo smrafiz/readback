@@ -4,6 +4,8 @@ Ideas considered for readback and deliberately not built yet. Each entry says wh
 
 Most entries wait on one thing: the **replay**. That means replaying about 20 past fixes from a real project (Zenith) through readback. For each fix, revert it, run readback on the original change, and record which bugs it catches and why it misses the rest. Until that exists, every item below is a guess about where readback loses bugs.
 
+**Latest (replay, 8 cases).** A targeted probe list in the single reviewer's brief caught 7 of 8 known async and state bugs, against 2 (plus 1 partial) with the plain brief; see WORKFLOW.md section 8. In 4 of the plain-brief misses, the reviewer read the faulty code and judged it correct, so a second reviewer of the same kind (items 5 and 6) looks less useful than a better brief. Items 5 and 6 stay deferred.
+
 Evidence labels follow WORKFLOW.md: PUBLISHED (peer-reviewed or preprint), VENDOR (a tool maker's numbers about its own product), PRACTITIONER (blogs, single-team trials), INFERRED (reasoning, not measured).
 
 ---
