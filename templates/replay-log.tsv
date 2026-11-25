@@ -1,0 +1,4 @@
+# One row per replay case. Tab-separated. Lines starting with # are ignored.
+# gate_caught: yes|no   review_result: MUST|SHOULD|CONSIDER|PRE|none (how the target bug was reported)
+# repro_held: yes|no|na   false_other: findings on this case that turned out wrong   cost_usd: review cost for the case
+case	bug_class	introducing_sha	fix_sha	tier	triggers	gate_caught	review_result	repro_held	rounds	true_other	false_other	cost_usd	notes
