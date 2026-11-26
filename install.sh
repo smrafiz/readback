@@ -272,7 +272,7 @@ if [ $AGENTS -eq 1 ]; then install_skills agents; fi
 if [ "$SCOPE" = project ]; then
   if [ -e "$DIR/READBACK.md" ]; then say "exists, kept     $DIR/READBACK.md"
   elif [ $DRY -eq 1 ]; then say "would copy        $DIR/READBACK.md (from templates/PROJECT.md)"
-  elif atomic_copy "$ROOT/templates/PROJECT.md" "$DIR/READBACK.md"; then say "copied           $DIR/READBACK.md (fill in the tier map)"
+  elif atomic_copy "$ROOT/templates/PROJECT.md" "$DIR/READBACK.md"; then say "copied           $DIR/READBACK.md (fill in the tier map, or run /readback-init)"
   else say "ERROR: cannot write $DIR/READBACK.md"; FAILED=1; fi
 else
   say "user scope: create READBACK.md in each project from $ROOT/templates/PROJECT.md"
