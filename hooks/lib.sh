@@ -44,11 +44,11 @@ rb_gates() {
   head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | awk -F'|' '
     { n=$2; gsub(/^[ \t]+|[ \t]+$/, "", n) }
     n=="Targeted test" || n=="Full suite" || n=="New warnings" || n=="Secret scan" {
-      v=$3
-      if (match(v, /`[^`]+`/)) v=substr(v, RSTART+1, RLENGTH-2)
+      v=$3; bt=0
+      if (match(v, /`[^`]+`/)) { v=substr(v, RSTART+1, RLENGTH-2); bt=1 }
       w=v; sub(/[<(].*/, "", v)
       q=v; d=gsub(/"/, "", q); q=v; a=gsub(/\047/, "", q)
-      if (v != w && (d % 2 || a % 2)) next # the cut broke a quoted string
+      if ((v != w || !bt) && (d % 2 || a % 2)) next # cut broke a quoted string, or prose with a stray quote
       gsub(/^[ \t"\047]+|[ \t"\047]+$/, "", v)
       if (v != "") print v
     }'

@@ -44,14 +44,14 @@ case $(printf '%s' "$fp" | tr 'A-Z' 'a-z') in *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|
 L='toBeTruthy\(\)|toBeDefined\(\)|assertTrue\(true\)|assert True|expect\(true\)|assertNotNull\('
 X='toBe\(|toEqual\(|toStrictEqual\(|assertEqual|assertSame|assert_eq|=='
 # awk (BSD and mawk) is quadratic per line in gsub/match; grep -o is linear, so split the stream into sections and count with it
-d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || exit 0
+d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d 2>/dev/null) || exit 0
 trap 'rm -rf "$d"' EXIT
 : > "$d/D"; : > "$d/O"; : > "$d/N"
-stream | awk -v d="$d" '/^@@RB-[DON]@@$/ { f = d "/" substr($0, 6, 1); next } f != "" { print > f }'
+stream | RB_D="$d" awk '/^@@RB-[DON]@@$/ { f = ENVIRON["RB_D"] "/" substr($0, 6, 1); next } f != "" { print > f }'
 sed -e 's/\\[tr]/ /g' -e 's/\\"/"/g' "$d/O" >> "$d/D" 2>/dev/null # old = disk + old strings
 sed -e 's/\\[tr]/ /g' -e 's/\\"/"/g' "$d/N" > "$d/N.u" 2>/dev/null
 # cnt REGEX FILE [PREFILTER] : the cheap grep -q (a superset of REGEX) skips the -o pass when nothing can match
-cnt() { if [ -n "${3:-}" ]; then grep -qE "$3" "$2" 2>/dev/null || { echo 0; return; }; fi; grep -oE "$1" "$2" 2>/dev/null | wc -l | tr -d ' '; }
+cnt() { if [ -n "${3:-}" ]; then grep -aqE "$3" "$2" 2>/dev/null || { echo 0; return; }; fi; grep -aoE "$1" "$2" 2>/dev/null | wc -l | tr -d ' '; }
 PS='kip|nly\(|it\(|describe\(|test\(|gnore|Disabled|markTest'; PL='ruthy|efined|True|\(true|NotNull'
 set --
 for k in A S L X; do

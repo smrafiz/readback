@@ -235,6 +235,8 @@ rh gate-count "$(ptf s1 'pytest -k \"a\"' "$F1")"; none "N18r first failure with
 rh gate-count "$(ptf s1 'pytest -k \"a\"' "$F1")"; has "N18r quoted gate cell matches the escaped command" "$OUT" "readback-handoff"
 rm -rf "$T/data"; printf '| Targeted test | `mytest -k "it'"'"'s slow"` | x |\n' > "$T/p/READBACK.md"
 rh gate-count "$(ptf s1 "mytest -k \\\"it's slow\\\"" "$F1")"; rh gate-count "$(ptf s1 "mytest -k \\\"it's slow\\\"" "$F1")"; has "N18s uncut cell with odd apostrophe is kept" "$OUT" "readback-handoff"
+rm -rf "$T/data"; printf '| Targeted test | we don'"'"'t have one yet | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 'pytest tests/x.py' "$F1")"; rh gate-count "$(ptf s1 'pytest tests/x.py' "$F1")"; has "N18t prose cell with stray apostrophe falls back to runner list" "$OUT" "readback-handoff"
 cp "$T/rb.bak" "$T/p/READBACK.md"; rm -rf "$T/data"
 rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; has "N13 gate after &&" "$OUT" "readback-handoff"
 rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"; printf '| Targeted test | | x |\n' > "$T/p/READBACK.md"
@@ -317,6 +319,15 @@ rm -f "$T/hc.json"; rm -rf "$T/data"
 c5k=$(head -c 5000 /dev/zero | tr '\0' b)
 rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; none "N20c 5 KB failing pytest command twice gives none"
 rm -rf "$T/data"
+
+printf 'assert x == 1\n' > "$tp"
+mkdir -p "$T/tmp\\nx"; rm -rf "$T"/tmp\\nx/readback-tg.*
+rh test-guard "$(edit "$tp" 'assert x' 'pass')" TMPDIR="$T/tmp\\nx"; asks "G30a TMPDIR with backslash-n asks" "removes 1"
+if ls -d "$T"/tmp\\nx/readback-tg.* >/dev/null 2>&1; then bad "G30b no temp dir left behind"; else ok "G30b no temp dir left behind"; fi
+rh test-guard "$(edit "$tp" 'assert x' 'pass')" TMPDIR="$T/nonexistent-tmp"; asks "G30c missing TMPDIR asks via fallback" "removes 1"
+printf 'assert x == 1\n\0\nassert y == 2\n' > "$tp"
+rh test-guard "$(write "$tp" 'pass')"; asks "G31 NUL byte in disk file still counts asserts" "removes 2"
+printf 'assert x == 1\nassert y == 2\n' > "$tp"
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
