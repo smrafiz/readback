@@ -10,7 +10,7 @@ Gates run by the orchestrator: <command and exit code, one per line>
 Task: report correctness gaps only. Skip style, naming and taste.
 Look especially for: <domain hunt list from READBACK.md>
 
-When readback-tier reported a concurrency or shared-state trigger, replace the line above with:
+When readback-tier reported probe lists, replace the line above with only the lists that fired (skills/readback-review holds the error-path and wiring lists). For a concurrency or shared-state trigger:
 
 Look especially for (this diff adds async or shared-state code):
 - Re-entrancy: can a callback, observer or event handler run while its owner is being updated or borrowed, or call back into that owner?

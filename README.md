@@ -124,7 +124,7 @@ flowchart LR
 **Findings:**
 - MUST, SHOULD and CONSIDER, plus Pre-existing for bugs the change did not introduce.
 - MUST and SHOULD need a reproduction, and the orchestrator runs each MUST one before acting on it.
-- When the concurrency or state triggers fire, the brief adds the async probe list measured above.
+- When the concurrency or state triggers fire, the brief adds the async probe list measured above. Error-path and wiring probe lists are added the same way when their selectors fire; those two are not yet measured.
 
 ## What is in the box
 
@@ -134,7 +134,7 @@ flowchart LR
 - `rules/readback.md`: the always-loaded rule.
 - `skills/readback-tier`: classify a diff T0, T1 or T2 by path and escalation triggers, with copy-paste grep commands.
 - `skills/readback-plan`: write the literal test table before building a T2 change.
-- `skills/readback-review`: build the read-only reviewer brief, including the async probe list, and run one fresh-context round.
+- `skills/readback-review`: build the read-only reviewer brief, including the probe lists, and run one fresh-context round.
 - `skills/readback-triage`: run each MUST reproduction, sort findings, apply the caps, write the issues list.
 - `skills/readback-handoff`: write the note that starts the next session clean.
 - `templates/PROJECT.md`: the per-project table, kept as `READBACK.md`. `skills/readback-tier/PROJECT.md` is a copy that ships with the skill, so the plugin works from its cache alone.

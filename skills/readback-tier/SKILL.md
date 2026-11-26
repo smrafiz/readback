@@ -31,6 +31,11 @@ Tiers are set by path and by what the diff adds, never by the author's opinion.
    removed | grep -nE 'fn test_|#\[test\]|def test_|\bit\(|\btest\(|@Test'  # deleted tests -> T1 at least
    ```
    Adjust the patterns to your stack in the per-project table's `Escalation triggers` row.
+   Probe selectors choose readback-review's probe lists and never change the tier. Report each that fires:
+   - async: the concurrency or shared-state trigger above fired.
+   - error-path: added | grep -nE 'trap |finally|defer |\|\| *(return|exit)|unlink|\.delete(Many)?\(|DELETE FROM|catch *(\([^)]*\))? *\{ *\}|except[^:]*: *(pass)?$|\.catch\(\(\) *=>'
+   - wiring: a new file in a folder the base does not have (`git diff --name-status <base>`, then `git cat-file -e <base>:<dir>` fails), or a changed routing, rules, schema or app-config file: `git diff --name-only <base> | grep -E '(^|/)(middleware|routes?|router)\.[a-z]+$|\.rules$|schema\.prisma$|(next|vite)\.config|vercel\.json$|netlify\.toml$|\.env\.example$|manifest\.json$|settings\.json$|hooks\.json$'`
+   On the 30 changes of the 2026-11 pilot, error-path fired on 13 and wiring on 11.
 6. A diff that deletes, skips or weakens tests is T1 at least, even when the files sit under a T0 path.
 7. A person may raise a tier, never lower it. The builder cannot lower one.
 
@@ -45,5 +50,6 @@ Tiers are set by path and by what the diff adds, never by the author's opinion.
 Base: <sha>
 Files: <file -> tier, one per line>
 Escalations: <trigger and file:line, or none>
+Probe lists: <async, error-path, wiring, or none>
 Process: <one line>
 ```
