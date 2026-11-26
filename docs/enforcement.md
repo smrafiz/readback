@@ -9,6 +9,8 @@ Readback's rules are text a model reads. A model can ignore text, and in practic
 | Gates pass before merge | Ruleset requiring status checks | Server |
 | T2 paths get a person's review | CODEOWNERS plus a ruleset requiring code-owner review | Server |
 | Reviewer is read-only | Reviewer agent with no write or shell tools | Claude Code |
+| Builder doesn't weaken tests | CODEOWNERS on test paths plus a ruleset requiring code-owner review; locally, a PreToolUse hook that denies edits to test paths during a build | Server / Local |
+| "Done" means the checks passed | Ruleset requiring status checks: trust the CI result, not the agent's summary | Server |
 | Agents don't push at all | Deny rules plus a Claude Code hook (both bypassable; see below) | Local |
 
 Only the server-side controls stop an agent that holds a write token. Everything local is a speed bump.

@@ -33,6 +33,26 @@ P=$T/proj; mkdir -p "$P"
 # shipped copy of the template next to the skill matches the human-facing one
 check "skill template copy matches templates/PROJECT.md" cmp -s "$ROOT/templates/PROJECT.md" "$ROOT/skills/readback-tier/PROJECT.md"
 for f in "$ROOT"/skills/*/SKILL.md; do check "under 60 lines: ${f#"$ROOT"/}" test "$(wc -l < "$f")" -lt 60; done
+check "rule: tests are not weakened" grep -q "never delete, skip, loosen or hard-code a test" "$ROOT/rules/readback.md"
+check "rule: done cites an exit code" grep -q "cites the command and exit code" "$ROOT/rules/readback.md"
+check "rule: loop breaker" grep -q "Two failed attempts at the same gate" "$ROOT/rules/readback.md"
+check "probes: test-integrity list" grep -q "^Test-integrity probe list" "$ROOT/skills/readback-review/PROBES.md"
+check "tier: test-integrity selector" grep -q "test-integrity: step 6 applies, or an existing test file loses lines" "$ROOT/skills/readback-tier/SKILL.md"
+check "brief: request and callers lines" sh -c "grep -q '^Request: ' '$ROOT/skills/readback-review/SKILL.md' && grep -q '^Callers outside the diff: ' '$ROOT/skills/readback-review/SKILL.md'"
+check "triage: PR summary" grep -q "^## PR summary" "$ROOT/skills/readback-triage/SKILL.md"
+check "plan: saved to a file" grep -q "Save the plan to a file" "$ROOT/skills/readback-plan/SKILL.md"
+check "template: new dependency row" grep -q "^| New dependency check |" "$ROOT/templates/PROJECT.md"
+sel="git diff -U0 --diff-filter=MD <base> -- <test paths> | grep -E '^-([^-]|$)'"
+check "tier: test-integrity selector command" grep -qF "$sel" "$ROOT/skills/readback-tier/SKILL.md"
+S=$(mktemp -d "${TMPDIR:-/tmp}/readback-sel.XXXXXX")
+sg() { git -C "$S" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+sg init -q; mkdir "$S/tests"; printf 'assert x == 1\n' > "$S/tests/a.py"; sg add -A; sg commit -q -m base; base=$(sg rev-parse HEAD)
+fires() { git -C "$S" diff -U0 --diff-filter=MD "$base" -- tests | grep -qE '^-([^-]|$)'; }
+printf 'assert y\n' > "$S/tests/new.py"; sg add -A
+nocheck "selector: new test file alone does not fire" fires
+printf 'assert x\n' > "$S/tests/a.py"
+check "selector: loosened assertion fires" fires
+rm -rf "$S"
 
 # dry run writes nothing
 out=$(run --project "$P" --agents --dry-run 2>&1)
