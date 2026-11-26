@@ -111,6 +111,7 @@ flowchart LR
   P -- no --> B["Build (mid-tier model)"]
   B --> G["Gates: tests, lint, CI"]
   G -- fail --> B
+  G -- "same gate fails twice" --> HO
   G -- "pass, T0" --> M
   G -- pass --> R["Fresh-context review (read-only)"]
   R --> TR{"Triage"}
@@ -120,10 +121,10 @@ flowchart LR
 ```
 
 1. **Tier by path, not by opinion.** Your `READBACK.md` maps paths to tiers. A new regex, input loop, timeout, exemption, concurrency or shared state raises T1 to T2. A person may raise a tier, never lower it.
-2. **Gates before review.** Tests, linters and CI run first. A review never replaces a failing test.
+2. **Gates before review, and tests stay honest.** Tests, linters, CI, a secret scan and a check that new packages exist run first. A review never replaces a failing test. The builder never deletes, skips or loosens a test to go green; it stops and asks. Every "done" cites a command and exit code. Two failures at the same gate end the session with a handoff instead of more patching.
 3. **A fresh, read-only reviewer.** It gets the diff and a brief with no builder claims: no "this is safe", no PR description. Every MUST or SHOULD needs a reproduction.
-4. **Probe lists only where they fit.** When the diff adds async code, error handling or new wiring, the brief adds a short list of questions for that area. Applied to every change, the async list cost catches elsewhere.
-5. **Capped rounds.** After round 1, only the fix diff is reviewed. At the cap, a person decides.
+4. **Probe lists only where they fit.** When the diff adds async code, error handling, new wiring or test changes, the brief adds a short list of questions for that area. Every brief carries the person's request (so unrequested changes stand out) and the callers of any renamed or changed name outside the diff. Applied to every change, the async list cost catches elsewhere.
+5. **Capped rounds.** After round 1, only the fix diff is reviewed. At the cap, a person decides; splitting the chunk is the default. Triage ends with a PR summary a person can paste.
 
 | Tier | Typical paths | Review | Max rounds |
 |---|---|---|---|

@@ -8,6 +8,10 @@ The builder and orchestrator read this. Give the reviewer only the brief, not th
 | T1 reviewer: | mid-tier | mid-tier (default) or stronger |
 | Targeted test | | `npm test -- <file>` |
 | Full suite | | `npm test` (merge and milestones only; run unpiped, check the exit code) |
+| New dependency check | | `npm view <pkg>@<version> version` (non-zero on a miss); `pip index versions <pkg> \| grep -wF <version>`; `cargo info <pkg>@<version>` (an agent can name a package that does not exist) |
+| Secret scan | | a secret scanner on the diff (e.g. gitleaks, trufflehog); a hit fails the gate |
+| New warnings | | linter or static analysis on changed files; a warning the base did not have fails the gate |
+| Plan folder | | `docs/plans/` (where readback-plan saves T2 plans) |
 | Rendered check | | open the page on the dev server; screenshot |
 | Platform CI | | how to trigger every OS / browser job that pull-request CI skips |
 | Domain hunt list | | the 5 mistakes this codebase makes most (e.g. missing auth check, missing escaping) |

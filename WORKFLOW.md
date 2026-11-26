@@ -29,7 +29,7 @@ Name the model in every agent brief. A wrong default (for example the stronger m
 - **T2** auth, payments, security checks, data migrations, input parsing, CI/deploy: plan first, gates, reviews.
 - A T1 change that adds a regex, an input loop, a timeout, an exemption, or concurrency or shared state (a task, thread, spawn or async callback; shared mutable state; a state machine or re-entrant handler) is treated as T2 (defaults; a filled-in `Escalation triggers` row in READBACK.md replaces them). A person may raise a tier, never lower it.
 
-Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a person, who picks one: waive the cap for one more round on the fix diff only (a narrow fix with a test that fails without it), split or re-plan the chunk, or accept the risk in writing. Record each waiver in the issues list. No fix merges unreviewed unless a person waived its review in writing.
+Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. A MUST open at the cap goes to a person, who picks one: split or re-plan the chunk (the default to recommend), waive the cap for one more round on the fix diff only (a narrow fix with a test that fails without it), or accept the risk in writing. Record each waiver in the issues list. No fix merges unreviewed unless a person waived its review in writing.
 
 ## 4. The loop
 | Step | What | Skill |
@@ -44,9 +44,9 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
 | 7 | Merge on a person's word | |
 | 8 | Handoff, new session | readback-handoff |
 
-1. **Plan (T2 only):** a table of literal inputs and the expected result, written before building.
-2. **Build** against the table. Fixes add code rather than rewrite it (INFERRED: rewrites give new defects room). Each fix gets a test that fails without it.
-3. **Gates:** targeted tests every step; full suite at merge or milestone, run unpiped with the exit code checked; linter; CI on every platform you ship to (INFERRED: pull-request CI often skips some, so trigger it by hand). The orchestrating session runs the gates, not the reviewer: a read-only reviewer may be unable to run the build. Pass each command and its exit code into the brief.
+1. **Plan (T2 only):** a table of literal inputs and the expected result, written before building and saved to a file (`docs/plans/` by default) so it survives compaction and new sessions.
+2. **Build** against the table. Fixes add code rather than rewrite it (INFERRED: rewrites give new defects room). Each fix gets a test that fails without it. The builder never deletes, skips, loosens or hard-codes a test to make it pass; a test that contradicts the task is flagged to a person (MEASURED: on ImpossibleBench an explicit "flag it" option cut test cheating from 54% to 9%, arXiv 2510.20270). After two failed attempts at the same gate, stop and continue from a readback-handoff in a fresh session.
+3. **Gates:** targeted tests every step; full suite at merge or milestone, run unpiped with the exit code checked; linter; CI on every platform you ship to (INFERRED: pull-request CI often skips some, so trigger it by hand). The orchestrating session runs the gates, not the reviewer: a read-only reviewer may be unable to run the build. Pass each command and its exit code into the brief. Optional gate rows in READBACK.md: a new-dependency existence check, a secret scan, and no new linter warnings against the base. Any "passes", "fixed" or "done" cites a command and exit code run after the last edit.
 4. **Review** with a read-only brief: "correctness gaps only, skip style", no author claims (no PR description, commit messages or builder reasoning; code comments that say something is safe or tested are claims to verify, per arXiv 2603.18740), a reproduction for every finding. Zero findings is a valid result. The reviewer may run read-only commands against a copy; no network, no deploys, no pushes.
 5. **Triage:**
    - MUST (security hole, data loss, hang, regression, broken behaviour) blocks merge.
@@ -55,6 +55,7 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
    - Pre-existing (a bug this diff did not introduce) goes on the issues list; it never starts a round or counts toward a cap.
    - The orchestrator runs each MUST reproduction against HEAD and records the command and exit code (a person runs MANUAL steps). One that does not fail is dropped.
 6. **Re-review** only the fix diff, with the earlier findings as probes, within the caps above.
+   - Triage ends with the review cost per round and a PR summary a person can paste: request, tier, gates, fixes with their tests, files to read first, open risks.
 7. **Merge** on a person's say-so. Before a release, one batch review of the risky changes merged since the last one.
 
 ## 5. Working rules
@@ -68,7 +69,7 @@ Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review
 - Optional local model policy: see the commented example in `templates/PROJECT.md`.
 
 ## 6. Per-project table
-Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of CLAUDE.md/AGENTS.md): tier map, `T1 reviewer:`, targeted test, full suite, rendered check, platform CI, domain hunt list.
+Copy `templates/PROJECT.md` to `READBACK.md` at the repo root (or a section of CLAUDE.md/AGENTS.md): tier map, `T1 reviewer:`, targeted test, full suite, rendered check, platform CI, domain hunt list, and optional rows for a new-dependency check, secret scan, new warnings and the plan folder.
 
 ## 7. Cost shape (one team's measurements; yours will differ)
 - MEASURED: in one long main-thread session, cache-read tokens outweighed output tokens about 600 to 1 (a token ratio, not a spend share). Separately, the longest sessions measured had 25 to 48 compactions each.

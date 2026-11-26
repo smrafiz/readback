@@ -1,6 +1,6 @@
 ---
 name: readback-handoff
-description: Use at the end of each PR or chunk of work to write a handoff note so the next session starts fresh without the old context.
+description: Use at the end of each PR or chunk of work, or after two failed attempts at the same gate, to write a handoff note so the next session starts fresh without the old context.
 ---
 # readback-handoff
 
@@ -19,7 +19,9 @@ Long sessions carry old context on every call. End the session at a chunk bounda
 ```
 # Handoff: <chunk> (<date>)
 State: branch <b>, HEAD <sha>, tier <T>, review round <n>/<cap>
+Plan: <path of the readback-plan file, or none>
 Gates: <command> -> <result>
+Stuck on (after two failed attempts): <gate, what was tried, or none>
 Decided: <decision> because <reason>
 Rejected: <approach> because <reason>
 Issues: <tagged lines>

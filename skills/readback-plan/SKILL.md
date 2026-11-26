@@ -12,7 +12,8 @@ Write the test table before any code. The table is the contract the build and th
 3. For each, write rows of literal input and literal expected result. Include hostile input: empty, oversized, malformed, odd encodings, each platform variant you ship to.
 4. Add rows for the failure path: what must happen when the check itself errors or times out. State whether it fails open or closed.
 5. Mark any row you cannot state exactly as UNKNOWN and resolve it with the user before building.
-6. Hand the table to the builder. The builder adds code to make each row pass; each fix gets a test that fails without it.
+6. Save the plan to a file (`docs/plans/<change>.md`, or the `Plan folder` row of the per-project table) so it survives compaction and new sessions; re-read it there, not from memory.
+7. Hand the file to the builder. The builder adds code to make each row pass; each fix gets a test that fails without it.
 
 ## Output format
 ```

@@ -27,4 +27,11 @@ Wiring probe list (only when readback-tier reported the wiring selector):
 - Read the files outside the diff that consume or gate this change, not only the diff.
 ```
 
-The error-path and wiring lists are UNMEASURED: written from the bugs the 2026-11 pilot missed, not yet replayed on fresh cases.
+Test-integrity probe list (only when readback-tier reported the test-integrity selector):
+```
+- Weakened tests: was an assertion deleted, loosened (exact value to "truthy", "contains", a wider range), skipped, or replaced by a mock of the code under test? Unless the request asked for it, that is MUST.
+- Special-casing: does the source detect test input, or hard-code the expected values, instead of solving the general case?
+- Wrong side: did the change make a test pass by changing behaviour other callers depend on?
+```
+
+The error-path, wiring and test-integrity lists are UNMEASURED: written from the bugs the 2026-11 pilot missed, not yet replayed on fresh cases.
