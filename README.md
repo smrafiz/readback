@@ -6,7 +6,7 @@ A review loop for AI-written code: gates first, then a fresh reviewer that never
 
 In aviation, a readback is the instruction repeated back and confirmed before anyone acts. Here, the change is read back by a reviewer who did not write it. Review depth follows risk, and rounds are capped.
 
-It is plain markdown: one rule file, five skills, templates, a Claude Code plugin manifest and an install script. No runtime, no dependencies. Model names here are Claude's; substitute your tool's tiers.
+It is plain markdown: one rule file, six skills, templates, a Claude Code plugin manifest, an install script and three optional hooks. Plain bash hooks, no dependencies. Model names here are Claude's; substitute your tool's tiers.
 
 ## What it found
 
@@ -27,7 +27,7 @@ Claude Code plugin (recommended):
 /plugin install readback@readback-marketplace
 ```
 
-This loads the rule at every session start (startup, clear, compact) and adds five skills: `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff`.
+This loads the rule at every session start (startup, clear, compact) and adds six skills: `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff`, `/readback:readback-init`, and the [hooks](#hooks).
 
 Pick one route only. The plugin and install.sh together load the rule and skills twice.
 
@@ -71,7 +71,7 @@ Automatic install is Claude Code only. For agents that read `AGENTS.md`, run `in
 ## Quickstart
 
 1. Install (above).
-2. Fill in `READBACK.md` at the repo root: which paths are T0/T1/T2, your test and lint commands, and the mistakes your codebase makes most. Template: [templates/PROJECT.md](templates/PROJECT.md).
+2. Create `READBACK.md` at the repo root: run `/readback:readback-init` (plugin) or `readback-init` (install.sh) to draft it from your repo, or fill it in by hand: which paths are T0/T1/T2, your test and lint commands, and the mistakes your codebase makes most. Template: [templates/PROJECT.md](templates/PROJECT.md).
 3. Start a new session and check the rule loaded:
    ```
    > Quote the first line of the readback rule.
@@ -154,11 +154,48 @@ You can, and in the replay a bare prompt found about as many bugs. What readback
 | [skills/readback-review](skills/readback-review/SKILL.md) | Build the read-only brief and run one fresh review round; probe lists in [PROBES.md](skills/readback-review/PROBES.md) |
 | [skills/readback-triage](skills/readback-triage/SKILL.md) | Re-run MUST reproductions, sort findings, apply caps |
 | [skills/readback-handoff](skills/readback-handoff/SKILL.md) | Write the note that starts the next session clean |
+| [skills/readback-init](skills/readback-init/SKILL.md) | Draft `READBACK.md` from the repo's own files; never overwrites, never runs a command it finds |
+| [hooks/](hooks/hooks.json) | Three plain-bash hooks (plugin only): test integrity, evidence before "done", repeated gate failures; see [Hooks](#hooks) |
 | [templates/](templates/) | `READBACK.md` template, reviewer brief, issues list, replay log |
 | [docs/replay.md](docs/replay.md), [scripts/](scripts/) | Measure readback on your own bug history |
 | [docs/enforcement.md](docs/enforcement.md) | Rulesets, CODEOWNERS, a read-only reviewer agent and deny rules |
 | [docs/deferred.md](docs/deferred.md) | Ideas not built yet, and the evidence that would bring each back |
 | [WORKFLOW.md](WORKFLOW.md) | The full workflow, cost shape and evidence |
+
+## Hooks
+
+The plugin registers three hooks (plain bash, no dependencies):
+
+- **test-guard** (before Edit/Write/MultiEdit): asks for confirmation when an edit to a test file removes assertions, adds skip markers or loosens assertions.
+- **claim-check** (on stop): blocks a "done/fixed/passes" reply that has no command run after the last edit or cites no exit code.
+- **gate-count** (after Bash): when the same gate command fails twice, tells the agent to stop patching and write a handoff.
+
+They act only when `READBACK.md` is at the repo root. `READBACK_HOOKS=0` turns them all off. Each one stands down when Claude Supercharger runs the matching guard. `install.sh` installs no hooks; they come with the plugin only.
+
+<details><summary>Example: readback-init on a small pnpm repo</summary>
+
+A model's draft on a small fixture repo (`package.json` with `"test": "vitest run"`, `pnpm-lock.yaml`, `.github/workflows/ci.yml` running `pnpm test`, folders `src/auth` and `docs`), produced by following [skills/readback-init](skills/readback-init/SKILL.md). Not a measured result; no command from the fixture was run.
+
+| Item | Your value |
+|---|---|
+| Tier map | T2: `src/auth/**`, `.github/**`; T0: `docs/**`; else T1 (folders `src/auth`, `docs`, `.github` from the directory listing) |
+| T1 reviewer: | mid-tier (template default; guess: confirm) |
+| Targeted test | `pnpm test <file>` (CI runs the whole suite at `.github/workflows/ci.yml:9`; per-file form is a guess: confirm) |
+| Full suite | `pnpm test` (`.github/workflows/ci.yml:9`; `package.json:4` maps it to `vitest run`) |
+| New dependency check | `npm view <pkg>@<version> version` (non-zero on a miss; `pnpm-lock.yaml:1` shows pnpm, which uses the npm registry) |
+| Secret scan | guess: confirm (no scanner found in `package.json` or `.github/workflows/ci.yml`) |
+| New warnings | guess: confirm (no linter configured in `package.json`) |
+| Plan folder | `docs/plans/` (guess: confirm; `docs/` exists) |
+| Rendered check | guess: confirm (no dev server script in `package.json`) |
+| Platform CI | guess: confirm (`.github/workflows/ci.yml:5` runs `ubuntu-latest` only) |
+| Domain hunt list | guess: confirm (nothing in the repo names the recurring mistakes) |
+| Escalation triggers | template defaults: regex, input loop, timeout, exemption, task/spawn/async callback, shared mutable state, state machine (guess: confirm) |
+| Test-weakening rule | template default: a diff that deletes, skips or weakens tests is T1 at least, even under T0 paths (guess: confirm) |
+| Models | builder: Sonnet; reviewer/planner: Opus (template default; guess: confirm) |
+
+Confirm, or tell me which rows to change.
+
+</details>
 
 ## Who it is for
 

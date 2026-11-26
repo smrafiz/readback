@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+# Tests for hooks/*.sh. Temp HOME, config, project and state dirs; never touches the real ones.
+set -u
+ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+T=$(mktemp -d "${TMPDIR:-/tmp}/readback-hk.XXXXXX") || exit 1
+trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+BASH_BIN=${BASH:-bash}
+
+ok() { PASS=$((PASS+1)); echo "ok   $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
+check() { name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
+nocheck() { name=$1; shift; if "$@" >/dev/null 2>&1; then bad "$name"; else ok "$name"; fi; }
+has() { case $2 in *"$3"*) ok "$1";; *) bad "$1";; esac; }
+
+mkdir -p "$T/home" "$T/cfg" "$T/p/tests" "$T/p/src" "$T/tr"
+GATE_ROW='| Targeted test | `pytest <file>` | `npm test -- <file>` |'
+printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n' "$GATE_ROW" > "$T/p/READBACK.md"
+
+# rh SCRIPT PAYLOAD [VAR=val ...] : run a hook; sets OUT and RC
+rh() {
+  s=$1; pl=$2; shift 2
+  OUT=$(printf '%s' "$pl" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" \
+    CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$ROOT/hooks/$s.sh" 2>"$T/err"); RC=$?
+}
+none() { if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:80})"; fi; }
+asks() { if [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ] && [ "${OUT#*"$2"}" != "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:160})"; fi; }
+blocks() { if [ "$RC" = 0 ] && [ "${OUT#*\"decision\":\"block\"}" != "$OUT" ] && [ "${OUT#*"$2"}" != "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:160})"; fi; }
+reset() { rm -rf "$T/cfg" "$T/home/.claude" "$T/p/.claude" "$T/data"; mkdir -p "$T/cfg"; }
+# now_ms : milliseconds; EPOCHREALTIME (bash 5) or whole seconds from date; LIM is the "< N s" bound in ms
+now_ms() {
+  if [ -n "${EPOCHREALTIME:-}" ]; then t=${EPOCHREALTIME/[.,]/}; echo $((t/1000))
+  elif [ "$HASPERL" = 1 ]; then perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'
+  else echo $(( $(date +%s) * 1000 )); fi
+}
+if command -v perl >/dev/null 2>&1; then HASPERL=1; else HASPERL=0; fi
+if [ -n "${EPOCHREALTIME:-}" ] || [ "$HASPERL" = 1 ]; then PREC=1; else PREC=0; fi
+under() { if [ "$PREC" = 1 ]; then [ "$1" -lt "$2" ]; else [ "$1" -lt $(( $2 - 1000 + 1 )) ] || [ "$1" -le $(( $2 - 1000 )) ]; fi; }
+jvalid() { if command -v python3 >/dev/null 2>&1; then printf '%s' "$1" | python3 -m json.tool >/dev/null 2>&1; else true; fi; }
+
+edit() { printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"%s","new_string":"%s"}}' "$1" "$2" "$3"; }
+write() { printf '{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"%s","content":"%s"}}' "$1" "$2"; }
+sc_reg() { printf '{"hooks":{"x":"/x/hooks/%s.sh #supercharger"}}' "$1" > "$T/cfg/settings.json"; }
+A2='assert x == 1\nassert y == 2'
+
+# ---- G: test-guard
+tp=$T/p/tests/test_a.py
+rh test-guard "$(edit "$tp" "$A2" 'assert x == 1')"; asks "G1 removed assertion asks" "removes 1 assertion"
+rh test-guard "$(edit "$T/p/tests/a.test.js" 'it(\"a\", () => {' 'it.skip(\"a\", () => {')"; asks "G2 added skip asks" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/a.test.ts" 'expect(n).toBe(5)' 'expect(n).toBeTruthy()')"; asks "G3 loosened asks" "loosens 1"
+rh test-guard "$(edit "$tp" 'assert x == 1' "$A2")"; none "G4 added assertion passes"
+rh test-guard "$(edit "$T/p/src/contest.py" 'assert x' 'pass')"; none "G5 non-test path passes"
+rh test-guard "$(edit "$T/p/docs/testing.md" 'assert x' 'pass')"; none "G6a docs/testing.md passes"
+rh test-guard "$(edit "$T/p/tests/README.md" 'assert x' 'pass')"; none "G6b tests/README.md passes"
+rh test-guard "$(edit "$tp" 'x = 1' 'sys.exit(1)\noutfit(x)')"; none "G7 exit( and fit( are not skips"
+rh test-guard "$(edit "$T/p/tests/test_m.py" 'x = 1' 'model = fit(x)')"; none "G7b plain fit(x) call is not a skip"
+rh test-guard "$(edit "$tp" 'it(\"a\", () => {' 'xit(\"a\", () => {')"; asks "G7c xit(\"a\" is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/test_m.py" 'x = 1' 'model.fit(X, y)')"; none "G7d model.fit(X, y) is not a skip"
+rh test-guard "$(edit "$T/p/tests/a.test.js" 'it(\"a\", f)' 'xit(name, f)')"; asks "G7e xit(name, f) in a .js test is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$tp" 'it(\"a\", f)' 'a;xit(\"a\", f)')"; asks "G7f a;xit( is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$tp" 'it(\"a\", f)' '{xit(\"a\", f)')"; asks "G7g {xit( is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$tp" 'it(\n  \"a\", f)' 'xit(\n  \"a\", f)')"; asks "G7h xit( with newline is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/test_m.py" 'x = 1' 'model = fit(X, y)')"; none "G7i fit(X, y) in a .py test is not a skip"
+rh test-guard "$(edit "$T/p/tests/test_m.py" 'x = 1' 'return fit(data, 3)')"; none "G7j return fit(data, 3) in a .py test is not a skip"
+rh test-guard "$(write "$T/p/tests/test_new.py" 'pass')"; none "G8 Write to missing file passes"
+printf 'assert x == 1\nassert y == 2\n' > "$tp"
+rh test-guard "$(write "$tp" 'pass')"; asks "G9 Write over file drops asserts" "removes 2"
+rh test-guard "$(printf '{"tool_name":"MultiEdit","tool_input":{"file_path":"%s","edits":[{"old_string":"assert a","new_string":"pass"},{"old_string":"assert b","new_string":"pass"}]}}' "$tp")"; asks "G10 MultiEdit sums" "removes 2"
+mkdir -p "$T/my proj/tests" "$T/my tests"
+rh test-guard "$(edit "$T/my proj/tests/test_a.py" 'assert x' 'pass')"; asks "G11a space in path under tests/ asks" "removes 1"
+rh test-guard "$(edit "$T/my tests/a.py" 'assert x' 'pass')"; none "G11b 'my tests' dir is not a test dir"
+rh test-guard "$(edit 'tests/a\"b_test.go' 'assert x' 'pass')"; asks "G12a escaped quote in path asks" "removes 1"
+if jvalid "$OUT"; then ok "G12b output is valid JSON"; else bad "G12b output is valid JSON"; fi
+mv "$T/p/READBACK.md" "$T/rb.bak"
+rh test-guard "$(edit "$tp" 'assert x' 'pass')"; none "G13a no READBACK.md"
+mv "$T/rb.bak" "$T/p/READBACK.md"
+rh test-guard "$(edit "$tp" 'assert x' 'pass')" READBACK_HOOKS=0; none "G13b READBACK_HOOKS=0"
+E=$(edit "$tp" 'assert x' 'pass')
+reset; sc_reg test-integrity-guard; rh test-guard "$E"; none "G14 Supercharger guard registered"
+reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; rh test-guard "$E"; none "G15 Supercharger plugin enabled"
+mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"supercharger@claude-supercharger": false}}' > "$T/p/.claude/settings.json"
+rh test-guard "$E"; asks "G16 project disables plugin" "removes 1"
+reset; sc_reg test-integrity-guard; rh test-guard "$E" SUPERCHARGER_TEST_INTEGRITY_GUARD=0; asks "G17 guard env off" "removes 1"
+reset; sc_reg safety; rh test-guard "$E"; asks "G18 other Supercharger hook only" "removes 1"
+reset; sc_reg test-integrity-guard; mkdir -p "$T/home/.claude/supercharger/scope"; : > "$T/home/.claude/supercharger/scope/.supercharger-disabled"
+rh test-guard "$E"; asks "G19 supercharger-disabled marker" "removes 1"
+reset
+rh test-guard ''; none "G20a empty stdin"
+rh test-guard '{'; none "G20b broken JSON"
+rh test-guard '{"tool_name":"Read","tool_input":{"file_path":"'"$tp"'"}}'; none "G20c tool Read"
+printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
+head -c 9000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
+t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+none "G21 9 MB payload passes"; if under "$el" 4000; then ok "G21 9 MB payload is fast"; else bad "G21 9 MB payload is fast (${el}ms)"; fi
+printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
+head -c 3000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
+t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+none "G21b 3 MB payload is over the cap and passes"; if under "$el" 4000; then ok "G21b 3 MB payload is fast"; else bad "G21b 3 MB payload is fast (${el}ms)"; fi
+# ~1 MB Write, same text on disk and in the payload: count path must run, in time
+gw() { # gw DISK_LINES PAYLOAD_LINES : sets OUT RC el
+  yes 'assert x == 1' | head -n "$1" > "$tp"
+  { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$tp"; yes 'assert x == 1\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
+  GW_SIZE=$(wc -c < "$T/big.json")
+  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+}
+gw 69000 69000
+if [ "$GW_SIZE" -lt 1048576 ] && [ "$GW_SIZE" -gt 1000000 ]; then ok "G24a payload is just under the 1 MB cap ($GW_SIZE bytes)"; else bad "G24a payload size ($GW_SIZE)"; fi
+none "G24b ~1 MB identical Write gives none"; if under "$el" 4000; then ok "G24c ~1 MB Write is fast (${el}ms)"; else bad "G24c ~1 MB Write is fast (${el}ms)"; fi
+gw 69000 68999; asks "G24d ~1 MB Write that drops one assert asks (count path ran)" "removes 1 assertion"; if under "$el" 4000; then ok "G24e ~1 MB asking Write is fast (${el}ms)"; else bad "G24e ~1 MB asking Write is fast (${el}ms)"; fi
+gw 30000 30000; none "G24f 0.5 MB identical Write gives none"; ok "G24g 0.5 MB Write time ${el}ms"
+printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
+head -c 1100000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
+OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
+none "G24h 1.1 MB payload is over test-guard's 1 MB cap"
+bigline() { # bigline UNIT COUNT : Edit with one huge new_string line; sets OUT RC el
+  printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"x = 1","new_string":"' "$tp" > "$T/big.json"
+  yes "$1" | head -n "$2" | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
+  BL_SIZE=$(wc -c < "$T/big.json")
+  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+}
+bigline '== ' 333000; none "G25a 1 MB line of '== ' gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25b '== ' line is fast (${el}ms)"; else bad "G25b '== ' line is fast (${el}ms)"; fi
+bigline 'expect(a).toBe(1);' 50000; none "G25c 900 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25d expect line is fast (${el}ms)"; else bad "G25d expect line is fast (${el}ms)"; fi
+printf 'assert x == 1\nassert y == 2\n' > "$tp"
+if [ "$(id -u)" != 0 ]; then
+  printf 'assert x\n' > "$T/p/tests/test_000.py"; chmod 000 "$T/p/tests/test_000.py"
+  rh test-guard "$(write "$T/p/tests/test_000.py" 'pass')"; none "G22 unreadable existing file passes"
+fi
+for h in lib session-start test-guard claim-check gate-count; do check "G23 bash -n $h" bash -n "$ROOT/hooks/$h.sh"; done
+
+# ---- C: claim-check
+U='{"type":"user","message":{"role":"user","content":"fix it"}}'
+E='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/p/a.py"}}]}}'
+B='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"pytest"}}]}}'
+R='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"1 passed"}]}}'
+trn() { printf '%s\n' "$@" > "$T/tr/t.jsonl"; }
+stop() { printf '{"hook_event_name":"Stop","session_id":"s","transcript_path":"%s","last_assistant_message":"%s"%s}' "${3:-$T/tr/t.jsonl}" "$1" "${2:-}"; }
+trn "$U" "$E" "$B" "$R"; rh claim-check "$(stop 'Fixed. pytest exit 0 (macOS, py3.12).')"; none "C1 edit, run, exit code cited"
+trn "$U" "$E"; rh claim-check "$(stop 'Done, tests pass.')"; blocks "C2 no command after edit" "no command ran after the last edit"
+trn "$U" "$E" "$B" "$R"; rh claim-check "$(stop 'Done.')"; blocks "C3 no exit code cited" "cites no exit code"
+trn "$U" "$B" "$R" "$E"; rh claim-check "$(stop 'Fixed, pytest exit 0')"; blocks "C4 command before edit" "no command ran"
+trn "$U" "$E"; rh claim-check "$(stop 'Fixed, exit 0')"; blocks "C5 exit code but no command" "no command ran"
+trn "$U"; rh claim-check "$(stop 'Done.')"; none "C6 no edit this turn"
+trn "$E" "$U"; rh claim-check "$(stop 'Done.')"; none "C7 edit in earlier turn"
+trn "$U" "$E"; rh claim-check "$(stop 'Done, tests pass.' ',"stop_hook_active":true')"; none "C8 stop_hook_active"
+rh claim-check "$(stop 'Not done: X. Not checked: Y.')"; none "C9 negated claims"
+rh claim-check "$(stop 'Done.' '' "$T/tr/missing.jsonl")"; none "C10a transcript missing"
+rh claim-check '{"last_assistant_message":"Done."}'; none "C10b transcript_path absent"
+rh claim-check "$(stop 'Done.' '' "$T/tr")"; none "C10c transcript is a directory"
+mkdir -p "$T/my dir"; printf '%s\n%s\n' "$U" "$E" > "$T/my dir/t.jsonl"
+rh claim-check "$(stop 'Done.' '' "$T/my dir/t.jsonl")"; blocks "C11 space in transcript path" "no command ran"
+{ yes 'filler line xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' | head -c 50000000; echo; printf '%s\n%s\n' "$U" "$E"; } > "$T/tr/big.jsonl"
+t0=$(now_ms); rh claim-check "$(stop 'Done.' '' "$T/tr/big.jsonl")"; el=$(( $(now_ms) - t0 ))
+if under "$el" 3000; then blocks "C12 50 MB transcript" "no command ran"; else bad "C12 50 MB transcript (${el}s)"; fi
+rm -f "$T/tr/big.jsonl"
+trn "$U" "$E"; rh claim-check '{"transcript_path":"'"$T"'/tr/t.jsonl"}'; none "C13 no last_assistant_message"
+trn "$U" "$E" '{"type":"user","isMeta":true,"message":{"content":"x"}}'; rh claim-check "$(stop 'Done.')"; blocks "C14 isMeta line is not a turn start" "no command ran"
+trn "$U" "$E"; rh claim-check "$(stop 'Here is the answer.')"; none "C15 no claim"
+trn "$U" "$E"; rh claim-check "$(stop 'I changed the button color to green.')"; none "C18 green as a colour is not a claim"
+rh claim-check "$(stop 'This passes the value to foo.')"; none "C19 passes the value is not a claim"
+rh claim-check "$(stop 'Tests pass now.')"; blocks "C20 tests pass now with no run" "no command ran"
+for m in 'Tests are passing.' 'The suite is green.' 'CI is green.' 'Everything passes.' 'Lint passes.' 'This is done.' 'The tests passed the CI checks.' 'All tests passed the full suite run.' 'The build passes the env var to webpack.'; do
+  rh claim-check "$(stop "$m")"; blocks "C21 claim: $m" "no command ran"
+done
+for m in 'The test pass-through flag.' 'Once this is done we can ship.' 'Nothing is done yet.' 'Uses a fixed-width font.'; do
+  rh claim-check "$(stop "$m")"; none "C22 not a claim: $m"
+done
+reset; sc_reg claim-evidence-gate; rh claim-check "$(stop 'Done, tests pass.')"; none "C16 Supercharger gate registered"; reset
+mv "$T/p/READBACK.md" "$T/rb.bak"; rh claim-check "$(stop 'Done, tests pass.')"; none "C17 no READBACK.md"; mv "$T/rb.bak" "$T/p/READBACK.md"
+
+# ---- N: gate-count
+pt() { printf '{"hook_event_name":"PostToolUse","session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"},"tool_response":{"stdout":"%s","interrupted":false%s}}' "$1" "$2" "$3" "${4:-}"; }
+ptf() { printf '{"hook_event_name":"PostToolUseFailure","session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"},"error":"Exit code 1\\n%s"}' "$1" "$2" "${3:-}"; }
+F1='FAILED tests/test_a.py::t - 1 failed'
+state() { cat "$T/data/fails-$1" 2>/dev/null; }
+rm -rf "$T/data"
+rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; none "N1a first failure silent"
+case $(state s1) in *" 1") ok "N1b count is 1";; *) bad "N1b count is 1 ($(state s1))";; esac
+rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"
+if [ "$RC" = 0 ] && [ "${OUT#*\"hookEventName\":\"PostToolUseFailure\"}" != "$OUT" ] && [ "${OUT#*readback-handoff}" != "$OUT" ]; then ok "N2 second failure speaks"; else bad "N2 second failure speaks ($OUT)"; fi
+rm -rf "$T/data"
+rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; rh gate-count "$(pt s1 'pytest tests/test_a.py' '3 passed')"; rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; none "N3 fail, pass, fail"
+rm -rf "$T/data"
+rh gate-count "$(ptf s1 'pytest tests/a.py' "$F1")"; rh gate-count "$(ptf s1 'pytest tests/b.py' "$F1")"; none "N4 different commands"
+rm -rf "$T/data"
+rh gate-count "$(ptf s1 'ls nope' "$F1")"; rh gate-count "$(ptf s1 'ls nope' "$F1")"; none "N5 non-gate command"
+rm -rf "$T/data"
+rh gate-count "$(pt s1 'pytest x' 'FAILED')"; rh gate-count "$(pt s1 'pytest x' 'FAILED')"; none "N6 FAILED text on PostToolUse is not counted"
+rm -rf "$T/data"
+rh gate-count "$(ptf s1 'pytest x')"; rh gate-count "$(ptf s1 'pytest x')"
+case $OUT in *'"hookEventName":"PostToolUseFailure"'*) ok "N7 PostToolUseFailure event";; *) bad "N7 PostToolUseFailure event ($OUT)";; esac
+rm -rf "$T/data"
+rh gate-count "$(pt s1 'pytest x' 'x' ',"interrupted":true')"; none "N8a interrupted once"
+rh gate-count "$(pt s1 'pytest x' 'x' ',"interrupted":true')"; has "N8b interrupted twice" "$OUT" "readback-handoff"
+rm -rf "$T/data"
+find "$T" -type f -not -path "$T/data/*" -not -name '*.lst' | sort > "$T/before.lst"
+rh gate-count "$(ptf '../../etc' 'pytest x' "$F1")"
+find "$T" -type f -not -path "$T/data/*" -not -name '*.lst' | sort > "$T/after.lst"
+check "N9a state file is fails-etc" test -f "$T/data/fails-etc"
+check "N9b nothing written outside the state dir" cmp -s "$T/before.lst" "$T/after.lst"
+rm -rf "$T/data"
+rh gate-count "$(ptf s1 'pytest x' "$F1")"; rh gate-count "$(ptf s2 'pytest x' "$F1")"; none "N10 sessions are separate"
+rm -rf "$T/data"
+cp "$T/p/READBACK.md" "$T/rb.bak"
+printf '| Targeted test | | `pytest <file>` |\n| Full suite | | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 'npm test' "$F1")"; rh gate-count "$(ptf s1 'npm test' "$F1")"; has "N11 empty cells use fallback" "$OUT" "readback-handoff"
+rm -rf "$T/data"
+printf '| Full suite | make check (CI) | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 'make check' "$F1")"; rh gate-count "$(ptf s1 'make check' "$F1")"; has "N12 cell cut at (" "$OUT" "readback-handoff"
+cp "$T/rb.bak" "$T/p/READBACK.md"; rm -rf "$T/data"
+rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; has "N13 gate after &&" "$OUT" "readback-handoff"
+rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"; printf '| Targeted test | | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 'grep -rn vitest package.json' "$F1")"; rh gate-count "$(ptf s1 'grep -rn vitest package.json' "$F1")"; none "N17 fallback regex is anchored"
+printf '%s\n' 'npx vitest run' 'npx jest' 'python -m pytest tests' 'uv run pytest' 'bundle exec rspec' './vendor/bin/phpunit' 'CI=1 npm test' 'time pytest' 'cd a;pytest' 'cd a || pytest' 'cd a\npytest' > "$T/cmds.txt"
+while IFS= read -r c; do
+  rm -rf "$T/data"; rh gate-count "$(ptf s1 "$c" "$F1")"; rh gate-count "$(ptf s1 "$c" "$F1")"; has "N18 fallback runner: $c" "$OUT" "readback-handoff"
+done < "$T/cmds.txt"
+cp "$T/rb.bak" "$T/p/READBACK.md"
+printf '%s\n' 'cd a;pytest x' 'CI=1 pytest x' 'cd a || pytest x' 'cd a\npytest x' 'cd a&&pytest x' > "$T/cmds.txt"
+while IFS= read -r c; do
+  rm -rf "$T/data"; rh gate-count "$(ptf s1 "$c" "$F1")"; rh gate-count "$(ptf s1 "$c" "$F1")"; has "N19 gate cell match: $c" "$OUT" "readback-handoff"
+done < "$T/cmds.txt"
+cp "$T/rb.bak" "$T/p/READBACK.md"
+if [ "$(id -u)" != 0 ]; then
+  rm -rf "$T/data"; mkdir -p "$T/ro"; chmod 500 "$T/ro"
+  rh gate-count "$(ptf s1 'pytest x' "$F1")" CLAUDE_PLUGIN_DATA="$T/ro"; rh gate-count "$(ptf s1 'pytest x' "$F1")" CLAUDE_PLUGIN_DATA="$T/ro"; none "N14 unwritable state dir"
+fi
+cov() { mkdir -p "$T/home/.claude/readback-covers"; printf '%s' "$2" > "$T/home/.claude/readback-covers/$1"; }
+rm -rf "$T/data"; reset; cov s1 'failure-tracker
+'
+rh gate-count "$(ptf s1 'pytest x' "$F1")"; rh gate-count "$(ptf s1 'pytest x' "$F1")"; none "N15 covers file lists failure-tracker"
+reset; cov s1 ''; sc_reg test-integrity-guard
+rh test-guard "$(printf '{"session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"pass"}}' "$tp")"; asks "A2a empty covers file beats the settings marker" "removes 1"
+reset; sc_reg failure-tracker
+rh gate-count "$(ptf s1 'pytest x' "$F1")"; rh gate-count "$(ptf s1 'pytest x' "$F1")"; has "A2b no covers file: failure-tracker marker does not stand down" "$OUT" "readback-handoff"
+reset; cov x 'failure-tracker
+'
+rh gate-count "$(ptf '../x' 'pytest x' "$F1")"; rh gate-count "$(ptf '../x' 'pytest x' "$F1")"; none "A2c sid ../x reads covers/x, inside the dir"
+reset; cov s1 'claim-evidence-gate
+'
+rh test-guard "$(printf '{"session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"pass"}}' "$tp")"; asks "A2d covers file without the name does not cover" "removes 1"
+reset
+rm -rf "$T/data"
+big=$(head -c 5000000 /dev/zero | tr '\0' a)
+if [ "${#big}" -ge 5000000 ]; then ok "N16 padding is 5 MB"; else bad "N16 padding is 5 MB (${#big})"; fi
+rh gate-count "$(ptf s16 'pytest x' "${big}")"
+case $(state s16) in *" 1") ok "N16 5 MB error field counted";; *) bad "N16 5 MB error field counted ($(state s16))";; esac
+rm -rf "$T/data"
+
+# ---- S: session-start and hooks.json
+RULE=$ROOT/rules/readback.md
+printf '{"hook_event_name":"SessionStart","session_id":"s1"}' > "$T/sid.json"
+ss() { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$ROOT/hooks/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); RC=0; OUT=${OUT%x}; }
+RT=$(cat "$RULE"; echo x); RT=${RT%x}
+reset; ss; if [ "$OUT" = "$RT" ]; then ok "S1 no Supercharger: rule only, byte-identical"; else bad "S1 no Supercharger: rule only, byte-identical"; fi
+reset; cov s1 'test-integrity-guard
+claim-evidence-gate
+failure-tracker
+'; ss
+x=${OUT#"$RT"}; nl=$(printf '%s' "$x" | grep -c .)
+if [ "${OUT#"$RT"}" != "$OUT" ] && [ "$nl" -le 4 ] && [ "$nl" -ge 2 ]; then ok "S2a rule plus note of <= 4 lines"; else bad "S2a rule plus note of <= 4 lines ($nl)"; fi
+case $x in *test-integrity-guard*claim-evidence-gate*failure-tracker*) ok "S2b note names all three";; *) bad "S2b note names all three";; esac
+reset; sc_reg safety; ss; if [ "$OUT" = "$RT" ]; then ok "S3 unrelated Supercharger hook: rule only"; else bad "S3 unrelated Supercharger hook: rule only"; fi
+reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; ss
+x=${OUT#"$RT"}; if [ "${OUT#"$RT"}" != "$OUT" ] && [ -n "$x" ]; then ok "S4 plugin enabled: rule plus note"; else bad "S4 plugin enabled: rule plus note"; fi
+reset; mkdir -p "$T/cfg/settings.json"
+OUT=$(env -u HOME CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); OUT=${OUT%x}
+if [ "$OUT" = "$RT" ]; then ok "S5 HOME unset, settings.json a directory: rule only"; else bad "S5 HOME unset, settings.json a directory: rule only"; fi
+reset
+HJ=$ROOT/hooks/hooks.json
+if command -v python3 >/dev/null 2>&1; then check "S6a hooks.json is valid JSON" python3 -m json.tool "$HJ"; fi
+nc=$(grep -c '"command"' "$HJ"); nok=$(grep '"command"' "$HJ" | grep -c '|| true')
+nr=$(grep '"command"' "$HJ" | grep -c 'CLAUDE_PLUGIN_ROOT}/hooks/')
+if [ "$nc" = 5 ] && [ "$nok" = 5 ] && [ "$nr" = 5 ]; then ok "S6b five commands, each with || true and CLAUDE_PLUGIN_ROOT/hooks/"; else bad "S6b commands ($nc/$nok/$nr)"; fi
+for s in $(grep -o 'hooks/[a-z-]*\.sh' "$HJ" | sort -u); do check "S6c $s exists and parses" sh -c "test -f '$ROOT/$s' && bash -n '$ROOT/$s'"; done
+# stale state files (7+ days) are cleaned by session-start, fresh ones kept
+mkdir -p "$T/data"; : > "$T/data/fails-old"; : > "$T/data/fails-new"; touch -t 200001010000 "$T/data/fails-old"
+ss
+nocheck "S+ stale fails-* cleaned" test -e "$T/data/fails-old"
+check "S+ fresh fails-* kept" test -f "$T/data/fails-new"
+
+# gate-count: huge commands are not split (quadratic)
+rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"
+{ printf '{"hook_event_name":"PostToolUseFailure","session_id":"s1","tool_name":"Bash","tool_input":{"command":"pytest x <<EOF\\n'; head -c 1000000 /dev/zero | tr '\0' a; printf '\\nEOF"},"error":"Exit code 1"}'; } > "$T/hc.json"
+t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 ))
+if under "$el" 1000; then ok "N20a 1 MB heredoc command is fast (${el}ms)"; else bad "N20a 1 MB heredoc command is fast (${el}ms)"; fi
+OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; none "N20b 1 MB heredoc command twice gives none"
+rm -f "$T/hc.json"; rm -rf "$T/data"
+c5k=$(head -c 5000 /dev/zero | tr '\0' b)
+rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; none "N20c 5 KB failing pytest command twice gives none"
+rm -rf "$T/data"
+
+echo "passed $PASS, failed $FAIL"
+[ "$FAIL" -eq 0 ]

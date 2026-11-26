@@ -128,7 +128,19 @@ These slow an agent down but don't stop a determined or confused one. Claude Cod
 - They apply to subagents too.
 - A plugin can't ship these rules for you; add them to your own settings.
 
-**A PreToolUse hook** sees the full command and can match `git ... push` anywhere in it. That catches more forms than a deny rule, but it is still pattern matching. Claude Code's hooks reference documents the input format and how to block (exit code 2). Readback doesn't ship such a hook, because a plugin's hooks load for everyone who installs it.
+**A PreToolUse hook** sees the full command and can match `git ... push` anywhere in it. That catches more forms than a deny rule, but it is still pattern matching. Claude Code's hooks reference documents the input format and how to block (exit code 2). Readback's plugin ships three narrow ones; see below. They are advice-grade guards, not a substitute for the server-side controls above.
+
+### Readback's own hooks
+
+Plain bash, plugin only (`install.sh` installs none). They act only when `READBACK.md` is at the repo root; `READBACK_HOOKS=0` turns them all off.
+
+| Hook | Event | What it does |
+|---|---|---|
+| test-guard | PreToolUse (Edit, MultiEdit, Write) | Asks before an edit to a test file removes assertions, adds skip markers or loosens assertions |
+| claim-check | Stop | Blocks a "done/fixed/passes" reply when no command ran after the last edit or the reply cites no exit code |
+| gate-count | PostToolUse, PostToolUseFailure (Bash) | After the same gate command fails twice, tells the agent to stop and write a handoff |
+
+Stand-down rule: each hook stands down when Claude Supercharger runs the matching guard in this project (test-guard for `test-integrity-guard`, claim-check for `claim-evidence-gate`, gate-count for `failure-tracker`). Readback first reads the list Supercharger writes at session start (`~/.claude/readback-covers/<session id>`); if that file is absent it falls back to looking for the guard in the settings files. `failure-tracker` stands down only via that list.
 
 **Git hooks** (pre-commit, pre-push) are skipped with `--no-verify`. If you use them, deny `--no-verify` in the hook or rules above.
 
