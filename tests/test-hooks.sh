@@ -118,11 +118,25 @@ bigline() { # bigline UNIT COUNT : Edit with one huge new_string line; sets OUT 
   BL_SIZE=$(wc -c < "$T/big.json")
   t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 }
-bigline '== ' 333000; none "G25a 1 MB line of '== ' gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25b '== ' line is fast (${el}ms)"; else bad "G25b '== ' line is fast (${el}ms)"; fi
-bigline 'expect(a).toBe(1);' 50000; none "G25c 900 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25d expect line is fast (${el}ms)"; else bad "G25d expect line is fast (${el}ms)"; fi
+bigline '== ' 173000; none "G25a 512 KB line of '== ' gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25b '== ' line is fast (${el}ms)"; else bad "G25b '== ' line is fast (${el}ms)"; fi
+bigline 'expect(a).toBe(1);' 28800; none "G25c 512 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25d expect line is fast (${el}ms)"; else bad "G25d expect line is fast (${el}ms)"; fi
 SP=$(head -c 4100 /dev/zero | tr '\0' ' ')
 rh test-guard "$(edit "$T/p/tests/a.test.js" 'describe(\"a\", () => {' "describe.skip(\\\"a\\\", () => {$SP")"; asks "G26a skip on a >4096-byte line is seen" "adds 1 skip marker"
 rh test-guard "$(edit "$tp" "assert x == 1$SP" 'pass')"; asks "G26b removed assert on a >4096-byte line is seen" "removes 1 assertion"
+rep() { head -c "$2" /dev/zero | tr '\0' "$1"; }
+A4=$(rep a 4000); A5=$(rep a 4093); A6=$(rep a 4092); A7=$(rep a 4086)
+rh test-guard "$(edit "$T/p/tests/test_a.py" "$A4 assert(x)" "$A5 assert(x)")"; none "G28a long line shifting before an assert marker gives none"
+rh test-guard "$(edit "$T/p/tests/a.test.js" "$A4 profit(a, b)" "$A6 profit(a, b)")"; none "G28b long line shifting before profit(a, b) gives none"
+rh test-guard "$(edit "$T/p/tests/a.test.js" 'x' "$A7"'describe.skip(\"a\")')"; asks "G28c marker straddling the old 4096 cut is seen" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/a.test.js" 'xit(a, 1)' 'xit(a, 1) xit(b, 2)')"; asks "G28d two skips on one line counted" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/a.test.js" 'foo xit(a, 1)xit(b, 2)' 'foo xit(a, 1)')"; none "G28e ^ anchor only at real line start"
+rh test-guard "$(edit "$T/p/src/Foo.TEST.JS" 'assert x' 'pass')"; asks "G29a upper-case .TEST.JS path is a test file" "removes 1 assertion"
+rh test-guard "$(edit "$T/p/src/Contest.py" 'assert x' 'pass')"; none "G29b Contest.py is not a test file"
+rh test-guard "$(edit "$T/p/src/Contest.java" 'assert x' 'pass')"; none "G29c Contest.java is not a test file"
+for pair in "assert |74000" "xit(a, |74000"; do
+  tp0=$tp; tp=$T/p/tests/a.test.js; bigline "${pair%|*}" "${pair#*|}"; tp=$tp0
+  if [ "$BL_SIZE" -lt 524288 ] && under "$el" 2000; then ok "G25e '${pair%|*}' one-line ${BL_SIZE} bytes ${el}ms"; else bad "G25e '${pair%|*}' one-line ${BL_SIZE} bytes ${el}ms"; fi
+done
 rh test-guard "$(edit "$T/p/tests/a.test.mts" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27a xit(name, f) in .mts is a skip" "adds 1 skip marker"
 rh test-guard "$(edit "$T/p/tests/a.test.cts" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27b xit(name, f) in .cts is a skip" "adds 1 skip marker"
 rh test-guard "$(edit "$T/p/tests/A.TEST.JS" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27c xit(name, f) in A.TEST.JS is a skip" "adds 1 skip marker"
@@ -216,6 +230,13 @@ rh gate-count "$(ptf s1 'make check' "$F1")"; rh gate-count "$(ptf s1 'make chec
 rm -rf "$T/data"
 printf '| Targeted test | `bash -c "(cd web && npm test)"` | x |\n' > "$T/p/READBACK.md"
 rh gate-count "$(ptf s1 'bash -c \"echo hi\"' "$F1")"; rh gate-count "$(ptf s1 'bash -c \"echo hi\"' "$F1")"; none "N18q cell cut inside a quoted string is skipped"
+rm -rf "$T/data"; printf '| Targeted test | `pytest -k "a"` | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 'pytest -k \"a\"' "$F1")"; none "N18r first failure with quoted cell silent"
+rh gate-count "$(ptf s1 'pytest -k \"a\"' "$F1")"; has "N18r quoted gate cell matches the escaped command" "$OUT" "readback-handoff"
+rm -rf "$T/data"; printf '| Targeted test | `mytest -k "it'"'"'s slow"` | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 "mytest -k \\\"it's slow\\\"" "$F1")"; rh gate-count "$(ptf s1 "mytest -k \\\"it's slow\\\"" "$F1")"; has "N18s uncut cell with odd apostrophe is kept" "$OUT" "readback-handoff"
+rm -rf "$T/data"; printf '| Targeted test | we don'"'"'t have one yet | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 'pytest tests/x.py' "$F1")"; rh gate-count "$(ptf s1 'pytest tests/x.py' "$F1")"; has "N18t prose cell with stray apostrophe falls back to runner list" "$OUT" "readback-handoff"
 cp "$T/rb.bak" "$T/p/READBACK.md"; rm -rf "$T/data"
 rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; has "N13 gate after &&" "$OUT" "readback-handoff"
 rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"; printf '| Targeted test | | x |\n' > "$T/p/READBACK.md"
@@ -298,6 +319,15 @@ rm -f "$T/hc.json"; rm -rf "$T/data"
 c5k=$(head -c 5000 /dev/zero | tr '\0' b)
 rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; none "N20c 5 KB failing pytest command twice gives none"
 rm -rf "$T/data"
+
+printf 'assert x == 1\n' > "$tp"
+mkdir -p "$T/tmp\\nx"; rm -rf "$T"/tmp\\nx/readback-tg.*
+rh test-guard "$(edit "$tp" 'assert x' 'pass')" TMPDIR="$T/tmp\\nx"; asks "G30a TMPDIR with backslash-n asks" "removes 1"
+if ls -d "$T"/tmp\\nx/readback-tg.* >/dev/null 2>&1; then bad "G30b no temp dir left behind"; else ok "G30b no temp dir left behind"; fi
+rh test-guard "$(edit "$tp" 'assert x' 'pass')" TMPDIR="$T/nonexistent-tmp"; asks "G30c missing TMPDIR asks via fallback" "removes 1"
+printf 'assert x == 1\n\0\nassert y == 2\n' > "$tp"
+rh test-guard "$(write "$tp" 'pass')"; asks "G31 NUL byte in disk file still counts asserts" "removes 2"
+printf 'assert x == 1\nassert y == 2\n' > "$tp"
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
