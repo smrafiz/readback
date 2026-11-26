@@ -120,3 +120,10 @@ S0: S1 no Supercharger → stdout byte-identical to rules/readback.md. S2 all 3 
 
 ## Order
 R1 lib + session-start + hooks.json + S1-S6 · R2 test-guard + G · R3 claim-check + C · R4 gate-count + N · R5 CI + install test · R6 init skill + install.sh message + README + enforcement.md + demo.
+
+## Live check (2026-11-26, Claude Code 2.1.332, headless Sonnet, `--plugin-dir`)
+- test-guard: fired. Deleting an assert was blocked; in `-p` mode the ask acts as a deny.
+- claim-check: fired. Stop blocked "Done, fixed." with no command after the edit.
+- gate-count: never fired. Hooks receive `tool_input.command` AFTER other PreToolUse hooks rewrote it (`updatedInput`). A global caveman hook turned `npm test` into `'/…/node' '/…/caveman' shrink -- npm test`, so no gate prefix matched. The model's transcript still shows `npm test`; only a payload capture shows the rewrite.
+- Fix (branch fix/gate-count-wrapped): for a segment whose first word is an absolute path (how rewriting hooks emit wrappers), also match the text after the first ` -- `, kept apart from the normal segments and required to end the gate at a space or end of line (Opus R1: `git diff -- jest.config.js` otherwise counted as jest; R2: `grep -n -- pytest f` and `echo a -- npm test` counted until the absolute-path rule). Not handled: wrappers called by bare name, nested wrappers (`w1 -- w2 -- npm test`).
+- Rule for future hooks: never match on the raw command alone; a rewriting hook can sit in front of any matcher.
