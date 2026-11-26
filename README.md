@@ -27,7 +27,7 @@ Claude Code plugin (recommended):
 /plugin install readback@readback-marketplace
 ```
 
-This loads the rule at every session start (startup, clear, compact) and adds six skills: `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff`, `/readback:readback-init`, and the [hooks](#hooks).
+This loads the rule at every session start (startup, clear, compact) and adds seven skills: `/readback:readback` (the front door: tiers the change, then calls the others), `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff`, `/readback:readback-init`, and the [hooks](#hooks).
 
 Pick one route only. The plugin and install.sh together load the rule and skills twice.
 
@@ -60,7 +60,7 @@ cd your-project
 ../readback/install.sh
 ```
 
-- Installs `.claude/rules/readback.md`, `.claude/skills/readback-*/`, and a `READBACK.md` from the template if you have none. Commit them to share.
+- Installs `.claude/rules/readback.md`, `.claude/skills/readback/`, `.claude/skills/readback-*/`, `.claude/scripts/readback-tier.sh`, and a `READBACK.md` from the template if you have none. Commit them to share.
 - `--project DIR` targets another project. `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` for every project.
 - `--dry-run` changes nothing. `--force` replaces a file you edited, after saving it as `<file>.bak.<timestamp>`; without it, edited files are skipped and reported.
 - `--uninstall` removes what it installed, from the list in `.claude/.readback-installed`. Files you edited and `READBACK.md` are kept.
@@ -159,7 +159,9 @@ You can, and in the replay a bare prompt found about as many bugs. What readback
 | File | What it does |
 |---|---|
 | [rules/readback.md](rules/readback.md) | The always-loaded rule |
-| [skills/readback-tier](skills/readback-tier/SKILL.md) | Classify a diff T0/T1/T2, with copy-paste grep triggers and probe selectors |
+| [skills/readback](skills/readback/SKILL.md) | Front door: run the tier script, then the steps that tier needs |
+| [scripts/readback-tier.sh](scripts/readback-tier.sh) | Deterministic tier from the `READBACK.md` path map and the grep triggers; no tier on any doubt |
+| [skills/readback-tier](skills/readback-tier/SKILL.md) | The tier rules the script implements, grep triggers and probe selectors |
 | [skills/readback-plan](skills/readback-plan/SKILL.md) | Write the literal test table before a T2 build |
 | [skills/readback-review](skills/readback-review/SKILL.md) | Build the read-only brief and run one fresh review round; probe lists in [PROBES.md](skills/readback-review/PROBES.md) |
 | [skills/readback-triage](skills/readback-triage/SKILL.md) | Re-run MUST reproductions, sort findings, apply caps |
@@ -184,11 +186,11 @@ They act only when `READBACK.md` is at the repo root. `READBACK_HOOKS=0` turns t
 
 <details><summary>Example: readback-init on a small pnpm repo</summary>
 
-A model's draft on a small fixture repo (`package.json` with `"test": "vitest run"`, `pnpm-lock.yaml`, `.github/workflows/ci.yml` running `pnpm test`, folders `src/auth` and `docs`), produced by following [skills/readback-init](skills/readback-init/SKILL.md). Not a measured result; no command from the fixture was run.
+A model's draft on a small fixture repo (`package.json` with `"test": "vitest run"`, `pnpm-lock.yaml`, `.github/workflows/ci.yml` running `pnpm test`, folders `src/auth` and `docs`), produced by following [skills/readback-init](skills/readback-init/SKILL.md). Not a measured result; no command from the fixture was run. The Tier map cell holds only the strict form the tier script parses; its source (the directory listing) goes in a separate Source column, left out of this excerpt.
 
 | Item | Your value |
 |---|---|
-| Tier map | T2: `src/auth/**`, `.github/**`; T0: `docs/**`; else T1 (folders `src/auth`, `docs`, `.github` from the directory listing) |
+| Tier map | T2: `src/auth/**`, `.github/**`; T0: `docs/**`; else T1 |
 | T1 reviewer: | mid-tier (template default; guess: confirm) |
 | Targeted test | `pnpm test <file>` (CI runs the whole suite at `.github/workflows/ci.yml:9`; per-file form is a guess: confirm) |
 | Full suite | `pnpm test` (`.github/workflows/ci.yml:9`; `package.json:4` maps it to `vitest run`) |
