@@ -6,6 +6,8 @@ Most entries wait on one thing: the **replay**. That means replaying about 20 pa
 
 **Latest (replay, 8 cases).** A targeted probe list in the single reviewer's brief caught 7 of 8 known async and state bugs, against 2 (plus 1 partial) with the plain brief; see WORKFLOW.md section 8. In 4 of the plain-brief misses, the reviewer read the faulty code and judged it correct, so a second reviewer of the same kind (items 5 and 6) looks less useful than a better brief. Items 5 and 6 stay deferred.
 
+**Pilot (30 cases, 6 projects).** The async probe list found more async bugs (5 against 2 of 9) but fewer of the rest (11 against 13 of 21), so probe lists stay targeted by trigger. Each brief missed 3 of 4 error-handling bugs; error-path and wiring probe lists were added in response and await a replay on fresh cases. One missed bug, a select on a field the schema lacks, was not caught by the project's typecheck either.
+
 Evidence labels follow WORKFLOW.md: PUBLISHED (peer-reviewed or preprint), VENDOR (a tool maker's numbers about its own product), PRACTITIONER (blogs, single-team trials), INFERRED (reasoning, not measured).
 
 ---

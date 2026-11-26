@@ -10,20 +10,24 @@ It is plain markdown: a rule file, five skills and templates, plus a Claude Code
 
 ## What it found
 
-A replay on one project's history: 8 past bugs in async and shared-state code. Each was rebuilt as the original change and reviewed blind by a fresh Opus reviewer. Each change was reviewed twice: once with a plain brief, once with readback's async probe list.
+A replay pilot on 6 projects by one developer: 30 past bugs of any kind, 5 per project. Each was rebuilt as the original change and reviewed blind by a fresh Opus reviewer, twice: once with a plain brief, once with readback's async probe list. A separate scorer compared each review with the real fix.
 
-| Brief | Known bugs found | Missed |
-|---|---|---|
-| Plain | 2, plus 1 partial | 5 |
-| With the async probe list | 7 | 1 |
+| Brief | Found (MUST or SHOULD) | Weak (CONSIDER only) | Missed | Async/shared-state bugs found (of 9) | Other bugs found (of 21) |
+|---|---|---|---|---|---|
+| Plain | 16 (1 partial) | 3 | 11 | 2, plus 1 partial | 13 |
+| With the async probe list | 16 | 2 | 12 | 5 | 11 |
 
-- Neither run produced a finding shown to be wrong.
-- The reviewers also found a secret-masking leak that was still live in the project. A fix has since been merged there.
+- Either brief found 19 of the 30. Wrong findings: 0.10 per case (plain), 0.13 (probe list).
+- The probe list helps on async code and costs catches elsewhere, so readback adds it only when a concurrency or shared-state trigger fires.
+- Error handling was the weakest class: each brief missed 3 of 4, and 2 were missed by both.
 
 **Limits:**
-- One project.
-- No reproduction was run, because builds were off.
-- The probe list was written after seeing a one-line description of each bug, so the gain is likely overstated.
+- 30 cases, one developer's projects. Not a precise rate.
+- No reproduction was run, so every catch is unreproduced; one scorer per case judged the match.
+- The old gates were not re-run, so no catch is credited to a gate.
+- 5 cases come from the project the earlier 8-case replay used; overlap with those 8 is not known.
+
+An earlier replay of 8 async bugs on one project found 7 with the probe list against 2 without, but that list was written after seeing the bugs, so it overstated the gain.
 
 Method: [docs/replay.md](docs/replay.md). Labelled figures: [WORKFLOW.md, section 8](WORKFLOW.md#8-what-the-evidence-does-and-does-not-say).
 
