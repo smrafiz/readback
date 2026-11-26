@@ -57,6 +57,7 @@ Copy `templates/replay-log.tsv` and add one tab-separated row per case:
 | `tier`, `triggers` | What `readback-tier` decided |
 | `gate_caught` | `yes` if a gate failed because of the bug, else `no` |
 | `review_result` | How the reviewer reported **the known bug**: `MUST`, `SHOULD`, `CONSIDER`, `PRE` (Pre-existing) or `none` |
+| `partial` | `yes` if that report named the bug with the wrong mechanism or only part of it, else `no`. Optional: a log without this column counts every report as full |
 | `repro_held` | `yes` if its reproduction failed as claimed, `no` if not, `na` if there was none |
 | `rounds` | Review rounds used |
 | `true_other` | Other findings that were real bugs (check each one) |
@@ -75,14 +76,15 @@ scripts/replay-summary.sh replay-log.tsv
 Output, per bug class:
 - **`gate`:** a gate caught the bug.
 - **`review`:** no gate caught it; the reviewer reported it as MUST or SHOULD, with a reproduction that held.
-- **`weak`:** reported only as CONSIDER or Pre-existing.
-- **`missed`:** nothing reported it.
+- **`unrepro`:** reported as MUST or SHOULD, but no reproduction was run (`repro_held` = `na`). Treat it as a likely catch, not a proven one.
+- **`weak`:** reported only as CONSIDER or Pre-existing, or matched only in part (`partial` = `yes`).
+- **`missed`:** nothing reported it, or its reproduction did not hold.
 
 The summary also prints false findings per case and review cost per bug caught only by review.
 
 ## 6. Read the result
 
-- **`review` is the value readback adds over the gates.** Few review catches at a high cost per catch means the reviewer isn't earning its place for those bug classes.
+- **`review` is the value readback adds over the gates.** A replay that ran no reproductions puts its catches in `unrepro`; report them as unreproduced. Few review catches at a high cost per catch means the reviewer isn't earning its place for those bug classes.
 - **`missed` and `weak` by class say where to invest.** Use the revisit checklist in [deferred.md](deferred.md): for each missed bug, ask whether a gate, a deterministic check, a targeted probe list or a second review pass would have caught it.
 - **Results are one project, about 20 cases, mostly escapes.** Report them as that. Don't present a rate from 20 cases as precise, and don't compare against a process you didn't replay.
 

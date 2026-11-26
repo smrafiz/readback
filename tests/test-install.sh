@@ -32,6 +32,7 @@ P=$T/proj; mkdir -p "$P"
 
 # shipped copy of the template next to the skill matches the human-facing one
 check "skill template copy matches templates/PROJECT.md" cmp -s "$ROOT/templates/PROJECT.md" "$ROOT/skills/readback-tier/PROJECT.md"
+for f in "$ROOT"/skills/*/SKILL.md; do check "under 60 lines: ${f#"$ROOT"/}" test "$(wc -l < "$f")" -lt 60; done
 
 # dry run writes nothing
 out=$(run --project "$P" --agents --dry-run 2>&1)
@@ -43,6 +44,7 @@ run --project "$P" >/dev/null 2>&1
 check "install: rule" test -f "$P/.claude/rules/readback.md"
 check "install: skill" test -f "$P/.claude/skills/readback-plan/SKILL.md"
 check "install: tier template copy" test -f "$P/.claude/skills/readback-tier/PROJECT.md"
+check "install: review probe lists" test -f "$P/.claude/skills/readback-review/PROBES.md"
 check "install: READBACK.md created" test -f "$P/READBACK.md"
 check "install: manifest" test -f "$P/.claude/.readback-installed"
 nocheck "install: no .agents without --agents" test -e "$P/.agents"

@@ -31,20 +31,29 @@ nocheck "case: refuses bad commit" bash "$ROOT/scripts/replay-case.sh" "$T/src" 
 # --- replay-summary
 log=$T/log.tsv
 cp "$ROOT/templates/replay-log.tsv" "$log"
-printf 'c1\tasync\ta\tb\tT2\tspawn\tno\tMUST\tyes\t1\t0\t1\t2.00\t\n' >> "$log"
-printf 'c2\tasync\ta\tb\tT1\t\tno\tnone\tna\t1\t0\t0\t1.00\t\n' >> "$log"
-printf 'c3\tparse\ta\tb\tT2\tregex\tyes\tnone\tna\t0\t0\t0\t0\t\n' >> "$log"
-printf 'c4\tparse\ta\tb\tT2\t\tno\tSHOULD\tno\t2\t1\t1\t3.00\t\n' >> "$log"
-printf 'c5\tfocus\ta\tb\tT1\t\tno\tCONSIDER\tna\t1\t0\t0\t2.00\t\n' >> "$log"
+printf 'c1\tasync\ta\tb\tT2\tspawn\tno\tMUST\tno\tyes\t1\t0\t1\t2.00\t\n' >> "$log"
+printf 'c2\tasync\ta\tb\tT1\t\tno\tnone\t\tna\t1\t0\t0\t1.00\t\n' >> "$log"
+printf 'c3\tparse\ta\tb\tT2\tregex\tyes\tnone\t\tna\t0\t0\t0\t0\t\n' >> "$log"
+printf 'c4\tparse\ta\tb\tT2\t\tno\tSHOULD\tno\tno\t2\t1\t1\t3.00\t\n' >> "$log"
+printf 'c5\tfocus\ta\tb\tT1\t\tno\tCONSIDER\t\tna\t1\t0\t0\t2.00\t\n' >> "$log"
+printf 'c6\tfocus\ta\tb\tT1\t\tno\tMUST\tno\tna\t1\t0\t0\t1.00\t\n' >> "$log"
+printf 'c7\tasync\ta\tb\tT2\t\tno\tSHOULD\tyes\tyes\t1\t0\t0\t1.00\t\n' >> "$log"
+printf 'c8\tparse\ta\tb\tT2\t\tno\tMUST\tyes\tno\t1\t0\t0\t1.00\t\n' >> "$log"
 out=$(bash "$ROOT/scripts/replay-summary.sh" "$log")
-expected='bug_class            cases  gate review  weak missed
-async                    2     0      1     0      1
-parse                    2     1      0     0      1
-focus                    1     0      0     1      0
-TOTAL                    5     1      1     1      2
-false findings per case: 0.40
-review cost: $8.00 total, $8.00 per bug caught only by review'
+expected='bug_class            cases  gate review unrepro  weak missed
+async                    3     0      1       0     1      1
+parse                    3     1      0       0     0      2
+focus                    2     0      0       1     1      0
+TOTAL                    8     1      1       1     2      3
+false findings per case: 0.25
+review cost: $11.00 total, $11.00 per bug caught only by review'
 if [ "$out" = "$expected" ]; then ok "summary: totals"; else bad "summary: totals"; printf '%s\n' "$out"; fi
+
+printf 'case\tbug_class\tgate_caught\treview_result\trepro_held\tfalse_other\tcost_usd\nl1\tx\tno\tMUST\tyes\t0\t0\n' > "$T/legacy.tsv"
+check "summary: log without partial column counts review" sh -c "bash '$ROOT/scripts/replay-summary.sh' '$T/legacy.tsv' | grep -qE '^TOTAL +1 +0 +1 +0 +0 +0\$'"
+
+printf 'case\tbug_class\tgate_caught\treview_result\trepro_held\tfalse_other\tcost_usd\nl1\tx\tno\tMUST\t\t0\t0\n' > "$T/blankrepro.tsv"
+nocheck "summary: blank repro_held fails" bash "$ROOT/scripts/replay-summary.sh" "$T/blankrepro.tsv"
 
 cp "$ROOT/templates/replay-log.tsv" "$T/empty.tsv"
 check "summary: empty log works" bash "$ROOT/scripts/replay-summary.sh" "$T/empty.tsv"

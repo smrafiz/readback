@@ -1,56 +1,48 @@
 # readback
 
-A review loop for AI-written code. A cheaper model builds. Tests, linters and CI run first. Then a fresh reviewer that never saw the builder's reasoning reads the change back. Review depth follows risk, and rounds are capped.
+A review loop for AI-written code: gates first, then a fresh reviewer that never saw the builder's reasoning.
 
-In aviation, a readback is the instruction repeated back and confirmed before anyone acts. Here, the change is read back by a reviewer who did not write it.
+[Install](#install) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Why not just ask for a review?](#why-not-just-ask-the-agent-to-review) · [Evidence](#evidence-and-limits) · [FAQ](#faq)
 
-*Build cheap. Read it back. Ship.*
+In aviation, a readback is the instruction repeated back and confirmed before anyone acts. Here, the change is read back by a reviewer who did not write it. Review depth follows risk, and rounds are capped.
 
-It is plain markdown: a rule file, five skills and templates, plus a Claude Code plugin manifest and an install script. No runtime, no dependencies. Model names here are Claude's; substitute your tool's tiers.
+It is plain markdown: one rule file, five skills, templates, a Claude Code plugin manifest and an install script. No runtime, no dependencies. Model names here are Claude's; substitute your tool's tiers.
 
 ## What it found
 
-A replay on one project's history: 8 past bugs in async and shared-state code. Each was rebuilt as the original change and reviewed blind by a fresh Opus reviewer. Each change was reviewed twice: once with a plain brief, once with readback's async probe list.
+readback has been replayed blind on real bugs from several projects, against a bare "review the latest commit for bugs" prompt:
 
-| Brief | Known bugs found | Missed |
-|---|---|---|
-| Plain | 2, plus 1 partial | 5 |
-| With the async probe list | 7 | 1 |
+- readback's brief does **not** find more bugs than a bare prompt. It finds about as many, with far fewer wrong findings, so its reports stay worth reading.
+- The async probe list finds more async bugs and fewer of the rest, so readback adds it only when a concurrency or shared-state trigger fires.
+- Different prompts catch partly different bugs, and some bugs are missed by all of them.
 
-- Neither run produced a finding shown to be wrong.
-- The reviewers also found a secret-masking leak that was still live in the project. A fix has since been merged there.
-
-**Limits:**
-- One project.
-- No reproduction was run, because builds were off.
-- The probe list was written after seeing a one-line description of each bug, so the gain is likely overstated.
-
-Method: [docs/replay.md](docs/replay.md). Labelled figures: [WORKFLOW.md, section 8](WORKFLOW.md#8-what-the-evidence-does-and-does-not-say).
+Current figures, sample size and limits: [WORKFLOW.md section 8](WORKFLOW.md#8-what-the-evidence-does-and-does-not-say). Method, to replay your own history: [docs/replay.md](docs/replay.md).
 
 ## Install
 
-Pick one route. Using both loads the rule and the skills twice.
-
-### Claude Code plugin (recommended)
+Claude Code plugin (recommended):
 
 ```
 /plugin marketplace add smrafiz/readback
 /plugin install readback@readback-marketplace
 ```
 
-The plugin loads the rule at the start of every session (startup, clear, compact) and adds five skills: `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage` and `/readback:readback-handoff`.
+This loads the rule at every session start (startup, clear, compact) and adds five skills: `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff`.
+
+Pick one route only. The plugin and install.sh together load the rule and skills twice.
 
 <details>
-<summary><b>Show: plugin details (scope, teams, updates, private repository)</b></summary>
+<summary><b>Plugin details: scope, teams, updates, private repository</b></summary>
 
-- Scope: a user-scope install loads the rule in every repository. To limit it to one project, install with `claude plugin install readback@readback-marketplace --scope project`.
-- Teams: each teammate adds the marketplace and installs the plugin themselves, once per clone. A committed `.claude/settings.json` records the project-scope setting but does not load the plugin on its own. To share files that load without a per-person step, use install.sh and commit its output.
-- Updates: auto-update is off by default for third-party marketplaces; turn it on under `/plugin`, Marketplaces. To update by hand, run `/plugin marketplace update readback-marketplace`, or `claude plugin update readback@readback-marketplace`.
-- While the repository is private, Claude Code fetches it with your own git credentials: an SSH key in your agent, or `gh auth login && gh auth setup-git` for HTTPS. If you have no SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
+- Scope: a user-scope install loads the rule in every repository. For one project only: `claude plugin install readback@readback-marketplace --scope project`.
+- Teams: each teammate adds the marketplace and installs the plugin once per clone. A committed `.claude/settings.json` records the setting but does not load the plugin by itself. To share files that load with no per-person step, use install.sh and commit its output.
+- Updates: auto-update is off by default for third-party marketplaces; turn it on under `/plugin`, Marketplaces. By hand: `/plugin marketplace update readback-marketplace`.
+- While the repository is private, Claude Code fetches it with your git credentials: an SSH key in your agent, or `gh auth login && gh auth setup-git` for HTTPS. With no SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
 
 </details>
 
-### Copy into a project with install.sh
+<details>
+<summary><b>Copy into a project with install.sh</b></summary>
 
 ```
 git clone https://github.com/smrafiz/readback
@@ -58,36 +50,59 @@ cd your-project
 ../readback/install.sh
 ```
 
-<details>
-<summary><b>Show: install.sh options, updating, Windows</b></summary>
-
-- Default: installs into the current project: `.claude/rules/readback.md`, `.claude/skills/readback-*/`, and a `READBACK.md` from the template if you have none. Commit these files to share them.
+- Installs `.claude/rules/readback.md`, `.claude/skills/readback-*/`, and a `READBACK.md` from the template if you have none. Commit them to share.
 - `--project DIR` targets another project. `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` for every project.
-- `--dry-run` prints what would happen and changes nothing. `--force` replaces a file that differs, after saving it as `<file>.bak.<timestamp>`. Without `--force`, a file you edited is skipped and reported.
-- `--uninstall` removes the files it installed, using the list in `.claude/.readback-installed`. A file you edited since is kept. `READBACK.md` is never removed.
-- It never edits `CLAUDE.md` or `AGENTS.md`, uses no network, and refuses to install into the readback clone itself. It runs on bash 3.2 and newer. There is no `curl | bash` route.
+- `--dry-run` changes nothing. `--force` replaces a file you edited, after saving it as `<file>.bak.<timestamp>`; without it, edited files are skipped and reported.
+- `--uninstall` removes what it installed, from the list in `.claude/.readback-installed`. Files you edited and `READBACK.md` are kept.
+- It never edits `CLAUDE.md` or `AGENTS.md`, uses no network, and runs on bash 3.2+. There is no `curl | bash` route.
 - Skills installed this way are named `/readback-plan` and so on, without the plugin prefix.
-- Updating: run `git pull` in the clone, then run `install.sh --force` again. It saves any file you edited as `<file>.bak.<timestamp>` before replacing it. Or run `install.sh --uninstall` and then install again.
-- Windows: untested. `install.sh` is expected to work under Git Bash. The plugin's session-start hook uses `cat` and is untested without Git Bash.
+- Update: `git pull` in the clone, then `install.sh --force`.
+- Windows: untested; expected to work under Git Bash.
 
 </details>
 
 <details>
-<summary><b>Show: Codex, Cursor, Gemini CLI and other agents</b></summary>
+<summary><b>Codex, Cursor, Gemini CLI and other agents</b></summary>
 
-Automatic install is Claude Code only. For agents that read `AGENTS.md`, run `install.sh --agents` to copy the skills to `.agents/skills` as well. Then paste the text of `rules/readback.md` into your `AGENTS.md` or the tool's persistent instructions.
+Automatic install is Claude Code only. For agents that read `AGENTS.md`, run `install.sh --agents` to also copy the skills to `.agents/skills`, then paste `rules/readback.md` into your `AGENTS.md` or the tool's persistent instructions.
 
 </details>
 
 ## Quickstart
 
-1. Install by one of the routes above.
-2. Fill in `READBACK.md` at the repo root: the tier map, your test and lint commands, and a short list of the mistakes your codebase makes most. `install.sh` creates the file from [templates/PROJECT.md](templates/PROJECT.md).
-3. Start a new session and ask the model to quote the first line of the readback rule. It should say `# Readback workflow`.
+1. Install (above).
+2. Fill in `READBACK.md` at the repo root: which paths are T0/T1/T2, your test and lint commands, and the mistakes your codebase makes most. Template: [templates/PROJECT.md](templates/PROJECT.md).
+3. Start a new session and check the rule loaded:
+   ```
+   > Quote the first line of the readback rule.
+   # Readback workflow
+   ```
 
-On your next change: run `readback-tier`, then the gates, then `readback-review`, and finish with `readback-triage`. For a T2 change, start with `readback-plan`.
+On your next change, ask for each step in plain words or by slash command (tier output illustrative):
 
-## The loop
+```
+> /readback:readback-tier
+## Tier: T2
+Escalations: new loop over input in hooks/package-credibility.py:52
+Probe lists: none
+Process: readback-plan, gates, reviews as capped in readback-triage
+
+> run the gates, then /readback:readback-review
+```
+
+A review comes back like this (excerpt from the replay, a real bug):
+
+```
+MUST: the shared tokens() now drops a real package name after -r in pnpm,
+so the credibility check fails open.
+Location: hooks/package-credibility.py:42, :52-53
+Reproduction: tokens(" -r evilpkg") -> []   expected ['evilpkg'] (HEAD^ returns it)
+MUST 1, SHOULD 0, CONSIDER 1, Pre-existing 0
+```
+
+Then `/readback:readback-triage` re-runs each MUST reproduction, applies the round caps and writes the issues list. Before a T2 change, start with `/readback:readback-plan`.
+
+## How it works
 
 ```mermaid
 flowchart LR
@@ -104,113 +119,110 @@ flowchart LR
   TR -- none --> M["Merge on a person's word"] --> HO["Handoff, new session"]
 ```
 
-## Tiers and caps
+1. **Tier by path, not by opinion.** Your `READBACK.md` maps paths to tiers. A new regex, input loop, timeout, exemption, concurrency or shared state raises T1 to T2. A person may raise a tier, never lower it.
+2. **Gates before review.** Tests, linters and CI run first. A review never replaces a failing test.
+3. **A fresh, read-only reviewer.** It gets the diff and a brief with no builder claims: no "this is safe", no PR description. Every MUST or SHOULD needs a reproduction.
+4. **Probe lists only where they fit.** When the diff adds async code, error handling or new wiring, the brief adds a short list of questions for that area. Applied to every change, the async list cost catches elsewhere.
+5. **Capped rounds.** After round 1, only the fix diff is reviewed. At the cap, a person decides.
 
-| Tier | Paths | Review |
-|---|---|---|
-| T0 | docs, tests, copy | gates only |
-| T1 | features, tools, refactors | one fresh-context review, mid-tier model by default |
-| T2 | auth, payments, security checks, data migrations, input parsing, CI/deploy | plan first, gates, reviews by the stronger model |
+| Tier | Typical paths | Review | Max rounds |
+|---|---|---|---|
+| T0 | docs, tests, copy | gates only | 0 |
+| T1 | features, tools, refactors | one fresh review, mid-tier model | 2 |
+| T2 | auth, payments, security checks, migrations, input parsing, CI/deploy | plan first, stronger model | 3 |
 
-**Tiers:**
-- Tiers come from the path map in your `READBACK.md`, not from the builder. A person may raise a tier, never lower it.
-- These changes raise T1 to T2: a new regex, input loop, timeout or exemption, or new concurrency or shared state. `readback-tier` greps the diff for them.
-- A diff that deletes, skips or weakens tests is T1 at least.
+Findings are MUST (blocks merge: security hole, data loss, hang, regression, broken behaviour), SHOULD, CONSIDER, or Pre-existing (real, but not introduced by this change).
 
-**Rounds:**
-- T1 gets at most 2 rounds, T2 at most 3. After the first round, only the fix diff is reviewed.
-- At the cap, a person decides: one more narrow round, split or re-plan the chunk, or accept the risk in writing.
+## Why not just ask the agent to review?
 
-**Findings:**
-- MUST, SHOULD and CONSIDER, plus Pre-existing for bugs the change did not introduce.
-- MUST and SHOULD need a reproduction, and the orchestrator runs each MUST one before acting on it.
-- When the concurrency or state triggers fire, the brief adds the async probe list measured above.
+You can, and in the replay a bare prompt found about as many bugs. What readback adds:
 
-## What is in the box
+- **Fewer wrong findings,** so findings are not tuned out.
+- **A reproduction per finding,** re-run by the orchestrator before anyone acts on a MUST.
+- **Effort follows risk:** docs get no review, auth and parsing get a plan and a stronger model.
+- **A stopping rule:** open-ended AI fix loops can add vulnerabilities (see [Evidence](#evidence-and-limits)); readback caps the rounds and hands the rest to a person.
+- **A clean reviewer:** no builder reasoning or claims in its context.
 
-<details>
-<summary><b>Show: files in the repository</b></summary>
+## What's in the box
 
-- `rules/readback.md`: the always-loaded rule.
-- `skills/readback-tier`: classify a diff T0, T1 or T2 by path and escalation triggers, with copy-paste grep commands.
-- `skills/readback-plan`: write the literal test table before building a T2 change.
-- `skills/readback-review`: build the read-only reviewer brief, including the async probe list, and run one fresh-context round.
-- `skills/readback-triage`: run each MUST reproduction, sort findings, apply the caps, write the issues list.
-- `skills/readback-handoff`: write the note that starts the next session clean.
-- `templates/PROJECT.md`: the per-project table, kept as `READBACK.md`. `skills/readback-tier/PROJECT.md` is a copy that ships with the skill, so the plugin works from its cache alone.
-- `templates/reviewer-brief.md`, `templates/issues-list.md`: the brief and the issues list.
-- `docs/enforcement.md`: GitHub rulesets, CODEOWNERS, a read-only reviewer agent and local deny rules, with what each can and cannot stop.
-- `docs/replay.md`, `scripts/replay-case.sh`, `scripts/replay-summary.sh`, `templates/replay-log.tsv`: measure readback on your own history.
-- `docs/deferred.md`: ideas considered and not built yet, with the evidence that would bring each back.
-- `.claude-plugin/`, `hooks/hooks.json`: the Claude Code plugin and its session-start hook.
-- `install.sh`, `tests/`: the copy installer and the tests CI runs.
-- [WORKFLOW.md](WORKFLOW.md): the full workflow, cost shape and evidence.
-
-</details>
+| File | What it does |
+|---|---|
+| [rules/readback.md](rules/readback.md) | The always-loaded rule |
+| [skills/readback-tier](skills/readback-tier/SKILL.md) | Classify a diff T0/T1/T2, with copy-paste grep triggers and probe selectors |
+| [skills/readback-plan](skills/readback-plan/SKILL.md) | Write the literal test table before a T2 build |
+| [skills/readback-review](skills/readback-review/SKILL.md) | Build the read-only brief and run one fresh review round; probe lists in [PROBES.md](skills/readback-review/PROBES.md) |
+| [skills/readback-triage](skills/readback-triage/SKILL.md) | Re-run MUST reproductions, sort findings, apply caps |
+| [skills/readback-handoff](skills/readback-handoff/SKILL.md) | Write the note that starts the next session clean |
+| [templates/](templates/) | `READBACK.md` template, reviewer brief, issues list, replay log |
+| [docs/replay.md](docs/replay.md), [scripts/](scripts/) | Measure readback on your own bug history |
+| [docs/enforcement.md](docs/enforcement.md) | Rulesets, CODEOWNERS, a read-only reviewer agent and deny rules |
+| [docs/deferred.md](docs/deferred.md) | Ideas not built yet, and the evidence that would bring each back |
+| [WORKFLOW.md](WORKFLOW.md) | The full workflow, cost shape and evidence |
 
 ## Who it is for
 
-For: teams that use two model tiers on repos with tests and CI, and want review effort to follow risk.
-
-Not for: repos with no tests or CI (the gates have nothing to run), single-model setups that want speed over review, or work that needs regulated sign-off. It does not replace that.
-
-## Enforcement
-
-Everything here is advice to a model; nothing forces compliance. If a rule must hold, enforce it outside the model: required checks, required reviews, and no direct pushes to protected branches. [docs/enforcement.md](docs/enforcement.md) gives a ruleset, CODEOWNERS, a read-only reviewer agent and local deny rules. It also covers what [Claude Supercharger](https://github.com/smrafiz/claude-supercharger), an optional hooks layer by the same author, enforces for this loop.
+- **For:** developers and small teams shipping AI-written code to repos with tests and CI, especially with no human reviewer on every change.
+- **Not for:** repos with no tests or CI (the gates have nothing to run), setups that want speed over review, or work that needs regulated sign-off. It does not replace that.
 
 ## Evidence and limits
 
-- **MEASURED:** the replay above (one project, 8 cases), plus figures from three repositories of one team in WORKFLOW.md. They show correlation, not cause.
-- **PUBLISHED (preprints):** three studies support the round caps.
-  - In [arXiv 2603.08520](https://arxiv.org/abs/2603.08520), 43.7% of GPT-4o refinement chains had more vulnerabilities than the starting code after ten rounds.
-  - An infrastructure-as-code repair study ([arXiv 2608.13404](https://arxiv.org/abs/2608.13404)) found iteration 3 the best stopping point.
-  - An earlier, smaller study ([arXiv 2506.11022](https://arxiv.org/abs/2506.11022): one model, 10 seed programs, no tests between rounds) reports a 37.6% increase in critical vulnerabilities after five iterations.
-- **PUBLISHED (preprint):** stripping builder claims from the brief is supported by [arXiv 2603.18740](https://arxiv.org/abs/2603.18740). There, framing a change as safe sharply lowered vulnerability detection, and redacting the framing restored it.
-- **NOT KNOWN:** whether a stronger reviewer beats a mid-tier one on ordinary code; the value of the plan step; total savings against working without readback.
-
-Details, numbers and the cost table: [WORKFLOW.md](WORKFLOW.md), sections 7 and 8.
+- **MEASURED:** replays of past bugs, and figures from three repositories of one team. Numbers, sample sizes and dates: [WORKFLOW.md section 8](WORKFLOW.md#8-what-the-evidence-does-and-does-not-say).
+- **PUBLISHED (preprints), supporting the round caps:**
+  - [arXiv 2603.08520](https://arxiv.org/abs/2603.08520): 43.7% of GPT-4o refinement chains had more vulnerabilities than the starting code after ten rounds.
+  - [arXiv 2608.13404](https://arxiv.org/abs/2608.13404): iteration 3 was the best stopping point for infrastructure-as-code repair.
+  - [arXiv 2506.11022](https://arxiv.org/abs/2506.11022): a 37.6% rise in critical vulnerabilities after five iterations (one model, 10 seed programs, no tests between rounds).
+- **PUBLISHED (preprint), supporting claim-free briefs:** [arXiv 2603.18740](https://arxiv.org/abs/2603.18740): framing a change as safe sharply lowered vulnerability detection; redacting the framing restored it.
+- **Not known:** whether a stronger reviewer beats a mid-tier one on ordinary code; the value of the plan step; total savings against working without readback. The error-path and wiring probe lists are not yet measured.
+- **Not enforcement:** everything here is advice to a model. If a rule must hold, enforce it outside the model with required checks, required reviews and protected branches; see [docs/enforcement.md](docs/enforcement.md). [Claude Supercharger](https://github.com/smrafiz/claude-supercharger), an optional hooks layer by the same author, enforces parts of this loop.
 
 ## FAQ
 
 <details>
-<summary><b>Does it work with other models or tools?</b></summary>
+<summary><b>What does it cost?</b></summary>
 
-The files are plain markdown. Replace Sonnet and Opus with your tool's mid-tier and stronger models, and paste the rule where your tool keeps persistent instructions.
+Extra review calls on T1 and T2 changes. Cost follows calls times carried context, so short sessions and a handoff per chunk matter most. Measured per-review cost: [WORKFLOW.md sections 7 and 8](WORKFLOW.md).
 
 </details>
 
 <details>
-<summary><b>What does it cost?</b></summary>
+<summary><b>Does it work with other models or tools?</b></summary>
 
-Extra review calls on T1 and T2 changes. In the replay, one blind Opus review of a diff of 150 to 1,400 changed lines used about 104k–134k tokens. Cost follows calls times carried context, so short sessions and a handoff per chunk matter most (WORKFLOW.md section 7). Yours will differ.
+Yes. The files are plain markdown. Replace Sonnet and Opus with your tool's mid-tier and stronger models, and paste the rule where your tool keeps persistent instructions.
 
 </details>
 
 <details>
 <summary><b>Why capped rounds?</b></summary>
 
-Open-ended AI-only fix loops can add vulnerabilities, and the studies above put the best stopping point around round 3. The cap ends the loop at zero MUSTs or hands the open one to a person.
+Open-ended AI-only fix loops can add vulnerabilities, and the studies above found an early stopping point works best. The cap ends the loop at zero MUSTs or hands the open one to a person.
 
 </details>
 
 <details>
-<summary><b>Why not just add a second reviewer?</b></summary>
+<summary><b>Why not run two or three reviewers?</b></summary>
 
-In the replay, the plain reviewer often read the faulty code and judged it correct. A second reviewer of the same kind would likely do the same; a targeted brief did better. See [docs/deferred.md](docs/deferred.md).
+Different prompts catch partly different bugs, so more reviewers would find more. They also multiply cost and wrong findings. readback keeps one reviewer and targets its brief; a second reviewer is a deferred option with its trigger written down in [docs/deferred.md](docs/deferred.md).
 
 </details>
 
 <details>
 <summary><b>Does it replace human review?</b></summary>
 
-No. Merge happens on a person's word, and a MUST open at the cap goes to a person.
+No. Merge happens on a person's word, and a MUST still open at the cap goes to a person.
+
+</details>
+
+<details>
+<summary><b>How do I check it works on my code?</b></summary>
+
+Replay your own past bugs: [docs/replay.md](docs/replay.md) and `scripts/replay-case.sh` build a blind copy of the change that introduced each bug, and `scripts/replay-summary.sh` totals the results per bug class.
 
 </details>
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Repository: [github.com/smrafiz/readback](https://github.com/smrafiz/readback).
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Run `bash tests/test-install.sh` and `bash tests/test-replay.sh` before sending a change.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, copyright 2026 readback contributors. See [LICENSE](LICENSE).
