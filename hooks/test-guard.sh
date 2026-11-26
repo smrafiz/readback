@@ -44,7 +44,7 @@ case $(printf '%s' "$fp" | tr 'A-Z' 'a-z') in *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|
 L='toBeTruthy\(\)|toBeDefined\(\)|assertTrue\(true\)|assert True|expect\(true\)|assertNotNull\('
 X='toBe\(|toEqual\(|toStrictEqual\(|assertEqual|assertSame|assert_eq|=='
 # awk (BSD and mawk) is quadratic per line in gsub/match; grep -o is linear, so split the stream into sections and count with it
-d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d 2>/dev/null) || exit 0
+d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d /tmp/readback-tg.XXXXXX 2>/dev/null) || exit 0
 trap 'rm -rf "$d"' EXIT
 : > "$d/D"; : > "$d/O"; : > "$d/N"
 stream | RB_D="$d" awk '/^@@RB-[DON]@@$/ { f = ENVIRON["RB_D"] "/" substr($0, 6, 1); next } f != "" { print > f }'
