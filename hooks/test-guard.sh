@@ -3,7 +3,7 @@
 set -u
 . "$(dirname "$0")/lib.sh" || exit 0
 rb_on || exit 0
-rb_read 1048576 || exit 0
+rb_read 524288 || exit 0
 tn=$(rb_field tool_name)
 case $tn in Edit|MultiEdit|Write) ;; *) exit 0 ;; esac
 fp=$(rb_field file_path); [ -n "$fp" ] || exit 0
@@ -21,7 +21,7 @@ if [ "$tn" = Write ]; then
   case $f in *\\*) exit 0 ;; esac
   [ -f "$f" ] && [ -r "$f" ] || exit 0
   stream() {
-    echo @@RB-D@@; head -c 1048576 "$f" 2>/dev/null; echo
+    echo @@RB-D@@; head -c 524288 "$f" 2>/dev/null; echo
     echo @@RB-N@@
     printf '%s' "$IN" | grep -oE "\"content\":[[:space:]]*$Q" | head -1 | sed -E 's/^"content":[[:space:]]*"//; s/"$//' | sed "s/\\\\n/\\$NL/g"
   }
@@ -47,7 +47,7 @@ set -- $(stream | RB_A=$A RB_S=$S RB_L=$L RB_X=$X awk '
     if (sec != "D") { gsub(/\\[tr]/, " ", t); gsub(/\\"/, "\"", t) }
     o = (sec == "N") ? 1 : 0
     for (k = 1; k <= 4; k++) {
-      # cheap substring prefilters (supersets of the regexes) keep the 1 MB case inside the hook timeout
+      # cheap substring prefilters (supersets of the regexes) keep the 512 KB case inside the hook timeout
       if (k == 2 && !(index(t, "kip") || index(t, "nly(") || index(t, "it(") || index(t, "describe(") || index(t, "test(") || index(t, "gnore") || index(t, "Disabled") || index(t, "markTest"))) continue
       if (k == 3 && !(index(t, "ruthy") || index(t, "efined") || index(t, "True") || index(t, "(true") || index(t, "NotNull"))) continue
       u = t; while (match(u, R[k])) { c[o, k]++; u = substr(u, RSTART + RLENGTH) }

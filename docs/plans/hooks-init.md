@@ -5,7 +5,7 @@ Supercharger-side work is deferred by the user; readback's hooks are the primary
 
 ## Decisions
 - Hooks act only when `READBACK.md` exists at `${CLAUDE_PROJECT_DIR:-$PWD}` and `READBACK_HOOKS` is not `0`.
-- test-guard has its own 1 MB input cap (exit 0 above it) so counting fits the 5 s timeout, and drops lines over 4096 bytes before counting (the match loop is quadratic); gate-count exits 0 on a command over 4096 chars; the other caps are 8 MB. The identifier-plus-comma skip form (`xit(name, f)`) applies only to .js/.jsx/.ts/.tsx/.mjs/.cjs files.
+- test-guard has its own 512 KB input cap (1 MB took 4.6 s on ubuntu CI) (exit 0 above it) so counting fits the 5 s timeout, and drops lines over 4096 bytes before counting (the match loop is quadratic); gate-count exits 0 on a command over 4096 chars; the other caps are 8 MB. The identifier-plus-comma skip form (`xit(name, f)`) applies only to .js/.jsx/.ts/.tsx/.mjs/.cjs files.
 - Plain bash + grep/sed/awk only (no python, no jq). macOS /bin/bash 3.2 and Linux bash.
 - Fail open: every hooks.json command is `bash "${CLAUDE_PLUGIN_ROOT}/hooks/X.sh" || true`; scripts use `set -u`, no `-e`; print at most one JSON object at the end; anything unexpected exits 0 silently (stdin > 8 MB, empty field, non-regular transcript, unwritable state dir). Output strings are constants; the only interpolated value is the file basename taken verbatim from the already-escaped JSON `file_path`.
 - Each hook stands down when Supercharger runs the matching guard (per-guard detection below).

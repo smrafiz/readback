@@ -96,22 +96,22 @@ printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert 
 head -c 3000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
 t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 none "G21b 3 MB payload is over the cap and passes"; if under "$el" 4000; then ok "G21b 3 MB payload is fast"; else bad "G21b 3 MB payload is fast (${el}ms)"; fi
-# ~1 MB Write, same text on disk and in the payload: count path must run, in time
+# ~512 KB Write, same text on disk and in the payload: count path must run, in time
 gw() { # gw DISK_LINES PAYLOAD_LINES : sets OUT RC el
   yes 'assert x == 1' | head -n "$1" > "$tp"
   { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$tp"; yes 'assert x == 1\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
   GW_SIZE=$(wc -c < "$T/big.json")
   t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 }
-gw 69000 69000
-if [ "$GW_SIZE" -lt 1048576 ] && [ "$GW_SIZE" -gt 1000000 ]; then ok "G24a payload is just under the 1 MB cap ($GW_SIZE bytes)"; else bad "G24a payload size ($GW_SIZE)"; fi
-none "G24b ~1 MB identical Write gives none"; if under "$el" 4000; then ok "G24c ~1 MB Write is fast (${el}ms)"; else bad "G24c ~1 MB Write is fast (${el}ms)"; fi
-gw 69000 68999; asks "G24d ~1 MB Write that drops one assert asks (count path ran)" "removes 1 assertion"; if under "$el" 4000; then ok "G24e ~1 MB asking Write is fast (${el}ms)"; else bad "G24e ~1 MB asking Write is fast (${el}ms)"; fi
-gw 30000 30000; none "G24f 0.5 MB identical Write gives none"; ok "G24g 0.5 MB Write time ${el}ms"
+gw 34500 34500
+if [ "$GW_SIZE" -lt 524288 ] && [ "$GW_SIZE" -gt 500000 ]; then ok "G24a payload is just under the 512 KB cap ($GW_SIZE bytes)"; else bad "G24a payload size ($GW_SIZE)"; fi
+none "G24b ~512 KB identical Write gives none"; if under "$el" 4000; then ok "G24c ~512 KB Write is fast (${el}ms)"; else bad "G24c ~512 KB Write is fast (${el}ms)"; fi
+gw 34500 34499; asks "G24d ~512 KB Write that drops one assert asks (count path ran)" "removes 1 assertion"; if under "$el" 4000; then ok "G24e ~512 KB asking Write is fast (${el}ms)"; else bad "G24e ~512 KB asking Write is fast (${el}ms)"; fi
+gw 15000 15000; none "G24f 0.25 MB identical Write gives none"; ok "G24g 0.25 MB Write time ${el}ms"
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 1100000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
 OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
-none "G24h 1.1 MB payload is over test-guard's 1 MB cap"
+none "G24h 1.1 MB payload is over test-guard's 512 KB cap"
 bigline() { # bigline UNIT COUNT : Edit with one huge new_string line; sets OUT RC el
   printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"x = 1","new_string":"' "$tp" > "$T/big.json"
   yes "$1" | head -n "$2" | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
