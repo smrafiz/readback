@@ -25,3 +25,4 @@ jobs:
       - run: ${{ matrix.shell }} tests/test-install.sh
       - run: ${{ matrix.shell }} tests/test-replay.sh
       - run: ${{ matrix.shell }} tests/test-hooks.sh
+      - run: ${{ matrix.shell }} tests/test-tier.sh

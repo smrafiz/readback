@@ -2,6 +2,8 @@
 
 The builder and orchestrator read this. Give the reviewer only the brief, not this file.
 
+Tier map format (scripts/readback-tier.sh reads column 3 and nothing else; any other form is an error, never a guessed tier): ``T2: `glob`, `glob`; T0: `glob`; else T1``, no note in the cell. Globs are relative to the repo root: `**` any depth, `*` within one folder, trailing `/` a prefix; nothing else. The highest matching tier wins.
+
 | Item | Your value | Example |
 |---|---|---|
 | Tier map | | T2: `auth/**`, `payments/**`, `migrations/**`, `.github/**`; T0: `docs/**`, `tests/**`; else T1 |
@@ -15,7 +17,7 @@ The builder and orchestrator read this. Give the reviewer only the brief, not th
 | Rendered check | | open the page on the dev server; screenshot |
 | Platform CI | | how to trigger every OS / browser job that pull-request CI skips |
 | Domain hunt list | | the 5 mistakes this codebase makes most (e.g. missing auth check, missing escaping) |
-| Escalation triggers | | regex, input loop, timeout, exemption, task/spawn/async callback, shared mutable state, state machine (defaults; your list replaces them, so keep the ones you still want) |
+| Escalation triggers | | regex, input loop, timeout, exemption, task/spawn/async callback, shared mutable state, state machine (the defaults always run as a floor; your text is applied by reading the diff) |
 | Test-weakening rule | | a diff that deletes, skips or weakens tests is T1 at least, even under `tests/**` (T0) |
 | Models | | builder: Sonnet; reviewer/planner: Opus (substitute equivalents) |
 

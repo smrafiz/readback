@@ -114,11 +114,11 @@ say() { printf '%s\n' "$*"; }
 # root_dir NAME : directory a manifest root name stands for
 root_dir() { case $1 in claude) printf '%s' "$CFG" ;; agents) printf '%s' "$AGENTS_ROOT" ;; *) return 1 ;; esac; }
 
-# valid_rel NAME REL : only the shipped rule and readback skill files are acceptable
+# valid_rel NAME REL : only the shipped rule, readback skill files and the tier script are acceptable
 valid_rel() {
   case $2 in /*|*..*) return 1 ;; esac
   if [ "$1" = claude ] && [ "$2" = rules/readback.md ]; then return 0; fi
-  case $2 in skills/readback-*/?*) return 0 ;; esac
+  case $2 in skills/readback-*/?*|skills/readback/?*|scripts/readback-tier.sh) return 0 ;; esac
   return 1
 }
 
@@ -193,10 +193,11 @@ install_file() {
 
 # install_skills ROOTNAME : every skill file goes to the same relative path
 install_skills() {
-  for f in "$ROOT"/skills/readback-*/*; do
+  for f in "$ROOT"/skills/readback/* "$ROOT"/skills/readback-*/*; do
     [ -f "$f" ] || continue
     install_file "$1" "skills/${f#"$ROOT"/skills/}"
   done
+  install_file "$1" scripts/readback-tier.sh # the /readback skill runs it from <root>/scripts
 }
 
 # printable TEXT : strip control characters before echoing manifest content
