@@ -35,14 +35,14 @@ fi
 A='assert[A-Za-z_]*|expect\(|\.should|EXPECT_[A-Z]+|ASSERT_[A-Z]+|XCTAssert[A-Za-z]*|require\.[A-Z][a-z]+'
 S='\.(skip|only)\(|(^|[ 	;{}])[xf](it|describe|test)\((["'"'"'`]|[A-Za-z_$][A-Za-z0-9_$]*[ 	]*,|$)|@pytest\.mark\.skip|@unittest\.skip|@(Ignore|Disabled)|t\.Skip|#\[ignore\]|markTestSkipped|markTestIncomplete'
 # identifier-then-comma (xit(name, f)) only counts in JS/TS files; elsewhere fit(X, y) is a plain call
-case $fp in *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs) ;; *) S='\.(skip|only)\(|(^|[ 	;{}])[xf](it|describe|test)\((["'"'"'`]|$)|@pytest\.mark\.skip|@unittest\.skip|@(Ignore|Disabled)|t\.Skip|#\[ignore\]|markTestSkipped|markTestIncomplete' ;; esac
+case $(printf '%s' "$fp" | tr 'A-Z' 'a-z') in *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|*.mts|*.cts) ;; *) S='\.(skip|only)\(|(^|[ 	;{}])[xf](it|describe|test)\((["'"'"'`]|$)|@pytest\.mark\.skip|@unittest\.skip|@(Ignore|Disabled)|t\.Skip|#\[ignore\]|markTestSkipped|markTestIncomplete' ;; esac
 L='toBeTruthy\(\)|toBeDefined\(\)|assertTrue\(true\)|assert True|expect\(true\)|assertNotNull\('
 X='toBe\(|toEqual\(|toStrictEqual\(|assertEqual|assertSame|assert_eq|=='
-set -- $(stream | RB_A=$A RB_S=$S RB_L=$L RB_X=$X awk '
+# shortcut: fold cuts lines into 4096-byte pieces (match is quadratic per line); a marker split across a piece boundary can be missed
+set -- $(stream | fold -b -w 4096 | RB_A=$A RB_S=$S RB_L=$L RB_X=$X awk '
   BEGIN { R[1] = ENVIRON["RB_A"]; R[2] = ENVIRON["RB_S"]; R[3] = ENVIRON["RB_L"]; R[4] = ENVIRON["RB_X"] }
   /^@@RB-[DON]@@$/ { sec = substr($0, 6, 1); next }
   sec != "" {
-    if (length($0) > 4096) next # match/substr is quadratic on huge lines
     t = $0
     if (sec != "D") { gsub(/\\[tr]/, " ", t); gsub(/\\"/, "\"", t) }
     o = (sec == "N") ? 1 : 0

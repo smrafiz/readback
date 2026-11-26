@@ -46,7 +46,10 @@ rb_gates() {
     n=="Targeted test" || n=="Full suite" || n=="New warnings" || n=="Secret scan" {
       v=$3
       if (match(v, /`[^`]+`/)) v=substr(v, RSTART+1, RLENGTH-2)
-      sub(/[<(].*/, "", v); gsub(/^[ \t"\047]+|[ \t"\047]+$/, "", v)
+      sub(/[<(].*/, "", v)
+      q=v; d=gsub(/"/, "", q); q=v; a=gsub(/\047/, "", q)
+      if (d % 2 || a % 2) next # the cut broke a quoted string
+      gsub(/^[ \t"\047]+|[ \t"\047]+$/, "", v)
       if (v != "") print v
     }'
 }

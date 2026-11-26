@@ -120,6 +120,13 @@ bigline() { # bigline UNIT COUNT : Edit with one huge new_string line; sets OUT 
 }
 bigline '== ' 333000; none "G25a 1 MB line of '== ' gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25b '== ' line is fast (${el}ms)"; else bad "G25b '== ' line is fast (${el}ms)"; fi
 bigline 'expect(a).toBe(1);' 50000; none "G25c 900 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25d expect line is fast (${el}ms)"; else bad "G25d expect line is fast (${el}ms)"; fi
+SP=$(head -c 4100 /dev/zero | tr '\0' ' ')
+rh test-guard "$(edit "$T/p/tests/a.test.js" 'describe(\"a\", () => {' "describe.skip(\\\"a\\\", () => {$SP")"; asks "G26a skip on a >4096-byte line is seen" "adds 1 skip marker"
+rh test-guard "$(edit "$tp" "assert x == 1$SP" 'pass')"; asks "G26b removed assert on a >4096-byte line is seen" "removes 1 assertion"
+rh test-guard "$(edit "$T/p/tests/a.test.mts" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27a xit(name, f) in .mts is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/a.test.cts" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27b xit(name, f) in .cts is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/A.TEST.JS" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27c xit(name, f) in A.TEST.JS is a skip" "adds 1 skip marker"
+rh test-guard "$(edit "$T/p/tests/test_m.py" 'x = 1' 'model = fit(X, y)')"; none "G27d fit(X, y) in a .py test is not a skip"
 printf 'assert x == 1\nassert y == 2\n' > "$tp"
 if [ "$(id -u)" != 0 ]; then
   printf 'assert x\n' > "$T/p/tests/test_000.py"; chmod 000 "$T/p/tests/test_000.py"
@@ -206,6 +213,9 @@ rh gate-count "$(ptf s1 'npm test' "$F1")"; rh gate-count "$(ptf s1 'npm test' "
 rm -rf "$T/data"
 printf '| Full suite | make check (CI) | x |\n' > "$T/p/READBACK.md"
 rh gate-count "$(ptf s1 'make check' "$F1")"; rh gate-count "$(ptf s1 'make check' "$F1")"; has "N12 cell cut at (" "$OUT" "readback-handoff"
+rm -rf "$T/data"
+printf '| Targeted test | `bash -c "(cd web && npm test)"` | x |\n' > "$T/p/READBACK.md"
+rh gate-count "$(ptf s1 'bash -c \"echo hi\"' "$F1")"; rh gate-count "$(ptf s1 'bash -c \"echo hi\"' "$F1")"; none "N18q cell cut inside a quoted string is skipped"
 cp "$T/rb.bak" "$T/p/READBACK.md"; rm -rf "$T/data"
 rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; rh gate-count "$(ptf s1 'cd sub && pytest x' "$F1")"; has "N13 gate after &&" "$OUT" "readback-handoff"
 rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"; printf '| Targeted test | | x |\n' > "$T/p/READBACK.md"
