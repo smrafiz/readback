@@ -44,6 +44,16 @@ Pick one route only. The plugin and install.sh together load the rule and skills
 <details>
 <summary><b>Copy into a project with install.sh</b></summary>
 
+One line, from your project folder (clones to a temp folder, installs, removes the clone):
+
+```
+bash -c 'TMP=$(mktemp -d) && git clone -q --depth 1 https://github.com/smrafiz/readback.git "$TMP/rb" && "$TMP/rb/install.sh" "$@"; rc=$?; rm -rf "$TMP"; exit $rc' _
+```
+
+Add options after the final `_`: for example `_ --user` for every project, or `_ --force` to update.
+
+Or keep a clone:
+
 ```
 git clone https://github.com/smrafiz/readback
 cd your-project
@@ -56,7 +66,7 @@ cd your-project
 - `--uninstall` removes what it installed, from the list in `.claude/.readback-installed`. Files you edited and `READBACK.md` are kept.
 - It never edits `CLAUDE.md` or `AGENTS.md`, uses no network, and runs on bash 3.2+. There is no `curl | bash` route.
 - Skills installed this way are named `/readback-plan` and so on, without the plugin prefix.
-- Update: `git pull` in the clone, then `install.sh --force`.
+- Update: rerun the one-liner with `_ --force`, or `git pull` in your clone, then `install.sh --force`.
 - Windows: untested; expected to work under Git Bash.
 
 </details>
