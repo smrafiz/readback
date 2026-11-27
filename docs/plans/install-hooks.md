@@ -64,3 +64,10 @@ Tier: T2 (writes the user's `settings.json`; hooks gate edits and "done" claims)
 - Added rows: double-copy test runs the two copies in parallel with different STATE env (plugin with `CLAUDE_PLUGIN_DATA`, installed without) and must show one actor; expected entries from a hard-coded fixture, not from the installer's transform; parity runs the command string from `settings.json` via `sh -c` with `CLAUDE_PROJECT_DIR` set and a path with a space; symlinked settings; mode kept; unparsable settings on uninstall keeps files; uninstall without a manifest; dry-run writes nothing; plugin `false` and local override; python3 stub fails then jq; unwritable STATE still acts; session-start off still prints the rule in the plugin route; BOM; user scope plus project scope.
 - Not doing (from review, deferred): an `ask` on edits that add a `Hooks off` row (the agent can already delete `READBACK.md`; noted as a known weakness in `docs/enforcement.md`).
 - UNKNOWN, not tested: whether plugin and settings hooks get byte-identical stdin (no longer needed: no cksum key); `/usr/bin/jq` on macOS 15+.
+
+## Amendments after code review R2 and R3
+- The plugin counts as on only when `enabledPlugins` is true AND `"readback@` is in `<config>/plugins/installed_plugins.json` (`false` still wins). Same check in `install.sh` and `hooks/lib.sh`.
+- `--project` (install and uninstall) is refused when the project's `.claude` is the user config dir or links to it; use `--user`. Otherwise project copies would stand down for a user copy that is the same files.
+- A project copy stands down for a user copy per hook: only a user-shaped entry for that hook (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/<name>.sh ... #readback`) counts, so an entry deleted by hand leaves the project copy acting.
+- `settings-merge.sh` parses the new content before `mv`; a 0-byte `settings.json` reads as `{}`; install.sh calls the helper with `${BASH:-bash}` (dash-safe).
+- Unchecked: how Claude Code loads a plugin enabled in user settings but installed for another project only.

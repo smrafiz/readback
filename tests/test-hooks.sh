@@ -464,6 +464,7 @@ hmut "M9 mut: duplicate row not ambiguous" 's/rows > 1 || bad/0/' r_ambig
 hmut "M10 mut: fence ignored" 's/if (fence || inc) bad = 1;//' r_fence
 hmut "M11 mut: unknown names not reported" 's/\*) RB_OFFWARN=/*) rb_zz=/' r_unknown
 hmut "M12 mut: ambiguity not reported" 's/RB_OFFWARN="the Hooks off row/rb_zz="the Hooks off row/' r_ambigmsg
+HD=$IH; hmut "M19 mut: stand-down not per hook" 's|hooks/readback/${1:-}\.sh|hooks/readback/|' r_dup_d
 
 # review R1: stderr stays empty; project copy and user copy together give one actor
 UC=$T/ucfg; mkdir -p "$UC"; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UC "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1)
@@ -477,6 +478,8 @@ UB=$T/ucb; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UB "$BASH_BIN" "$ROOT/ins
 UCC=$T/ucc; mkdir -p "$UCC/hooks/readback"; : > "$UCC/hooks/readback/.installed"; cp "$IP/.claude/settings.json" "$UCC/settings.json" # project-shaped entries in the user dir
 r_dup_a() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UA"; isask; }
 r_dup_b() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UB"; isask; }
+UD=$T/ucd; cp -R "$UC" "$UD"; sed 's/test-guard\.sh/test-guardX.sh/' "$UC/settings.json" > "$UD/settings.json"   # user entry for test-guard deleted by hand
+r_dup_d() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UD"; isask; }
 r_dup_c() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UCC"; isask; }
 HD=$IH
 yes_ "H33 plugin enabled but not installed: the installed copy acts" r_notinst
@@ -484,6 +487,7 @@ yes_ "H34 plugin installed but not enabled: the installed copy acts" r_instonly
 yes_ "H35 user sentinel without user entries: the project copy acts" r_dup_a
 yes_ "H36 user entries without user hook files: the project copy acts" r_dup_b
 yes_ "H37 project-shaped entries in the user dir do not make the project copy stand down" r_dup_c
+yes_ "H38 user entry for this hook deleted by hand: the project copy of it acts" r_dup_d
 HD=$HP
 HD=$IH; yes_ "H29 installed copy: nothing on stderr when no settings file exists" r_stderr
 yes_ "H30 project copy stands down while the user scope has hooks" r_dup
@@ -500,7 +504,7 @@ hmut "M14 mut: project copy never stands down for the user scope" 's/^  grep -F 
 hmut "M15 mut: enabled counts without the installed proof" "s/ \&\& grep -qs '\"readback@' \"\$rb_u\/plugins\/installed_plugins.json\"//" r_notinst
 hmut "M16 mut: a user sentinel alone makes the project copy stand down" 's/^  grep -F .*$/  true/' r_dup_a
 hmut "M17 mut: user entries without the sentinel stand down" 's/^  \[ -f "$rb_uc\/hooks\/readback\/.installed" \] || return 1$//' r_dup_b
-hmut "M18 mut: any #readback entry in the user dir counts" "s/grep -F '[^']*'/grep -F ' #readback\"'/" r_dup_c
+hmut "M18 mut: any #readback entry in the user dir counts" "s/grep -F \"[^\"]*\"/grep -F ' #readback\"'/" r_dup_c
 HD=$HP; reset; cp "$T/rb.bak" "$T/p/READBACK.md" 2>/dev/null
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled

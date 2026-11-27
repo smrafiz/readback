@@ -54,7 +54,7 @@ Usage: install.sh [--project DIR | --user] [--agents] [--no-hooks] [--dry-run] [
   --agents       also copy the skills to .agents/skills (Codex, Cursor, Gemini CLI)
   --no-hooks     do not install the hooks (default: copy them to <config>/hooks/readback and add
                  entries tagged #readback to <config>/settings.json; needs python3 or jq;
-                 skipped when the readback plugin is enabled)
+                 skipped when the readback plugin is enabled and installed)
   --dry-run      print the actions, change nothing
   --uninstall    remove the hook entries and the files listed in the manifest that still match the shipped copy
   --force        replace a file that differs, after saving it as <file>.bak.<timestamp>
@@ -354,11 +354,6 @@ SENT=$(mktemp "${TMPDIR:-/tmp}/readback-sent.XXXXXX") || { SENT=; echo "install.
 printf '%s\n' "$SENT_TEXT" > "$SENT"
 HOOKS_DONE=0
 
-if [ $UNINSTALL -eq 1 ]; then
-  do_uninstall
-  exit $?
-fi
-
 if [ "$SCOPE" = project ]; then
   # the project's .claude is the user config dir (or a link to it): project-shaped hook entries there would make every project copy stand down
   uc=$(canon "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}") || uc=
@@ -367,6 +362,11 @@ if [ "$SCOPE" = project ]; then
     exit 1
   fi
 fi
+if [ $UNINSTALL -eq 1 ]; then
+  do_uninstall
+  exit $?
+fi
+
 manifest_ok || exit 1
 say "scope: $SCOPE  target: $CFG"
 

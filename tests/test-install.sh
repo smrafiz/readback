@@ -544,6 +544,8 @@ f_userproj() { fresh # a project whose .claude is the user config dir (or a link
   mkdir -p "$HH/.claude" "$B/other"; ln -s "$HH/.claude" "$B/other/.claude"
   env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --project "$B/other" >/dev/null 2>&1; [ $? -ne 0 ] && [ -z "$(ls -A "$HH/.claude")" ] || return 1
   mkdir -p "$B/other2"; ln -s "$CC" "$B/other2/.claude"; HOME="$HH" CLAUDE_CONFIG_DIR="$CC" "$BASH_BIN" "$IS" --project "$B/other2" >/dev/null 2>&1; [ $? -ne 0 ] && [ -z "$(ls -A "$CC")" ]; }
+f_unproj() { fresh; env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --user >/dev/null 2>&1; [ -f "$HH/.claude/hooks/readback/lib.sh" ] || return 1
+  (cd "$HH" && env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --uninstall >/dev/null 2>&1); [ $? -ne 0 ] && [ -f "$HH/.claude/hooks/readback/lib.sh" ]; }
 f_notinst() { fresh; printf '{"enabledPlugins":{"readback@readback":true}}' > "$CC/settings.json"; runi --project "$PP" >/dev/null 2>&1; [ -f "$PP/.claude/hooks/readback/lib.sh" ]; }
 f_empty() { fresh; mkdir -p "$PP/.claude"; : > "$SJ"; runi --project "$PP" >/dev/null 2>&1; rc=$?; [ $rc -eq 0 ] && grep -q ' #readback"' "$SJ"; }
 REALPY=$(command -v python3); FP2=$T/badpy; mkdir -p "$FP2"
@@ -587,6 +589,7 @@ imut "X22 mut: hooks: null edited (jq)" scripts/settings-merge.sh 's/ or (has("h
 # review R2 rows
 check "I43 install --user twice from HOME: the second run exits 0" f_samefile
 check "I50 project scope whose .claude is the user config dir (or a link to it): refused, nothing written" f_userproj
+check "I56 uninstall without --user from the user config dir is refused too" f_unproj
 check "I51 plugin enabled but not installed: hooks installed" f_notinst
 check "I52 empty settings.json is an empty object" f_empty
 check "I53 new content that does not parse is never moved into place" f_badnew

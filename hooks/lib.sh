@@ -18,7 +18,7 @@ rb_plugin_on() {
   return 1
 }
 
-# rb_dup_user : 0 when this install.sh copy is not the user-scope one but the user scope has hooks installed too
+# rb_dup_user NAME : 0 when this install.sh copy is not the user-scope one but the user scope has hook NAME installed too
 # (both would act on every event; the user-scope copy acts, this one stands down)
 rb_dup_user() {
   [ -f "$RB_LIBDIR/.installed" ] || return 1
@@ -26,7 +26,7 @@ rb_dup_user() {
   [ -f "$rb_uc/hooks/readback/.installed" ] || return 1
   rb_me=$(cd -P "$RB_LIBDIR" 2>/dev/null && pwd -P); rb_you=$(cd -P "$rb_uc/hooks/readback" 2>/dev/null && pwd -P)
   [ -n "$rb_me" ] && [ "$rb_me" != "$rb_you" ] || return 1
-  grep -F 'CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/' "$rb_uc/settings.json" 2>/dev/null | grep -q ' #readback"' # user-shaped entries only
+  grep -F "CLAUDE_CONFIG_DIR:-\$HOME/.claude}/hooks/readback/${1:-}.sh" "$rb_uc/settings.json" 2>/dev/null | grep -q ' #readback"' # user-shaped entries only
 }
 
 # rb_row : column 3 of the READBACK.md row named "Hooks off", read like cell() in scripts/readback-tier.sh; status 3 no row, 4 ambiguous
@@ -71,7 +71,7 @@ EOL
 # rb_on NAME : 0 when hook NAME should act: READBACK.md exists, READBACK_HOOKS is not 0, the hook is not switched off,
 # and this is not an install.sh copy next to an enabled plugin (the plugin copy acts then)
 rb_on() {
-  if [ -f "$RB_LIBDIR/.installed" ] && { rb_plugin_on || rb_dup_user; }; then return 1; fi
+  if [ -f "$RB_LIBDIR/.installed" ] && { rb_plugin_on || rb_dup_user "${1:-}"; }; then return 1; fi
   [ "${READBACK_HOOKS:-1}" != 0 ] && [ -f "$PROJ/READBACK.md" ] || return 1
   rb_offset
   case $RB_OFF in *" ${1:-}"" "*) return 1 ;; esac
