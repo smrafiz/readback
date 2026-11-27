@@ -132,6 +132,7 @@ fi
 read_in() { # copy the file to $W/in without a UTF-8 BOM, or {} when absent
   if [ $exists -eq 0 ]; then printf '{}\n' > "$W/in"; return; fi
   cp "$f" "$W/orig" || return 1
+  if [ ! -s "$W/orig" ]; then printf '{}\n' > "$W/in"; return; fi # an empty file is an empty object
   if [ "$(head -c 3 "$W/orig" | od -An -tx1 | tr -d ' \n')" = efbbbf ]; then tail -c +4 "$W/orig" > "$W/in"; else cp "$W/orig" "$W/in"; fi
 }
 
@@ -151,6 +152,7 @@ while :; do
   TMP=$(mktemp "$dir/.readback.XXXXXX") || { TMP=; exit 1; }
   if [ $exists -eq 1 ]; then cp -p "$f" "$TMP" || exit 1; else chmod 644 "$TMP"; fi # the copy carries the mode
   cat "$W/new" > "$TMP" || exit 1
+  if ! norm "$TMP" >/dev/null 2>&1; then echo "settings-merge: the new content does not parse; $f left alone." >&2; exit 1; fi
   if [ $exists -eq 1 ] && ! cmp -s "$f" "$W/orig"; then # changed while we worked: once more
     rm -f -- "$TMP"; TMP=
     [ $attempt -lt 2 ] && continue

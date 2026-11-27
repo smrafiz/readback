@@ -235,7 +235,8 @@ plugin_file() {
     [ -f "$pf" ] || continue
     pv=$(tr -d '\r' < "$pf" 2>/dev/null | grep -oE '"readback@[^"]*"[[:space:]]*:[[:space:]]*(true|false)' | head -1 | grep -oE '(true|false)$')
     [ -n "$pv" ] || continue
-    if [ "$pv" = true ]; then printf '%s' "$pf"; return 0; fi
+    # enabled counts only with proof the plugin is installed
+    if [ "$pv" = true ] && grep -qs '"readback@' "$USERCFG/plugins/installed_plugins.json"; then printf '%s' "$pf"; return 0; fi
     return 1
   done
   return 1
@@ -259,8 +260,8 @@ install_hooks() {
   if [ ! -f "$ROOT/hooks/hooks.json" ] || [ ! -f "$MERGE" ]; then say "ERROR: hooks/hooks.json or scripts/settings-merge.sh is missing from the clone"; FAILED=1; return 1; fi
   if linked_path "$SETTINGS" "$CFG"; then say "ERROR: symlink in path, hooks not installed: $SETTINGS"; FAILED=1; return 1; fi
   if [ "$SCOPE" = project ]; then cr='$CLAUDE_PROJECT_DIR/.claude/hooks/readback/'; else cr='${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/'; fi
-  mo=$("$BASH" "$MERGE" check "$SETTINGS" 2>&1); mrc=$?
-  if [ $mrc -eq 4 ]; then mo=$("$BASH" "$MERGE" add "$SETTINGS" "$ROOT/hooks/hooks.json" "$cr" 2>&1); fi # no JSON tool: print what to paste
+  mo=$("${BASH:-bash}" "$MERGE" check "$SETTINGS" 2>&1); mrc=$?
+  if [ $mrc -eq 4 ]; then mo=$("${BASH:-bash}" "$MERGE" add "$SETTINGS" "$ROOT/hooks/hooks.json" "$cr" 2>&1); fi # no JSON tool: print what to paste
   if [ $mrc -ne 0 ]; then say "ERROR: hooks not installed, $SETTINGS cannot be edited:"; say "$mo"; FAILED=1; return 1; fi
   if [ $DRY -eq 1 ]; then
     say "would copy        $CFG/hooks/readback/ (hook files)"
@@ -271,7 +272,7 @@ install_hooks() {
   for h in $HOOK_NAMES; do install_file claude "hooks/readback/$h.sh"; done
   install_file claude hooks/readback/.installed
   if [ $FAILED -ne $before ]; then say "ERROR: hook files were not all copied; settings.json left alone"; return 1; fi
-  mo=$("$BASH" "$MERGE" add "$SETTINGS" "$ROOT/hooks/hooks.json" "$cr" 2>&1); mrc=$?
+  mo=$("${BASH:-bash}" "$MERGE" add "$SETTINGS" "$ROOT/hooks/hooks.json" "$cr" 2>&1); mrc=$?
   if [ $mrc -eq 0 ]; then say "hooks: $mo $SETTINGS"
   else say "ERROR: hook entries not added to $SETTINGS:"; say "$mo"; FAILED=1; return 1; fi
   HOOKS_DONE=1
@@ -281,7 +282,7 @@ install_hooks() {
 strip_entries() {
   tagged_in "$SETTINGS" || [ -L "$SETTINGS" ] || return 0
   if [ $DRY -eq 1 ]; then say "would remove      hook entries tagged #readback from $SETTINGS"; return 0; fi
-  mo=$("$BASH" "$MERGE" remove "$SETTINGS" 2>&1); mrc=$?
+  mo=$("${BASH:-bash}" "$MERGE" remove "$SETTINGS" 2>&1); mrc=$?
   if [ $mrc -eq 0 ]; then say "hooks: $mo $SETTINGS"; return 0; fi
   say "ERROR: hook entries stay in $SETTINGS:"; say "$mo"; return 1
 }
@@ -358,6 +359,14 @@ if [ $UNINSTALL -eq 1 ]; then
   exit $?
 fi
 
+if [ "$SCOPE" = project ]; then
+  # the project's .claude is the user config dir (or a link to it): project-shaped hook entries there would make every project copy stand down
+  uc=$(canon "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}") || uc=
+  if [ -n "$uc" ] && [ "$uc" = "$CFG" ]; then
+    echo "install.sh: $DIR/.claude is your user config directory ($CFG). Run install.sh --user to install there." >&2
+    exit 1
+  fi
+fi
 manifest_ok || exit 1
 say "scope: $SCOPE  target: $CFG"
 

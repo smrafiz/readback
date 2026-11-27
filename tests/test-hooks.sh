@@ -359,6 +359,7 @@ HOME=$T/home CLAUDE_CONFIG_DIR=$T/icfg "$BASH_BIN" "$ROOT/install.sh" --project 
 IH=$IP/.claude/hooks/readback
 check "H0 installed copy has the sentinel and every hook" sh -c "test -f '$IH/.installed' && test -f '$IH/lib.sh' && test -f '$IH/test-guard.sh' && test -f '$IH/claim-check.sh' && test -f '$IH/gate-count.sh' && test -f '$IH/session-start.sh'"
 TE=$(edit "$tp" 'assert x' 'pass')
+plug() { mkdir -p "$1/plugins"; printf '{"version":2,"plugins":{"readback@readback":[{"scope":"user"}]}}' > "$1/plugins/installed_plugins.json"; } # the plugin is installed
 rbm() { printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n%s\n' "$GATE_ROW" "$1" > "$T/p/READBACK.md"; }
 isnone() { [ "$RC" = 0 ] && [ -z "$OUT" ]; }
 isask() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ]; }
@@ -380,11 +381,11 @@ r_fence() { reset; rbm '```
 r_unknown() { reset; rbm '| Hooks off | bogus!x, test-guard | x |'; rh test-guard "$TE"; isnone || return 1; ss; case $OUT in *"unknown hook name in Hooks off: bogusx"*) return 0 ;; esac; return 1; }
 r_ambigmsg() { reset; rbm "$ROWOFF
 $ROWOFF"; ss; case $OUT in *"ambiguous"*) return 0 ;; esac; return 1; }
-r_stand() { reset; rbm ''; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isnone; }
-r_false() { reset; rbm ''; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isask; }
-r_local() { reset; rbm ''; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/p/.claude/settings.local.json"; rh test-guard "$TE"; isask; }
-r_localon() { reset; rbm ''; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/cfg/settings.json"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/p/.claude/settings.local.json"; rh test-guard "$TE"; isnone; }
-r_projon() { reset; rbm ''; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/p/.claude/settings.json"; rh test-guard "$TE"; isnone; }
+r_stand() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isnone; }
+r_false() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isask; }
+r_local() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/p/.claude/settings.local.json"; rh test-guard "$TE"; isask; }
+r_localon() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/cfg/settings.json"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/p/.claude/settings.local.json"; rh test-guard "$TE"; isnone; }
+r_projon() { reset; rbm ''; plug "$T/cfg"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/p/.claude/settings.json"; rh test-guard "$TE"; isnone; }
 
 HD=$HP
 yes_ "H1 READBACK_HOOKS_OFF=test-guard: test-guard silent" r_envoff
@@ -410,7 +411,7 @@ yes_ "H17 local true beats user false" r_localon
 yes_ "H18 project settings enable the plugin" r_projon
 HD=$HP; r_stand; if [ "$?" != 0 ] && isask; then ok "H19 plugin copy still acts with the plugin enabled"; else bad "H19 plugin copy still acts with the plugin enabled"; fi
 # double copy: plugin copy (CLAUDE_PLUGIN_DATA) and installed copy (none) get one event in parallel; one actor
-reset; rbm ''; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; printf '%s' "$TE" > "$T/dc.json"; rm -f "$T/dc1" "$T/dc2"
+reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; printf '%s' "$TE" > "$T/dc.json"; rm -f "$T/dc1" "$T/dc2"
 ( env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/dcd" "$BASH_BIN" "$HP/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null ) &
 ( env -u CLAUDE_PLUGIN_DATA HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc2" 2>/dev/null ) &
 wait
@@ -469,6 +470,21 @@ UC=$T/ucfg; mkdir -p "$UC"; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UC "$BAS
 UH=$UC/hooks/readback
 r_stderr() { reset; rbm ''; rh test-guard "$TE"; isask && [ ! -s "$T/err" ]; }
 r_dup() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UC"; isnone; }
+r_notinst() { reset; rbm ''; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isask; }
+r_instonly() { reset; rbm ''; plug "$T/cfg"; rh test-guard "$TE"; isask; }
+UA=$T/uca; mkdir -p "$UA/hooks/readback"; : > "$UA/hooks/readback/.installed"; printf '{}' > "$UA/settings.json"          # sentinel, no entries
+UB=$T/ucb; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UB "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1); rm -rf "$UB/hooks"   # entries, no files
+UCC=$T/ucc; mkdir -p "$UCC/hooks/readback"; : > "$UCC/hooks/readback/.installed"; cp "$IP/.claude/settings.json" "$UCC/settings.json" # project-shaped entries in the user dir
+r_dup_a() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UA"; isask; }
+r_dup_b() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UB"; isask; }
+r_dup_c() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UCC"; isask; }
+HD=$IH
+yes_ "H33 plugin enabled but not installed: the installed copy acts" r_notinst
+yes_ "H34 plugin installed but not enabled: the installed copy acts" r_instonly
+yes_ "H35 user sentinel without user entries: the project copy acts" r_dup_a
+yes_ "H36 user entries without user hook files: the project copy acts" r_dup_b
+yes_ "H37 project-shaped entries in the user dir do not make the project copy stand down" r_dup_c
+HD=$HP
 HD=$IH; yes_ "H29 installed copy: nothing on stderr when no settings file exists" r_stderr
 yes_ "H30 project copy stands down while the user scope has hooks" r_dup
 HD=$HP
@@ -480,7 +496,11 @@ if [ ! -s "$T/dc1" ] && [ -s "$T/dc2" ]; then ok "H31 project and user copy: exa
 rm -f "$T/dc1"; ( env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/no-ucfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null )
 if [ -s "$T/dc1" ]; then ok "H32 only the project scope installed: the project copy acts"; else bad "H32 only the project scope installed: the project copy acts"; fi
 hmut "M13 mut: stderr noise from a missing settings file" 's/^    \[ -f "$rb_f" \] || continue$//' r_stderr
-hmut "M14 mut: project copy never stands down for the user scope" "s/^  grep -qs ' #readback\"' \"\$rb_uc\/settings.json\"\$/  return 1/" r_dup
+hmut "M14 mut: project copy never stands down for the user scope" 's/^  grep -F .*$/  return 1/' r_dup
+hmut "M15 mut: enabled counts without the installed proof" "s/ \&\& grep -qs '\"readback@' \"\$rb_u\/plugins\/installed_plugins.json\"//" r_notinst
+hmut "M16 mut: a user sentinel alone makes the project copy stand down" 's/^  grep -F .*$/  true/' r_dup_a
+hmut "M17 mut: user entries without the sentinel stand down" 's/^  \[ -f "$rb_uc\/hooks\/readback\/.installed" \] || return 1$//' r_dup_b
+hmut "M18 mut: any #readback entry in the user dir counts" "s/grep -F '[^']*'/grep -F ' #readback\"'/" r_dup_c
 HD=$HP; reset; cp "$T/rb.bak" "$T/p/READBACK.md" 2>/dev/null
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled

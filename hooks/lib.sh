@@ -12,7 +12,8 @@ rb_plugin_on() {
   for rb_f in "$rb_p/settings.local.json" "$rb_p/settings.json" "$rb_u/settings.json"; do
     [ -f "$rb_f" ] || continue
     rb_v=$(tr -d '\r' < "$rb_f" 2>/dev/null | grep -oE '"readback@[^"]*"[[:space:]]*:[[:space:]]*(true|false)' | head -1 | grep -oE '(true|false)$')
-    if [ -n "$rb_v" ]; then [ "$rb_v" = true ]; return; fi
+    # enabled counts only with proof the plugin is installed
+    if [ -n "$rb_v" ]; then [ "$rb_v" = true ] && grep -qs '"readback@' "$rb_u/plugins/installed_plugins.json"; return; fi
   done
   return 1
 }
@@ -25,7 +26,7 @@ rb_dup_user() {
   [ -f "$rb_uc/hooks/readback/.installed" ] || return 1
   rb_me=$(cd -P "$RB_LIBDIR" 2>/dev/null && pwd -P); rb_you=$(cd -P "$rb_uc/hooks/readback" 2>/dev/null && pwd -P)
   [ -n "$rb_me" ] && [ "$rb_me" != "$rb_you" ] || return 1
-  grep -qs ' #readback"' "$rb_uc/settings.json"
+  grep -F 'CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/' "$rb_uc/settings.json" 2>/dev/null | grep -q ' #readback"' # user-shaped entries only
 }
 
 # rb_row : column 3 of the READBACK.md row named "Hooks off", read like cell() in scripts/readback-tier.sh; status 3 no row, 4 ambiguous
