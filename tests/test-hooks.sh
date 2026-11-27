@@ -6,6 +6,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/readback-hk.XXXXXX") || exit 1
 trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 BASH_BIN=${BASH:-bash}
+HD=${RB_HOOKS_DIR:-$ROOT/hooks} # RB_HOOKS_DIR: run every case against an install.sh copy
 
 ok() { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -21,7 +22,7 @@ printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n' "
 rh() {
   s=$1; pl=$2; shift 2
   OUT=$(printf '%s' "$pl" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" \
-    CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$ROOT/hooks/$s.sh" 2>"$T/err"); RC=$?
+    CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/$s.sh" 2>"$T/err"); RC=$?
 }
 none() { if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:80})"; fi; }
 asks() { if [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ] && [ "${OUT#*"$2"}" != "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:160})"; fi; }
@@ -90,18 +91,18 @@ rh test-guard '{'; none "G20b broken JSON"
 rh test-guard '{"tool_name":"Read","tool_input":{"file_path":"'"$tp"'"}}'; none "G20c tool Read"
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 9000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 none "G21 9 MB payload passes"; if under "$el" 4000; then ok "G21 9 MB payload is fast"; else bad "G21 9 MB payload is fast (${el}ms)"; fi
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 3000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 none "G21b 3 MB payload is over the cap and passes"; if under "$el" 4000; then ok "G21b 3 MB payload is fast"; else bad "G21b 3 MB payload is fast (${el}ms)"; fi
 # ~512 KB Write, same text on disk and in the payload: count path must run, in time
 gw() { # gw DISK_LINES PAYLOAD_LINES : sets OUT RC el
   yes 'assert x == 1' | head -n "$1" > "$tp"
   { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$tp"; yes 'assert x == 1\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
   GW_SIZE=$(wc -c < "$T/big.json")
-  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 }
 gw 34500 34500
 if [ "$GW_SIZE" -lt 524288 ] && [ "$GW_SIZE" -gt 500000 ]; then ok "G24a payload is just under the 512 KB cap ($GW_SIZE bytes)"; else bad "G24a payload size ($GW_SIZE)"; fi
@@ -110,13 +111,13 @@ gw 34500 34499; asks "G24d ~512 KB Write that drops one assert asks (count path 
 gw 15000 15000; none "G24f 0.25 MB identical Write gives none"; ok "G24g 0.25 MB Write time ${el}ms"
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 1100000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
+OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
 none "G24h 1.1 MB payload is over test-guard's 512 KB cap"
 bigline() { # bigline UNIT COUNT : Edit with one huge new_string line; sets OUT RC el
   printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"x = 1","new_string":"' "$tp" > "$T/big.json"
   yes "$1" | head -n "$2" | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
   BL_SIZE=$(wc -c < "$T/big.json")
-  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 }
 bigline '== ' 173000; none "G25a 512 KB line of '== ' gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25b '== ' line is fast (${el}ms)"; else bad "G25b '== ' line is fast (${el}ms)"; fi
 bigline 'expect(a).toBe(1);' 28800; none "G25c 512 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25d expect line is fast (${el}ms)"; else bad "G25d expect line is fast (${el}ms)"; fi
@@ -146,7 +147,7 @@ if [ "$(id -u)" != 0 ]; then
   printf 'assert x\n' > "$T/p/tests/test_000.py"; chmod 000 "$T/p/tests/test_000.py"
   rh test-guard "$(write "$T/p/tests/test_000.py" 'pass')"; none "G22 unreadable existing file passes"
 fi
-for h in lib session-start test-guard claim-check gate-count; do check "G23 bash -n $h" bash -n "$ROOT/hooks/$h.sh"; done
+for h in lib session-start test-guard claim-check gate-count; do check "G23 bash -n $h" bash -n "$HD/$h.sh"; done
 
 # ---- C: claim-check
 U='{"type":"user","message":{"role":"user","content":"fix it"}}'
@@ -300,21 +301,22 @@ rm -rf "$T/data"
 # ---- S: session-start and hooks.json
 RULE=$ROOT/rules/readback.md
 printf '{"hook_event_name":"SessionStart","session_id":"s1"}' > "$T/sid.json"
-ss() { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$ROOT/hooks/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); RC=0; OUT=${OUT%x}; }
+ss() { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); RC=0; OUT=${OUT%x}; }
 RT=$(cat "$RULE"; echo x); RT=${RT%x}
+if [ -n "${RB_HOOKS_DIR:-}" ]; then RT=; fi # the installed copy prints no rule: <config>/rules/readback.md loads it
 reset; ss; if [ "$OUT" = "$RT" ]; then ok "S1 no Supercharger: rule only, byte-identical"; else bad "S1 no Supercharger: rule only, byte-identical"; fi
 reset; cov s1 'test-integrity-guard
 claim-evidence-gate
 failure-tracker
 '; ss
 x=${OUT#"$RT"}; nl=$(printf '%s' "$x" | grep -c .)
-if [ "${OUT#"$RT"}" != "$OUT" ] && [ "$nl" -le 4 ] && [ "$nl" -ge 2 ]; then ok "S2a rule plus note of <= 4 lines"; else bad "S2a rule plus note of <= 4 lines ($nl)"; fi
+if { [ -z "$RT" ] || [ "${OUT#"$RT"}" != "$OUT" ]; } && [ "$nl" -le 4 ] && [ "$nl" -ge 2 ]; then ok "S2a rule plus note of <= 4 lines"; else bad "S2a rule plus note of <= 4 lines ($nl)"; fi
 case $x in *test-integrity-guard*claim-evidence-gate*failure-tracker*) ok "S2b note names all three";; *) bad "S2b note names all three";; esac
 reset; sc_reg safety; ss; if [ "$OUT" = "$RT" ]; then ok "S3 unrelated Supercharger hook: rule only"; else bad "S3 unrelated Supercharger hook: rule only"; fi
 reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; ss
-x=${OUT#"$RT"}; if [ "${OUT#"$RT"}" != "$OUT" ] && [ -n "$x" ]; then ok "S4 plugin enabled: rule plus note"; else bad "S4 plugin enabled: rule plus note"; fi
+x=${OUT#"$RT"}; if { [ -z "$RT" ] || [ "${OUT#"$RT"}" != "$OUT" ]; } && [ -n "$x" ]; then ok "S4 plugin enabled: rule plus note"; else bad "S4 plugin enabled: rule plus note"; fi
 reset; mkdir -p "$T/cfg/settings.json"
-OUT=$(env -u HOME CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); OUT=${OUT%x}
+OUT=$(env -u HOME CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); OUT=${OUT%x}
 if [ "$OUT" = "$RT" ]; then ok "S5 HOME unset, settings.json a directory: rule only"; else bad "S5 HOME unset, settings.json a directory: rule only"; fi
 reset
 HJ=$ROOT/hooks/hooks.json
@@ -332,9 +334,9 @@ check "S+ fresh fails-* kept" test -f "$T/data/fails-new"
 # gate-count: huge commands are not split (quadratic)
 rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"
 { printf '{"hook_event_name":"PostToolUseFailure","session_id":"s1","tool_name":"Bash","tool_input":{"command":"pytest x <<EOF\\n'; head -c 1000000 /dev/zero | tr '\0' a; printf '\\nEOF"},"error":"Exit code 1"}'; } > "$T/hc.json"
-t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 ))
+t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 ))
 if under "$el" 1000; then ok "N20a 1 MB heredoc command is fast (${el}ms)"; else bad "N20a 1 MB heredoc command is fast (${el}ms)"; fi
-OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$ROOT/hooks/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; none "N20b 1 MB heredoc command twice gives none"
+OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; none "N20b 1 MB heredoc command twice gives none"
 rm -f "$T/hc.json"; rm -rf "$T/data"
 c5k=$(head -c 5000 /dev/zero | tr '\0' b)
 rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; none "N20c 5 KB failing pytest command twice gives none"
@@ -348,6 +350,170 @@ rh test-guard "$(edit "$tp" 'assert x' 'pass')" TMPDIR="$T/nonexistent-tmp"; ask
 printf 'assert x == 1\n\0\nassert y == 2\n' > "$tp"
 rh test-guard "$(write "$tp" 'pass')"; asks "G31 NUL byte in disk file still counts asserts" "removes 2"
 printf 'assert x == 1\nassert y == 2\n' > "$tp"
+
+# ---- H: Hooks off, plugin stand-down, install.sh copy (outer run only; the installed copy gets every case above via RB_HOOKS_DIR)
+if [ -z "${RB_HOOKS_DIR:-}" ]; then
+HP=$ROOT/hooks
+IP=$T/inst; mkdir -p "$IP"
+HOME=$T/home CLAUDE_CONFIG_DIR=$T/icfg "$BASH_BIN" "$ROOT/install.sh" --project "$IP" >/dev/null 2>&1
+IH=$IP/.claude/hooks/readback
+check "H0 installed copy has the sentinel and every hook" sh -c "test -f '$IH/.installed' && test -f '$IH/lib.sh' && test -f '$IH/test-guard.sh' && test -f '$IH/claim-check.sh' && test -f '$IH/gate-count.sh' && test -f '$IH/session-start.sh'"
+TE=$(edit "$tp" 'assert x' 'pass')
+plug() { mkdir -p "$1/plugins"; printf '{"version":2,"plugins":{"readback@readback":[{"scope":"user"}]}}' > "$1/plugins/installed_plugins.json"; } # the plugin is installed
+rbm() { printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n%s\n' "$GATE_ROW" "$1" > "$T/p/READBACK.md"; }
+isnone() { [ "$RC" = 0 ] && [ -z "$OUT" ]; }
+isask() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ]; }
+yes_() { if "$2"; then ok "$1"; else bad "$1"; fi; }
+ROWOFF='| Hooks off | test-guard | x |'
+printf 'assert x == 1\n' > "$tp"
+# each r_* returns 0 when the rule holds; the hmut rows must fail with the rule cut out of lib.sh
+r_envoff() { reset; rbm ''; rh test-guard "$TE" READBACK_HOOKS_OFF=test-guard; isnone; }
+r_envwins() { reset; rbm "$ROWOFF"; rh test-guard "$TE" READBACK_HOOKS_OFF=claim-check; isask; }
+r_emptyenv() { reset; rbm "$ROWOFF"; rh test-guard "$TE" READBACK_HOOKS_OFF=; isask; }
+r_row() { reset; rbm "$ROWOFF"; rh test-guard "$TE"; isnone; }
+r_crlf() { reset; rbm "$(printf '```\r\nx\r\n```\r\n| Hooks off | test-guard | x |\r')"; rh test-guard "$TE"; isnone; }
+r_col3() { reset; rbm '| Hooks off | | test-guard |'; rh test-guard "$TE"; isask; }
+r_ambig() { reset; rbm "$ROWOFF
+| Hooks off | claim-check | y |"; rh test-guard "$TE"; isask; }
+r_fence() { reset; rbm '```
+| Hooks off | test-guard | x |
+```'; rh test-guard "$TE"; isask; }
+r_unknown() { reset; rbm '| Hooks off | bogus!x, test-guard | x |'; rh test-guard "$TE"; isnone || return 1; ss; case $OUT in *"unknown hook name in Hooks off: bogusx"*) return 0 ;; esac; return 1; }
+r_ambigmsg() { reset; rbm "$ROWOFF
+$ROWOFF"; ss; case $OUT in *"ambiguous"*) return 0 ;; esac; return 1; }
+r_stand() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isnone; }
+r_false() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isask; }
+r_local() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/p/.claude/settings.local.json"; rh test-guard "$TE"; isask; }
+r_localon() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$T/cfg/settings.json"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/p/.claude/settings.local.json"; rh test-guard "$TE"; isnone; }
+r_projon() { reset; rbm ''; plug "$T/cfg"; mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/p/.claude/settings.json"; rh test-guard "$TE"; isnone; }
+
+HD=$HP
+yes_ "H1 READBACK_HOOKS_OFF=test-guard: test-guard silent" r_envoff
+reset; rbm ''; trn "$U" "$E"; rh claim-check "$(stop 'Done, tests pass.')" READBACK_HOOKS_OFF=test-guard; blocks "H2 another hook still acts" "no command ran"
+reset; rbm ''; rh claim-check "$(stop 'Done, tests pass.')" READBACK_HOOKS_OFF=claim-check; none "H2b claim-check named: silent"
+yes_ "H3 Hooks off row: test-guard silent" r_row
+yes_ "H4 env wins over the row" r_envwins
+yes_ "H5 empty-but-set env overrides the row" r_emptyenv
+yes_ "H6 CRLF in the Hooks off row" r_crlf
+yes_ "H7 only column 3 counts" r_col3
+yes_ "H8 duplicate row: nothing off" r_ambig
+yes_ "H9 row in a code fence: nothing off" r_fence
+yes_ "H10 unknown name ignored and reported by session-start" r_unknown
+yes_ "H11 ambiguous row reported by session-start" r_ambigmsg
+reset; rbm ''; ss READBACK_HOOKS_OFF=session-start; if [ "$OUT" = "$RT" ]; then ok "H12 session-start off still prints the rule (plugin route)"; else bad "H12 session-start off still prints the rule (plugin route)"; fi
+reset; rbm ''; cov s1 'failure-tracker
+'; ss READBACK_HOOKS_OFF=session-start; if [ "$OUT" = "$RT" ]; then ok "H12b session-start off: no Supercharger note"; else bad "H12b session-start off: no Supercharger note"; fi
+HD=$IH; reset; rbm ''; ss; if [ -z "$OUT" ]; then ok "H13 installed session-start prints no rule"; else bad "H13 installed session-start prints no rule"; fi
+yes_ "H14 installed copy stands down when the plugin is enabled (user)" r_stand
+yes_ "H15 plugin false does not count" r_false
+yes_ "H16 local false beats user true" r_local
+yes_ "H17 local true beats user false" r_localon
+yes_ "H18 project settings enable the plugin" r_projon
+HD=$HP; r_stand; if [ "$?" != 0 ] && isask; then ok "H19 plugin copy still acts with the plugin enabled"; else bad "H19 plugin copy still acts with the plugin enabled"; fi
+# double copy: plugin copy (CLAUDE_PLUGIN_DATA) and installed copy (none) get one event in parallel; one actor
+reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; printf '%s' "$TE" > "$T/dc.json"; rm -f "$T/dc1" "$T/dc2"
+( env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/dcd" "$BASH_BIN" "$HP/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null ) &
+( env -u CLAUDE_PLUGIN_DATA HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc2" 2>/dev/null ) &
+wait
+if [ -s "$T/dc1" ] && [ ! -s "$T/dc2" ]; then ok "H20 double copy, plugin enabled: one actor (the plugin copy)"; else bad "H20 double copy, plugin enabled: one actor"; fi
+reset; rbm ''; rm -f "$T/dc1" "$T/dc2"
+( env -u CLAUDE_PLUGIN_DATA HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc2" 2>/dev/null )
+if [ -s "$T/dc2" ]; then ok "H21 plugin not enabled: the installed copy acts"; else bad "H21 plugin not enabled: the installed copy acts"; fi
+HD=$IH; reset; rbm ''; rh test-guard "$TE" CLAUDE_PLUGIN_DATA=/nonexistent/x/y; if isask; then ok "H22 unwritable STATE: installed test-guard still acts"; else bad "H22 unwritable STATE: installed test-guard still acts"; fi
+HD=$HP
+
+# parity: the command string from the installed settings.json, run with sh -c, project path with a space
+PD="$T/par dir"; mkdir -p "$PD/tests"
+HOME=$T/home CLAUDE_CONFIG_DIR=$T/icfg "$BASH_BIN" "$ROOT/install.sh" --project "$PD" >/dev/null 2>&1
+printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n' "$GATE_ROW" > "$PD/READBACK.md"
+cmdof() { grep '"command"' "$PD/.claude/settings.json" | grep "/$1.sh" | head -1 | sed -E 's/^[^:]*:[[:space:]]*"//; s/",?$//; s/\\"/"/g'; }
+shrun() { # shrun HOOK PAYLOAD : the settings.json command, through sh -c
+  c=$(cmdof "$1"); [ -n "$c" ] || { OUT=; RC=99; return; }
+  OUT=$(printf '%s' "$2" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/icfg" CLAUDE_PROJECT_DIR="$PD" CLAUDE_PLUGIN_DATA="$T/pdata" sh -c "$c" 2>/dev/null); RC=$?
+}
+has "H23 command string is tagged and quoted" "$(cmdof test-guard)" '"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh" || true #readback'
+PE=$(edit "$PD/tests/test_a.py" 'assert x' 'pass')
+shrun test-guard "$PE"; asks "H24 parity: test-guard via settings.json command" "removes 1 assertion"
+shrun claim-check "$(stop 'Done, tests pass.')"; blocks "H25 parity: claim-check via settings.json command" "no command ran"
+rm -rf "$T/pdata"; shrun gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; shrun gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"
+case $OUT in *readback-handoff*) ok "H26 parity: gate-count via settings.json command";; *) bad "H26 parity: gate-count via settings.json command ($OUT)";; esac
+shrun session-start "$(cat "$T/sid.json")"; if [ "$RC" = 0 ]; then ok "H27 parity: session-start via settings.json command runs"; else bad "H27 parity: session-start via settings.json command (rc=$RC)"; fi
+rh test-guard "$PE" CLAUDE_PROJECT_DIR="$PD"; plugout=$OUT
+shrun test-guard "$PE"
+if [ "$OUT" = "$plugout" ] && [ -n "$OUT" ]; then ok "H28 parity: installed output equals plugin output"; else bad "H28 parity: installed output equals plugin output"; fi
+
+# each rule must fail with its line cut out of lib.sh
+hmut() { # hmut NAME SED_EXPR ROW_FN : copy of hooks/ with lib.sh edited, plus the sentinel
+  name=$1; expr=$2; fn=$3
+  rm -rf "$T/hm"; cp -R "$HP" "$T/hm"; : > "$T/hm/.installed"
+  sed "$expr" "$HP/lib.sh" > "$T/hm/lib.sh"
+  if cmp -s "$HP/lib.sh" "$T/hm/lib.sh"; then bad "$name (sed changed nothing)"; return; fi
+  HD=$T/hm
+  if "$fn"; then bad "$name (row still passes without the rule)"; else ok "$name"; fi
+  HD=$HP
+}
+hmut "M1 mut: no stand-down for the installed copy" 's/\.installed"/.installedZ"/' r_stand
+hmut "M2 mut: plugin false counts" 's/\[ "$rb_v" = true \]/true/' r_false
+hmut "M3 mut: user settings beat local" 's|"$rb_p/settings.local.json" "$rb_p/settings.json" "$rb_u/settings.json"|"$rb_u/settings.json" "$rb_p/settings.local.json" "$rb_p/settings.json"|' r_local
+hmut "M4 mut: env ignored" 's/if \[ "${READBACK_HOOKS_OFF+x}" \]; then/if false; then/' r_envoff
+hmut "M5 mut: empty env does not override" 's/\${READBACK_HOOKS_OFF+x}/${READBACK_HOOKS_OFF:+x}/' r_emptyenv
+hmut "M6 mut: row never read" 's/rb_ov=$(rb_row); rb_rc=$?/rb_ov=; rb_rc=0/' r_row
+hmut "M7 mut: CR kept" "s/tr -d .\\\\r. | awk/awk/" r_crlf
+hmut "M8 mut: column 4 read" 's/v=$3; gsub/v=$4; gsub/' r_col3
+hmut "M9 mut: duplicate row not ambiguous" 's/rows > 1 || bad/0/' r_ambig
+hmut "M10 mut: fence ignored" 's/if (fence || inc) bad = 1;//' r_fence
+hmut "M11 mut: unknown names not reported" 's/\*) RB_OFFWARN=/*) rb_zz=/' r_unknown
+hmut "M12 mut: ambiguity not reported" 's/RB_OFFWARN="the Hooks off row/rb_zz="the Hooks off row/' r_ambigmsg
+HD=$IH; hmut "M19 mut: stand-down not per hook" 's|hooks/readback/${1:-}\.sh|hooks/readback/|' r_dup_d
+
+# review R1: stderr stays empty; project copy and user copy together give one actor
+UC=$T/ucfg; mkdir -p "$UC"; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UC "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1)
+UH=$UC/hooks/readback
+r_stderr() { reset; rbm ''; rh test-guard "$TE"; isask && [ ! -s "$T/err" ]; }
+r_dup() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UC"; isnone; }
+r_notinst() { reset; rbm ''; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; rh test-guard "$TE"; isask; }
+r_instonly() { reset; rbm ''; plug "$T/cfg"; rh test-guard "$TE"; isask; }
+UA=$T/uca; mkdir -p "$UA/hooks/readback"; : > "$UA/hooks/readback/.installed"; printf '{}' > "$UA/settings.json"          # sentinel, no entries
+UB=$T/ucb; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UB "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1); rm -rf "$UB/hooks"   # entries, no files
+UCC=$T/ucc; mkdir -p "$UCC/hooks/readback"; : > "$UCC/hooks/readback/.installed"; cp "$IP/.claude/settings.json" "$UCC/settings.json" # project-shaped entries in the user dir
+r_dup_a() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UA"; isask; }
+r_dup_b() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UB"; isask; }
+UD=$T/ucd; cp -R "$UC" "$UD"; sed 's/test-guard\.sh/test-guardX.sh/' "$UC/settings.json" > "$UD/settings.json"   # user entry for test-guard deleted by hand
+r_dup_d() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UD"; isask; }
+r_dup_c() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UCC"; isask; }
+HD=$IH
+yes_ "H33 plugin enabled but not installed: the installed copy acts" r_notinst
+yes_ "H34 plugin installed but not enabled: the installed copy acts" r_instonly
+yes_ "H35 user sentinel without user entries: the project copy acts" r_dup_a
+yes_ "H36 user entries without user hook files: the project copy acts" r_dup_b
+yes_ "H37 project-shaped entries in the user dir do not make the project copy stand down" r_dup_c
+yes_ "H38 user entry for this hook deleted by hand: the project copy of it acts" r_dup_d
+HD=$HP
+HD=$IH; yes_ "H29 installed copy: nothing on stderr when no settings file exists" r_stderr
+yes_ "H30 project copy stands down while the user scope has hooks" r_dup
+HD=$HP
+reset; rbm ''; rm -f "$T/dc1" "$T/dc2"
+( env HOME="$T/home" CLAUDE_CONFIG_DIR="$UC" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null ) &
+( env HOME="$T/home" CLAUDE_CONFIG_DIR="$UC" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$UH/test-guard.sh" < "$T/dc.json" > "$T/dc2" 2>/dev/null ) &
+wait
+if [ ! -s "$T/dc1" ] && [ -s "$T/dc2" ]; then ok "H31 project and user copy: exactly one actor (the user copy)"; else bad "H31 project and user copy: exactly one actor"; fi
+rm -f "$T/dc1"; ( env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/no-ucfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null )
+if [ -s "$T/dc1" ]; then ok "H32 only the project scope installed: the project copy acts"; else bad "H32 only the project scope installed: the project copy acts"; fi
+hmut "M13 mut: stderr noise from a missing settings file" 's/^    \[ -f "$rb_f" \] || continue$//' r_stderr
+hmut "M14 mut: project copy never stands down for the user scope" 's/^  grep -F .*$/  return 1/' r_dup
+hmut "M15 mut: enabled counts without the installed proof" "s/ \&\& grep -qs '\"readback@' \"\$rb_u\/plugins\/installed_plugins.json\"//" r_notinst
+hmut "M16 mut: a user sentinel alone makes the project copy stand down" 's/^  grep -F .*$/  true/' r_dup_a
+hmut "M17 mut: user entries without the sentinel stand down" 's/^  \[ -f "$rb_uc\/hooks\/readback\/.installed" \] || return 1$//' r_dup_b
+hmut "M18 mut: any #readback entry in the user dir counts" "s/grep -F \"[^\"]*\"/grep -F ' #readback\"'/" r_dup_c
+HD=$HP; reset; cp "$T/rb.bak" "$T/p/READBACK.md" 2>/dev/null
+
+# the same cases against the install.sh copy: the sentinel is present, no plugin is enabled
+io=$(RB_HOOKS_DIR=$IH "$BASH_BIN" "$0" 2>&1)
+printf '%s\n' "$io" | grep '^FAIL' | sed 's/^/[installed copy] /'
+it=$(printf '%s\n' "$io" | grep '^passed ' | tail -1)
+ip=${it#passed }; ip=${ip%%,*}; ifl=${it##*failed }
+case $ip$ifl in ''|*[!0-9]*) bad "installed copy: suite did not report totals" ;; *) PASS=$((PASS+ip)); FAIL=$((FAIL+ifl)); echo "installed copy: passed $ip, failed $ifl" ;; esac
+fi
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

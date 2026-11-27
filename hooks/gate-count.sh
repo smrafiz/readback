@@ -2,7 +2,7 @@
 # PostToolUse / PostToolUseFailure on Bash: after the same gate command fails twice, tell the agent to hand off.
 set -u
 . "$(dirname "$0")/lib.sh" || exit 0
-rb_on || exit 0
+rb_on gate-count || exit 0
 rb_read || exit 0
 sc_covers failure-tracker && exit 0
 [ "$(rb_field tool_name)" = Bash ] || exit 0

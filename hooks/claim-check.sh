@@ -2,7 +2,7 @@
 # Stop: block a done/passes/fixed claim that has no command after the last edit, or cites no exit code.
 set -u
 . "$(dirname "$0")/lib.sh" || exit 0
-rb_on || exit 0
+rb_on claim-check || exit 0
 rb_read || exit 0
 printf '%s' "$IN" | grep -qE '"stop_hook_active":[[:space:]]*true' && exit 0
 sc_covers claim-evidence-gate && exit 0

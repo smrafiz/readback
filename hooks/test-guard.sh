@@ -2,7 +2,7 @@
 # PreToolUse on Edit|MultiEdit|Write: ask before a test file loses assertions, gains skips, or is loosened.
 set -u
 . "$(dirname "$0")/lib.sh" || exit 0
-rb_on || exit 0
+rb_on test-guard || exit 0
 rb_read 524288 || exit 0
 tn=$(rb_field tool_name)
 case $tn in Edit|MultiEdit|Write) ;; *) exit 0 ;; esac

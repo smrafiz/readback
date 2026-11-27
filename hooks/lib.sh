@@ -4,8 +4,79 @@ IN=
 PROJ=${CLAUDE_PROJECT_DIR:-$PWD}
 STATE=${CLAUDE_PLUGIN_DATA:-${HOME:-/nonexistent}/.cache/readback}
 
-# rb_on : 0 when READBACK.md exists in the project and READBACK_HOOKS is not 0
-rb_on() { [ "${READBACK_HOOKS:-1}" != 0 ] && [ -f "$PROJ/READBACK.md" ]; }
+RB_LIBDIR=$(dirname "${BASH_SOURCE[0]}")
+
+# rb_plugin_on : 0 when the readback plugin is enabled; the narrowest scope that names it wins (local > project > user), false does not count
+rb_plugin_on() {
+  rb_u=${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}; rb_p=$PROJ/.claude
+  for rb_f in "$rb_p/settings.local.json" "$rb_p/settings.json" "$rb_u/settings.json"; do
+    [ -f "$rb_f" ] || continue
+    rb_v=$(tr -d '\r' < "$rb_f" 2>/dev/null | grep -oE '"readback@[^"]*"[[:space:]]*:[[:space:]]*(true|false)' | head -1 | grep -oE '(true|false)$')
+    # enabled counts only with proof the plugin is installed
+    if [ -n "$rb_v" ]; then [ "$rb_v" = true ] && grep -qs '"readback@' "$rb_u/plugins/installed_plugins.json"; return; fi
+  done
+  return 1
+}
+
+# rb_dup_user NAME : 0 when this install.sh copy is not the user-scope one but the user scope has hook NAME installed too
+# (both would act on every event; the user-scope copy acts, this one stands down)
+rb_dup_user() {
+  [ -f "$RB_LIBDIR/.installed" ] || return 1
+  rb_uc=${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}
+  [ -f "$rb_uc/hooks/readback/.installed" ] || return 1
+  rb_me=$(cd -P "$RB_LIBDIR" 2>/dev/null && pwd -P); rb_you=$(cd -P "$rb_uc/hooks/readback" 2>/dev/null && pwd -P)
+  [ -n "$rb_me" ] && [ "$rb_me" != "$rb_you" ] || return 1
+  grep -F "CLAUDE_CONFIG_DIR:-\$HOME/.claude}/hooks/readback/${1:-}.sh" "$rb_uc/settings.json" 2>/dev/null | grep -q ' #readback"' # user-shaped entries only
+}
+
+# rb_row : column 3 of the READBACK.md row named "Hooks off", read like cell() in scripts/readback-tier.sh; status 3 no row, 4 ambiguous
+rb_row() {
+  head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | tr -d '\r' | awk -F'|' -v k="Hooks off" '
+    { if (match($0, /^[ \t]*(```+|~~~+)/)) {
+        m=substr($0, RSTART, RLENGTH); gsub(/[ \t]/, "", m); c=substr(m, 1, 1); l=length(m)
+        if (!fence) { fence=1; fc=c; fl=l }
+        else if (c == fc && l >= fl && substr($0, RSTART+RLENGTH) ~ /^[ \t]*$/) fence=0
+        next }
+      inc=0
+      if (!fence) {
+        line=$0; gsub(/`[^`]*`/, "", line); inc=incom; s=line
+        while (1) {
+          if (incom) { i=index(s, "-->"); if (!i) break; s=substr(s, i+3); incom=0 }
+          else { i=index(s, "<!--"); if (!i) break; inc=1; s=substr(s, i+4); incom=1 } } }
+      if ($0 !~ /^[ \t]*\|/) next
+      n=$2; gsub(/^[ \t]+|[ \t]+$/, "", n)
+      if (n == k) { rows++; if (fence || inc) bad = 1; if (rows == 1) { v=$3; gsub(/^[ \t]+|[ \t]+$/, "", v) } } }
+    END { if (!rows) exit 3; if (rows > 1 || bad) exit 4; print v }'
+}
+
+# rb_offset : sets RB_OFF (" name " per hook turned off) and RB_OFFWARN. The env var wins, even set to empty.
+rb_offset() {
+  RB_OFF=; RB_OFFWARN=
+  if [ "${READBACK_HOOKS_OFF+x}" ]; then rb_ov=$READBACK_HOOKS_OFF
+  else
+    rb_ov=$(rb_row); rb_rc=$?
+    if [ "$rb_rc" = 4 ]; then RB_OFFWARN="the Hooks off row is ambiguous (twice, or in a code fence or comment): nothing turned off"; rb_ov=; fi
+  fi
+  while IFS= read -r rb_n; do
+    case $rb_n in
+      '') ;;
+      test-guard|claim-check|gate-count|session-start) RB_OFF="$RB_OFF $rb_n " ;;
+      *) RB_OFFWARN="$RB_OFFWARN${RB_OFFWARN:+; }unknown hook name in Hooks off: $(printf '%s' "$rb_n" | tr -cd 'A-Za-z0-9_-')" ;;
+    esac
+  done <<EOL
+$(printf '%s' "$rb_ov" | tr -d '`' | tr ', ;' '\n\n\n')
+EOL
+}
+
+# rb_on NAME : 0 when hook NAME should act: READBACK.md exists, READBACK_HOOKS is not 0, the hook is not switched off,
+# and this is not an install.sh copy next to an enabled plugin (the plugin copy acts then)
+rb_on() {
+  if [ -f "$RB_LIBDIR/.installed" ] && { rb_plugin_on || rb_dup_user "${1:-}"; }; then return 1; fi
+  [ "${READBACK_HOOKS:-1}" != 0 ] && [ -f "$PROJ/READBACK.md" ] || return 1
+  rb_offset
+  case $RB_OFF in *" ${1:-}"" "*) return 1 ;; esac
+  return 0
+}
 
 # rb_read [BYTES] : stdin into $IN; 1 (caller exits 0) when empty or over BYTES (default 8 MB)
 rb_read() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# readback installer: copies the rule and skills from this clone into a project or user config.
-# No network, no sudo, never edits CLAUDE.md or AGENTS.md.
+# readback installer: copies the rule, skills and hooks from this clone into a project or user config.
+# No network, no sudo, never edits CLAUDE.md or AGENTS.md. Hook entries go into <CFG>/settings.json through
+# scripts/settings-merge.sh (python3 or jq).
 set -u
 unset CDPATH
 
@@ -15,7 +16,8 @@ ROOT=$(cd -- "$(dirname -- "$SELF")" && pwd -P) || exit 1
 TAB=$(printf '\t')
 CR=$(printf '\r')
 CUR_TMP=
-trap 'if [ -n "$CUR_TMP" ]; then rm -f -- "$CUR_TMP"; fi' EXIT
+SENT=
+trap 'if [ -n "$CUR_TMP" ]; then rm -f -- "$CUR_TMP"; fi; if [ -n "$SENT" ]; then rm -f -- "$SENT"; fi' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -45,13 +47,16 @@ refuse_inside_clone() {
 
 usage() {
   cat <<'USAGE'
-Usage: install.sh [--project DIR | --user] [--agents] [--dry-run] [--uninstall] [--force]
+Usage: install.sh [--project DIR | --user] [--agents] [--no-hooks] [--dry-run] [--uninstall] [--force]
 
   --project DIR  install into DIR/.claude (default: current directory)
   --user         install into ${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   --agents       also copy the skills to .agents/skills (Codex, Cursor, Gemini CLI)
+  --no-hooks     do not install the hooks (default: copy them to <config>/hooks/readback and add
+                 entries tagged #readback to <config>/settings.json; needs python3 or jq;
+                 skipped when the readback plugin is enabled and installed)
   --dry-run      print the actions, change nothing
-  --uninstall    remove the files listed in the manifest that still match the shipped copy
+  --uninstall    remove the hook entries and the files listed in the manifest that still match the shipped copy
   --force        replace a file that differs, after saving it as <file>.bak.<timestamp>
 USAGE
 }
@@ -62,6 +67,7 @@ AGENTS=0
 DRY=0
 UNINSTALL=0
 FORCE=0
+NOHOOKS=0
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -74,6 +80,7 @@ while [ $# -gt 0 ]; do
       if [ "$SCOPE" = project ]; then echo "install.sh: use --project or --user, not both" >&2; exit 2; fi
       SCOPE=user; shift ;;
     --agents) AGENTS=1; shift ;;
+    --no-hooks) NOHOOKS=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --force) FORCE=1; shift ;;
@@ -114,12 +121,30 @@ say() { printf '%s\n' "$*"; }
 # root_dir NAME : directory a manifest root name stands for
 root_dir() { case $1 in claude) printf '%s' "$CFG" ;; agents) printf '%s' "$AGENTS_ROOT" ;; *) return 1 ;; esac; }
 
-# valid_rel NAME REL : only the shipped rule, readback skill files and the tier script are acceptable
+HOOK_NAMES="lib test-guard claim-check gate-count session-start"
+SENT_TEXT="installed by readback install.sh; the hooks here stand down when the readback plugin is enabled"
+
+# valid_rel NAME REL : only the shipped rule, readback skill files, the tier script and the hook files are acceptable
 valid_rel() {
   case $2 in /*|*..*) return 1 ;; esac
   if [ "$1" = claude ] && [ "$2" = rules/readback.md ]; then return 0; fi
+  if [ "$1" = claude ]; then
+    case $2 in
+      hooks/readback/.installed) return 0 ;;
+      hooks/readback/lib.sh|hooks/readback/test-guard.sh|hooks/readback/claim-check.sh|hooks/readback/gate-count.sh|hooks/readback/session-start.sh) return 0 ;;
+    esac
+  fi
   case $2 in skills/readback-*/?*|skills/readback/?*|scripts/readback-tier.sh) return 0 ;; esac
   return 1
+}
+
+# src_of REL : the shipped file behind an installed path (hooks/readback/X.sh comes from hooks/X.sh)
+src_of() {
+  case $1 in
+    hooks/readback/.installed) printf '%s' "$SENT" ;;
+    hooks/readback/*) printf '%s' "$ROOT/hooks/${1#hooks/readback/}" ;;
+    *) printf '%s' "$ROOT/$1" ;;
+  esac
 }
 
 # linked_path DST BASE : succeed if DST or a parent below BASE is a symlink
@@ -165,7 +190,7 @@ record() {
 
 # install_file ROOTNAME REL : copy ROOT/REL to the root's REL by state (absent / identical / different)
 install_file() {
-  rn=$1; rel=$2; src=$ROOT/$rel
+  rn=$1; rel=$2; src=$(src_of "$rel")
   base=$(root_dir "$rn"); dst=$base/$rel
   if linked_path "$dst" "$base"; then
     say "ERROR: symlink in path, skipped $dst"; FAILED=1; return 1
@@ -200,13 +225,76 @@ install_skills() {
   install_file "$1" scripts/readback-tier.sh # the /readback skill runs it from <root>/scripts
 }
 
+MERGE=$ROOT/scripts/settings-merge.sh
+SETTINGS=$CFG/settings.json
+if [ "$SCOPE" = user ]; then USERCFG=$CFG; else USERCFG=${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}; fi
+
+# plugin_file FILE... : print the file that enables the readback plugin; the first file naming it decides, false does not count
+plugin_file() {
+  for pf in "$@"; do
+    [ -f "$pf" ] || continue
+    pv=$(tr -d '\r' < "$pf" 2>/dev/null | grep -oE '"readback@[^"]*"[[:space:]]*:[[:space:]]*(true|false)' | head -1 | grep -oE '(true|false)$')
+    [ -n "$pv" ] || continue
+    # enabled counts only with proof the plugin is installed
+    if [ "$pv" = true ] && grep -qs '"readback@' "$USERCFG/plugins/installed_plugins.json"; then printf '%s' "$pf"; return 0; fi
+    return 1
+  done
+  return 1
+}
+
+# tagged_in FILE : the file holds a hook entry tagged #readback
+tagged_in() { [ -f "$1" ] && grep -q ' #readback"' "$1" 2>/dev/null; }
+
+# install_hooks : the hook files and their settings.json entries, installed or skipped as a unit
+install_hooks() {
+  if [ $NOHOOKS -eq 1 ]; then say "hooks: skipped (--no-hooks)"; return 0; fi
+  if [ "$SCOPE" = project ]; then pe=$(plugin_file "$DIR/.claude/settings.local.json" "$DIR/.claude/settings.json" "$USERCFG/settings.json")
+  else pe=$(plugin_file "$USERCFG/settings.json"); fi
+  if [ -n "$pe" ]; then say "hooks: skipped, the readback plugin is enabled in $pe (it brings the same hooks)"; return 0; fi
+  if [ "$SCOPE" = project ]; then other=$USERCFG/settings.json; else other=$PWD/.claude/settings.json; fi
+  od=$(canon "$(dirname -- "$other")") && other=$od/settings.json
+  if [ "$other" != "$SETTINGS" ] && tagged_in "$other"; then
+    say "ERROR: hooks are already installed through $other; two scopes would run every hook twice. Uninstall there first, or pass --no-hooks."
+    FAILED=1; return 1
+  fi
+  if [ ! -f "$ROOT/hooks/hooks.json" ] || [ ! -f "$MERGE" ]; then say "ERROR: hooks/hooks.json or scripts/settings-merge.sh is missing from the clone"; FAILED=1; return 1; fi
+  if linked_path "$SETTINGS" "$CFG"; then say "ERROR: symlink in path, hooks not installed: $SETTINGS"; FAILED=1; return 1; fi
+  if [ "$SCOPE" = project ]; then cr='$CLAUDE_PROJECT_DIR/.claude/hooks/readback/'; else cr='${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/'; fi
+  mo=$("${BASH:-bash}" "$MERGE" check "$SETTINGS" 2>&1); mrc=$?
+  if [ $mrc -eq 4 ]; then mo=$("${BASH:-bash}" "$MERGE" add "$SETTINGS" "$ROOT/hooks/hooks.json" "$cr" 2>&1); fi # no JSON tool: print what to paste
+  if [ $mrc -ne 0 ]; then say "ERROR: hooks not installed, $SETTINGS cannot be edited:"; say "$mo"; FAILED=1; return 1; fi
+  if [ $DRY -eq 1 ]; then
+    say "would copy        $CFG/hooks/readback/ (hook files)"
+    say "would add         hook entries tagged #readback to $SETTINGS"
+    return 0
+  fi
+  before=$FAILED
+  for h in $HOOK_NAMES; do install_file claude "hooks/readback/$h.sh"; done
+  install_file claude hooks/readback/.installed
+  if [ $FAILED -ne $before ]; then say "ERROR: hook files were not all copied; settings.json left alone"; return 1; fi
+  mo=$("${BASH:-bash}" "$MERGE" add "$SETTINGS" "$ROOT/hooks/hooks.json" "$cr" 2>&1); mrc=$?
+  if [ $mrc -eq 0 ]; then say "hooks: $mo $SETTINGS"
+  else say "ERROR: hook entries not added to $SETTINGS:"; say "$mo"; FAILED=1; return 1; fi
+  HOOKS_DONE=1
+}
+
+# strip_entries : remove every #readback entry from settings.json; non-zero when that failed (files must then stay)
+strip_entries() {
+  tagged_in "$SETTINGS" || [ -L "$SETTINGS" ] || return 0
+  if [ $DRY -eq 1 ]; then say "would remove      hook entries tagged #readback from $SETTINGS"; return 0; fi
+  mo=$("${BASH:-bash}" "$MERGE" remove "$SETTINGS" 2>&1); mrc=$?
+  if [ $mrc -eq 0 ]; then say "hooks: $mo $SETTINGS"; return 0; fi
+  say "ERROR: hook entries stay in $SETTINGS:"; say "$mo"; return 1
+}
+
 # printable TEXT : strip control characters before echoing manifest content
 printable() { printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' '?'; }
 
 do_uninstall() {
   manifest_ok || return 1
-  if [ ! -f "$MANIFEST" ]; then say "no manifest at $MANIFEST; nothing to remove"; return 0; fi
-  KEEP=; rc=0
+  KEEP=; rc=0; HOLD=0
+  strip_entries || { rc=1; HOLD=1; }
+  if [ ! -f "$MANIFEST" ]; then say "no manifest at $MANIFEST; nothing more to remove"; return $rc; fi
   while IFS= read -r line || [ -n "$line" ]; do
     [ -n "$line" ] || continue
     case $line in
@@ -220,12 +308,16 @@ do_uninstall() {
       say "rejected manifest entry (not a readback file): $(printable "$line")"; rc=1; continue
     fi
     dst=$base/$rel
+    case $rel in hooks/readback/*)
+      if [ $HOLD -eq 1 ]; then say "kept (entries remain) $dst"; KEEP="$KEEP$line
+"; continue; fi ;;
+    esac
     if linked_path "$dst" "$base"; then
       say "ERROR: symlink in path, kept $dst"; KEEP="$KEEP$line
 "; rc=1; continue
     fi
     if [ ! -e "$dst" ]; then say "already gone     $dst"; continue; fi
-    if cmp -s "$ROOT/$rel" "$dst"; then
+    if cmp -s "$(src_of "$rel")" "$dst"; then
       if [ $DRY -eq 1 ]; then say "would remove      $dst"
       elif rm "$dst"; then
         say "removed          $dst"
@@ -241,6 +333,7 @@ do_uninstall() {
     fi
   done < "$MANIFEST"
   if [ $DRY -eq 1 ]; then return $rc; fi
+  rmdir "$CFG/hooks" 2>/dev/null
   if [ -z "$KEEP" ]; then
     if rm -f "$MANIFEST"; then say "removed          $MANIFEST"
       rmdir "$CFG/skills" "$AGENTS_ROOT/skills" 2>/dev/null
@@ -257,7 +350,18 @@ do_uninstall() {
 }
 
 if [ $DRY -eq 1 ]; then say "dry run: nothing will be changed"; fi
+SENT=$(mktemp "${TMPDIR:-/tmp}/readback-sent.XXXXXX") || { SENT=; echo "install.sh: cannot create a temp file" >&2; exit 1; }
+printf '%s\n' "$SENT_TEXT" > "$SENT"
+HOOKS_DONE=0
 
+if [ "$SCOPE" = project ]; then
+  # the project's .claude is the user config dir (or a link to it): project-shaped hook entries there would make every project copy stand down
+  uc=$(canon "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}") || uc=
+  if [ -n "$uc" ] && [ "$uc" = "$CFG" ]; then
+    echo "install.sh: $DIR/.claude is your user config directory ($CFG). Run install.sh --user to install there." >&2
+    exit 1
+  fi
+fi
 if [ $UNINSTALL -eq 1 ]; then
   do_uninstall
   exit $?
@@ -269,6 +373,7 @@ say "scope: $SCOPE  target: $CFG"
 install_file claude rules/readback.md
 install_skills claude
 if [ $AGENTS -eq 1 ]; then install_skills agents; fi
+install_hooks
 
 if [ "$SCOPE" = project ]; then
   if [ -e "$DIR/READBACK.md" ]; then say "exists, kept     $DIR/READBACK.md"
@@ -283,6 +388,11 @@ say ""
 say "CLAUDE.md and AGENTS.md were not touched."
 if [ $AGENTS -eq 1 ]; then
   say "Other agents: paste $ROOT/rules/readback.md into your AGENTS.md (or the tool's persistent instructions)."
+fi
+if [ $HOOKS_DONE -eq 1 ]; then
+  say "Hooks load at startup: restart Claude Code or open /hooks."
+  if [ "$SCOPE" = project ]; then say "Commit .claude/hooks/readback/ with .claude/settings.json so the hooks work for everyone."; fi
+  say "To turn one off, set READBACK_HOOKS_OFF or the Hooks off row in READBACK.md; a reinstall re-adds an entry you deleted by hand."
 fi
 say "Use one route only: do not also install the Claude Code plugin (rule and skills would load twice)."
 [ $FAILED -eq 0 ] || exit 1

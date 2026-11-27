@@ -332,5 +332,276 @@ nocheck "--project and --user together fail" run --project "$P" --user
 nocheck "--user and --project together fail" run --user --project "$P"
 nocheck "--user without HOME fails" env -u HOME CLAUDE_CONFIG_DIR="$T/cfg" "$BASH_BIN" "$ROOT/install.sh" --user
 
+# ---- hooks: install.sh merges tagged entries into settings.json (every scenario has its own HOME, config dir and project)
+NS=0
+IS=$ROOT/install.sh; MS=$ROOT/scripts/settings-merge.sh
+fresh() { NS=$((NS+1)); B=$T/sc$NS; HH=$B/home; CC=$B/cfg; PP=$B/proj; mkdir -p "$HH" "$CC" "$PP"; SJ=$PP/.claude/settings.json; }
+plugi() { mkdir -p "$1/plugins"; printf '{"version":2,"plugins":{"readback@readback":[{"scope":"user"}]}}' > "$1/plugins/installed_plugins.json"; } # the plugin is installed
+runi() { HOME=$HH CLAUDE_CONFIG_DIR=$CC "$BASH_BIN" "$IS" "$@"; }
+FK=$T/fakepy; mkdir -p "$FK"; printf '#!/bin/sh\nexit 1\n' > "$FK/python3"; chmod +x "$FK/python3" # the macOS python3 stub: on PATH, fails when run
+cat > "$T/expected-project.json" <<'EOF'
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/session-start.sh\" || true #readback",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh\" || true #readback",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/claim-check.sh\" || true #readback",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/gate-count.sh\" || true #readback",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/gate-count.sh\" || true #readback",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
+EOF
+USERJSON='{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo mine"}]}],"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo user-post #readbackx"}]}]}}'
+
+# rows return 0 when the rule holds; the mutation rows at the end run them against an install.sh / settings-merge.sh with one rule cut out
+f_fixture() { fresh; runi --project "$PP" >/dev/null 2>&1 && cmp -s "$SJ" "$T/expected-project.json"; }
+f_fixture_jq() { fresh; PATH="$FK:$PATH" runi --project "$PP" >/dev/null 2>&1 && cmp -s "$SJ" "$T/expected-project.json"; }
+f_idem() { fresh; runi --project "$PP" >/dev/null 2>&1; cp "$SJ" "$B/s1"; runi --project "$PP" >/dev/null 2>&1; cmp -s "$SJ" "$B/s1" && ! ls "$SJ".bak.* >/dev/null 2>&1; }
+f_idem_jq() { fresh; PATH="$FK:$PATH" runi --project "$PP" >/dev/null 2>&1; cp "$SJ" "$B/s1"; PATH="$FK:$PATH" runi --project "$PP" >/dev/null 2>&1; cmp -s "$SJ" "$B/s1" && ! ls "$SJ".bak.* >/dev/null 2>&1; }
+f_backup() { fresh; mkdir -p "$PP/.claude"; printf '{"model":"x"}\n' > "$SJ"; runi --project "$PP" >/dev/null 2>&1; ls "$SJ".bak.* >/dev/null 2>&1 && grep -q '^{"model":"x"}$' "$SJ".bak.*; }
+f_mode() { fresh; mkdir -p "$PP/.claude"; printf '{}\n' > "$SJ"; chmod 640 "$SJ"; runi --project "$PP" >/dev/null 2>&1; [ "$(ls -l "$SJ" | cut -c1-10)" = -rw-r----- ] && [ "$(ls -l "$SJ".bak.* | cut -c1-10)" = -rw-r----- ]; }
+f_msymlink() { fresh; mkdir -p "$B/out"; printf '{"model":"x"}\n' > "$B/out/real.json"; ln -s "$B/out/real.json" "$B/link.json"; "$BASH_BIN" "$MS" add "$B/link.json" "$ROOT/hooks/hooks.json" 'R/' >/dev/null 2>&1; rc=$?; [ $rc -ne 0 ] && grep -q '^{"model":"x"}$' "$B/out/real.json"; }
+f_plugin() { fresh; plugi "$CC"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$CC/settings.json"; out=$(runi --project "$PP" 2>&1); [ ! -e "$PP/.claude/hooks" ] && [ ! -e "$SJ" ] && case $out in *"hooks: skipped, the readback plugin is enabled"*) true ;; *) false ;; esac; }
+f_scope() { fresh; runi --user >/dev/null 2>&1; runi --project "$PP" >/dev/null 2>&1; rc=$?; [ $rc -ne 0 ] && [ ! -e "$PP/.claude/hooks" ] && [ -f "$CC/hooks/readback/lib.sh" ]; }
+f_nohooks() { fresh; runi --project "$PP" --no-hooks >/dev/null 2>&1; [ ! -e "$PP/.claude/hooks" ] && [ ! -e "$SJ" ] && [ -f "$PP/.claude/rules/readback.md" ]; }
+f_valid() { fresh; runi --project "$PP" >/dev/null 2>&1; : > "$PP/.claude/hooks/readback/evil.sh"; printf 'claude\thooks/readback/evil.sh\n' >> "$PP/.claude/.readback-installed"; out=$(runi --project "$PP" --uninstall 2>&1); [ -e "$PP/.claude/hooks/readback/evil.sh" ] && [ "$(printf '%s\n' "$out" | grep -c 'rejected manifest entry.*evil.sh')" = 1 ]; }
+f_hold() { fresh; runi --project "$PP" >/dev/null 2>&1; printf 'garbage' >> "$SJ"; runi --project "$PP" --uninstall >/dev/null 2>&1; rc=$?; [ $rc -ne 0 ] && [ -f "$PP/.claude/hooks/readback/lib.sh" ] && grep -q 'hooks/readback/lib.sh' "$PP/.claude/.readback-installed"; }
+f_drydry() { fresh; runi --project "$PP" >/dev/null 2>&1; cp "$SJ" "$B/s1"; runi --project "$PP" --uninstall --dry-run >/dev/null 2>&1; cmp -s "$SJ" "$B/s1" && [ -f "$PP/.claude/hooks/readback/lib.sh" ]; }
+f_dryins() { fresh; runi --project "$PP" --dry-run >/dev/null 2>&1; [ -z "$(ls -A "$PP")" ]; }
+f_sent() { fresh; runi --project "$PP" >/dev/null 2>&1; [ -f "$PP/.claude/hooks/readback/.installed" ]; }
+f_edited() { fresh; mkdir -p "$PP/.claude"; printf '%s\n' "$USERJSON" > "$SJ"; runi --project "$PP" >/dev/null 2>&1; echo mine >> "$PP/.claude/hooks/readback/lib.sh"; runi --project "$PP" --uninstall >/dev/null 2>&1
+  [ -f "$PP/.claude/hooks/readback/lib.sh" ] && [ ! -e "$PP/.claude/hooks/readback/gate-count.sh" ] && ! grep -q ' #readback"' "$SJ" && grep -q 'echo mine' "$SJ" && grep -q 'user-post #readbackx' "$SJ" && grep -q 'hooks/readback/lib.sh' "$PP/.claude/.readback-installed"; }
+f_nomanifest() { fresh; runi --project "$PP" >/dev/null 2>&1; rm -f "$PP/.claude/.readback-installed"; runi --project "$PP" --uninstall >/dev/null 2>&1; rc=$?; [ $rc -eq 0 ] && ! grep -q ' #readback"' "$SJ"; }
+f_pergroup() { fresh; mkdir -p "$PP/.claude"
+  printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/claim-check.sh\" || true #readback","timeout":10},{"type":"command","command":"sh /x/hooks/foo.sh #supercharger"}]}]}}' > "$SJ"
+  runi --project "$PP" >/dev/null 2>&1
+  [ "$(grep -c '#supercharger' "$SJ")" = 1 ] && [ "$(grep -c 'claim-check.sh' "$SJ")" = 1 ] || return 1
+  runi --project "$PP" --uninstall >/dev/null 2>&1
+  [ "$(grep -c '#supercharger' "$SJ")" = 1 ] && ! grep -q ' #readback"' "$SJ"; }
+
+check "I1 fresh install writes exactly the hard-coded entries (python3)" f_fixture
+check "I1b the same entries through jq (python3 stub fails)" f_fixture_jq
+check "I2 second install: byte-identical, no backup" f_idem
+check "I2b second install through jq: byte-identical, no backup" f_idem_jq
+check "I3 a write backs up the original" f_backup
+check "I4 mode of settings.json and its backup kept" f_mode
+check "I5 settings-merge refuses a symlinked file" f_msymlink
+check "I6 plugin enabled: hooks skipped with a message, nothing written" f_plugin
+check "I7 second scope refused" f_scope
+check "I8 --no-hooks writes no hooks" f_nohooks
+check "I9 valid_rel allows only the listed hook files" f_valid
+check "I10 uninstall with unparsable settings keeps files and manifest rows, exits non-zero" f_hold
+check "I11 uninstall --dry-run leaves entries and files" f_drydry
+check "I12 install --dry-run writes nothing" f_dryins
+check "I13 sentinel installed" f_sent
+check "I14 uninstall: entries gone, unedited files gone, edited file kept, user hooks and #readbackx kept" f_edited
+check "I15 uninstall without a manifest still strips the entries" f_nomanifest
+check "I16 a Supercharger hook in a readback group survives reinstall and uninstall" f_pergroup
+
+# foreign content: keys, other hooks and their order survive; a backup is made
+fresh; mkdir -p "$PP/.claude"; printf '%s\n' "$USERJSON" > "$SJ"; runi --project "$PP" >/dev/null 2>&1
+check "I17 user key kept" grep -q '"model": "x"' "$SJ"
+l1=$(grep -n 'echo mine' "$SJ" | head -1 | cut -d: -f1); l2=$(grep -n 'claim-check.sh' "$SJ" | head -1 | cut -d: -f1)
+if [ -n "$l1" ] && [ -n "$l2" ] && [ "$l1" -lt "$l2" ]; then ok "I18 user hook stays ahead of the readback group"; else bad "I18 user hook stays ahead of the readback group"; fi
+check "I19 user hook next to a #readbackx tag kept" grep -q 'user-post #readbackx' "$SJ"
+n1=$(ls "$SJ".bak.* | wc -l | tr -d ' '); runi --project "$PP" >/dev/null 2>&1; n2=$(ls "$SJ".bak.* | wc -l | tr -d ' ')
+if [ "$n1" = 1 ] && [ "$n2" = 1 ]; then ok "I20 one backup, no second one for an unchanged reinstall"; else bad "I20 backups $n1 then $n2"; fi
+# unparsable settings
+fresh; mkdir -p "$PP/.claude"; printf '{"model": ' > "$SJ"; cp "$SJ" "$B/orig"
+out=$(runi --project "$PP" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then ok "I21 unparsable settings: non-zero exit"; else bad "I21 unparsable settings: non-zero exit"; fi
+check "I22 unparsable settings: file untouched" cmp -s "$SJ" "$B/orig"
+nocheck "I23 unparsable settings: no hook files, no backup" sh -c "test -e '$PP/.claude/hooks' || ls '$SJ'.bak.*"
+printf '[1,2]' > "$SJ"; runi --project "$PP" >/dev/null 2>&1; rc=$?
+if [ "$rc" -ne 0 ] && [ "$(cat "$SJ")" = '[1,2]' ]; then ok "I24 settings that are not an object: refused, untouched"; else bad "I24 settings that are not an object"; fi
+# symlinked settings.json through install.sh
+fresh; mkdir -p "$PP/.claude" "$B/out"; printf '{"model":"x"}\n' > "$B/out/real.json"; ln -s "$B/out/real.json" "$SJ"
+runi --project "$PP" >/dev/null 2>&1; rc=$?
+if [ "$rc" -ne 0 ] && grep -q '^{"model":"x"}$' "$B/out/real.json" && [ ! -e "$PP/.claude/hooks" ]; then ok "I25 symlinked settings.json: refused, target untouched, no hook files"; else bad "I25 symlinked settings.json"; fi
+# BOM and CRLF in settings
+fresh; mkdir -p "$PP/.claude"; printf '\357\273\277{"model": "x"}\r\n' > "$SJ"; runi --project "$PP" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '"model": "x"' "$SJ" && [ "$(head -c 3 "$SJ" | od -An -tx1 | tr -d ' \n')" != efbbbf ] && grep -q ' #readback"' "$SJ"; then ok "I26 BOM and CRLF settings accepted"; else bad "I26 BOM and CRLF settings accepted"; fi
+# plugin precedence at install time
+fresh; mkdir -p "$PP/.claude"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$CC/settings.json"; runi --project "$PP" >/dev/null 2>&1
+check "I27 plugin false in user settings: hooks installed" test -f "$PP/.claude/hooks/readback/lib.sh"
+fresh; plugi "$CC"; mkdir -p "$PP/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$CC/settings.json"; printf '{"enabledPlugins":{"readback@readback":false}}' > "$PP/.claude/settings.local.json"; runi --project "$PP" >/dev/null 2>&1
+check "I28 project local false beats user true: hooks installed" test -f "$PP/.claude/hooks/readback/lib.sh"
+fresh; plugi "$CC"; mkdir -p "$PP/.claude"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$PP/.claude/settings.json"; runi --project "$PP" >/dev/null 2>&1
+nocheck "I29 plugin enabled in project settings: hooks skipped" test -e "$PP/.claude/hooks"
+fresh; plugi "$CC"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$CC/settings.json"; runi --user >/dev/null 2>&1
+nocheck "I30 --user with the plugin enabled: hooks skipped" test -e "$CC/hooks"
+# user scope
+fresh; runi --user >/dev/null 2>&1
+check "I31 --user: hook files in CLAUDE_CONFIG_DIR" test -f "$CC/hooks/readback/test-guard.sh"
+check "I32 --user: command uses CLAUDE_CONFIG_DIR with the HOME fallback" grep -qF '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/test-guard.sh\" || true #readback' "$CC/settings.json"
+nocheck "I33 --user: nothing under HOME/.claude" test -e "$HH/.claude"
+runi --user --uninstall >/dev/null 2>&1
+nocheck "I34 --user uninstall: hook files gone" test -e "$CC/hooks"
+nocheck "I35 --user uninstall: entries gone" grep -q ' #readback"' "$CC/settings.json"
+# project first, then --user from inside that project: refused
+fresh; runi --project "$PP" >/dev/null 2>&1; (cd "$PP" && runi --user >/dev/null 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$CC/hooks" ]; then ok "I36 user install refused while the project has hooks"; else bad "I36 user install refused while the project has hooks"; fi
+# project path with a space
+fresh; PP="$B/dir with space"; mkdir -p "$PP"; SJ=$PP/.claude/settings.json; runi --project "$PP" >/dev/null 2>&1
+check "I37 path with a space: files and entries" sh -c "test -f '$PP/.claude/hooks/readback/lib.sh' && grep -q ' #readback\"' '$SJ'"
+# neither python3 nor jq: exit non-zero, JSON printed, nothing written
+NE=$T/noeng; mkdir -p "$NE"
+for t in sh bash dirname basename readlink mktemp cp chmod mv rm rmdir mkdir cmp grep sed tr date cat head tail od ls wc id env sort uniq find awk; do p=$(command -v $t 2>/dev/null); case $p in /*) ln -sf "$p" "$NE/$t" ;; esac; done
+fresh; out=$(PATH=$NE HOME=$HH CLAUDE_CONFIG_DIR=$CC "$BASH_BIN" "$IS" --project "$PP" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then ok "I38 no python3 and no jq: non-zero exit"; else bad "I38 no python3 and no jq: non-zero exit"; fi
+has "I39 no python3 and no jq: says so" "$out" "neither python3 nor jq"
+has "I40 no python3 and no jq: prints the entries to paste" "$out" 'readback/test-guard.sh\" || true #readback"'
+nocheck "I41 no python3 and no jq: nothing written" sh -c "test -e '$PP/.claude/hooks' || test -e '$SJ'"
+# the hooks list is the one in hooks/hooks.json: five commands in, five tagged out
+nj=$(grep -c '"command"' "$ROOT/hooks/hooks.json"); ne=$(grep -c ' #readback"' "$T/expected-project.json")
+if [ "$nj" = "$ne" ] && [ "$nj" = 5 ]; then ok "I42 hooks.json and the fixture agree: five commands"; else bad "I42 hooks.json has $nj commands, fixture $ne"; fi
+
+# each rule must fail with its line cut out: install.sh and settings-merge.sh copied with one edit
+MR=$T/mutroot; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/hooks" "$ROOT/rules" "$ROOT/skills" "$ROOT/scripts" "$ROOT/templates" "$MR/"; cp "$ROOT/install.sh" "$MR/install.sh"
+imut() { # imut NAME FILE SED_EXPR ROW_FN
+  name=$1; file=$2; expr=$3; fn=$4
+  cp "$ROOT/install.sh" "$MR/install.sh"; cp "$ROOT/scripts/settings-merge.sh" "$MR/scripts/settings-merge.sh"
+  sed "$expr" "$ROOT/$file" > "$MR/$file"
+  if cmp -s "$ROOT/$file" "$MR/$file"; then bad "$name (sed changed nothing)"; return; fi
+  IS=$MR/install.sh; MS=$MR/scripts/settings-merge.sh
+  if "$fn"; then bad "$name (row still passes without the rule)"; else ok "$name"; fi
+  IS=$ROOT/install.sh; MS=$ROOT/scripts/settings-merge.sh
+}
+imut "X1 mut: tag test dropped (strip finds nothing)" scripts/settings-merge.sh "s/h\['command'\].endswith(TAG)/False/" f_idem
+imut "X2 mut: rewrite and back up even when nothing changed" scripts/settings-merge.sh 's/cmp -s "$W\/norm" "$W\/new"/false/' f_idem
+imut "X3 mut: no backup" scripts/settings-merge.sh 's/cp -p "$f" "$bak" ||/true ||/' f_backup
+imut "X4 mut: mode not kept" scripts/settings-merge.sh 's/cp -p "$f" "$TMP"/cp "$f" "$TMP"/' f_mode
+imut "X5 mut: symlinked settings written through" scripts/settings-merge.sh 's/if \[ -L "$f" \]/if false/' f_msymlink
+imut "X6 mut: plugin enabled does not skip" install.sh 's/if \[ -n "$pe" \]; then/if false; then/' f_plugin
+imut "X7 mut: second scope allowed" install.sh 's/if \[ "$other" != "$SETTINGS" \] && tagged_in "$other"; then/if false; then/' f_scope
+imut "X8 mut: --no-hooks ignored" install.sh 's/if \[ $NOHOOKS -eq 1 \]; then/if false; then/' f_nohooks
+imut "X9 mut: every file under hooks/readback accepted" install.sh 's|hooks/readback/.installed) return 0 ;;|hooks/readback/*) return 0 ;;|' f_valid
+imut "X10 mut: files removed although the entries stay" install.sh 's/rc=1; HOLD=1;/rc=1;/' f_hold
+imut "X11 mut: uninstall --dry-run strips entries" install.sh 's/if \[ $DRY -eq 1 \]; then say "would remove      hook entries/if false; then say "would remove      hook entries/' f_drydry
+imut "X12 mut: install --dry-run writes" install.sh 's/^  if \[ $DRY -eq 1 \]; then$/  if false; then/' f_dryins
+imut "X13 mut: no sentinel" install.sh 's|install_file claude hooks/readback/.installed|true|' f_sent
+imut "X14 mut: edited hook file removed" install.sh 's/if cmp -s "$(src_of "$rel")" "$dst"; then/if true; then/' f_edited
+imut "X15 mut: no strip before the manifest check" install.sh 's/^  strip_entries || { rc=1; HOLD=1; }$/  :/' f_nomanifest
+
+# review R1 rows
+f_samefile() { fresh; (cd "$HH" && env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --user >/dev/null 2>&1) || return 1
+  (cd "$HH" && env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --user >/dev/null 2>&1); }
+f_userproj() { fresh # a project whose .claude is the user config dir (or a link to it) is refused: write nothing, point to --user
+  out=$(env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --project "$HH" 2>&1); [ $? -ne 0 ] && [ ! -e "$HH/.claude" ] && case $out in *"--user"*) true ;; *) false ;; esac || return 1
+  mkdir -p "$HH/.claude" "$B/other"; ln -s "$HH/.claude" "$B/other/.claude"
+  env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --project "$B/other" >/dev/null 2>&1; [ $? -ne 0 ] && [ -z "$(ls -A "$HH/.claude")" ] || return 1
+  mkdir -p "$B/other2"; ln -s "$CC" "$B/other2/.claude"; HOME="$HH" CLAUDE_CONFIG_DIR="$CC" "$BASH_BIN" "$IS" --project "$B/other2" >/dev/null 2>&1; [ $? -ne 0 ] && [ -z "$(ls -A "$CC")" ]; }
+f_unproj() { fresh; env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --user >/dev/null 2>&1; [ -f "$HH/.claude/hooks/readback/lib.sh" ] || return 1
+  (cd "$HH" && env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --uninstall >/dev/null 2>&1); [ $? -ne 0 ] && [ -f "$HH/.claude/hooks/readback/lib.sh" ]; }
+f_notinst() { fresh; printf '{"enabledPlugins":{"readback@readback":true}}' > "$CC/settings.json"; runi --project "$PP" >/dev/null 2>&1; [ -f "$PP/.claude/hooks/readback/lib.sh" ]; }
+f_empty() { fresh; mkdir -p "$PP/.claude"; : > "$SJ"; runi --project "$PP" >/dev/null 2>&1; rc=$?; [ $rc -eq 0 ] && grep -q ' #readback"' "$SJ"; }
+REALPY=$(command -v python3); FP2=$T/badpy; mkdir -p "$FP2"
+printf '#!/bin/sh
+case $1 in -c) exit 0 ;; esac
+if [ "$3" = add ]; then echo "{garbage"; exit 0; fi
+exec %s "$@"
+' "$REALPY" > "$FP2/python3"; chmod +x "$FP2/python3"
+f_badnew() { fresh; mkdir -p "$PP/.claude"; printf '{"model":"x"}\n' > "$SJ"; cp "$SJ" "$B/orig"; PATH="$FP2:$PATH" runi --project "$PP" >/dev/null 2>&1; rc=$?; [ $rc -ne 0 ] && cmp -s "$SJ" "$B/orig" && ! ls "$SJ".bak.* >/dev/null 2>&1; }
+f_order() { fresh; mkdir -p "$PP/.claude"; printf '%s\n' "$USERJSON" > "$SJ"; runi --project "$PP" >/dev/null 2>&1
+  a=$(grep -n 'echo mine' "$SJ" | head -1 | cut -d: -f1); b=$(grep -n 'claim-check.sh' "$SJ" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; }
+f_bom() { fresh; mkdir -p "$PP/.claude"; printf '\357\273\277{"model": "x"}\r\n' > "$SJ"; runi --project "$PP" >/dev/null 2>&1; rc=$?
+  [ $rc -eq 0 ] && grep -q '"model": "x"' "$SJ" && [ "$(head -c 3 "$SJ" | od -An -tx1 | tr -d ' \n')" != efbbbf ] && grep -q ' #readback"' "$SJ"; }
+f_pergroup_jq() { fresh; mkdir -p "$PP/.claude"
+  printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/claim-check.sh\" || true #readback","timeout":10},{"type":"command","command":"sh /x/hooks/foo.sh #supercharger"}]}]}}' > "$SJ"
+  PATH="$FK:$PATH" runi --project "$PP" >/dev/null 2>&1
+  [ "$(grep -c '#supercharger' "$SJ")" = 1 ] && [ "$(grep -c 'claim-check.sh' "$SJ")" = 1 ] || return 1
+  PATH="$FK:$PATH" runi --project "$PP" --uninstall >/dev/null 2>&1
+  [ "$(grep -c '#supercharger' "$SJ")" = 1 ] && ! grep -q ' #readback"' "$SJ"; }
+refused() { # refused CONTENT [jq] : install exits non-zero, the file is untouched, no hook files
+  fresh; mkdir -p "$PP/.claude"; printf '%s' "$1" > "$SJ"; cp "$SJ" "$B/orig"
+  if [ -n "${2:-}" ]; then PATH="$FK:$PATH" runi --project "$PP" >/dev/null 2>&1; else runi --project "$PP" >/dev/null 2>&1; fi; rc=$?
+  [ $rc -ne 0 ] && cmp -s "$SJ" "$B/orig" && [ ! -e "$PP/.claude/hooks" ] && ! ls "$SJ".bak.* >/dev/null 2>&1; }
+f_nan() { refused '{"model": NaN}'; }
+f_null_py() { refused '{"hooks": null}'; }
+f_null_jq() { refused '{"hooks": null}' jq; }
+check "I44 order: a user hook stays ahead of the readback group" f_order
+check "I45 BOM accepted" f_bom
+check "I46 per-hook strip through jq: a Supercharger hook in a readback group survives" f_pergroup_jq
+check "I47 NaN in settings: refused, nothing written" f_nan
+check "I48 hooks: null refused (python3), nothing written" f_null_py
+check "I49 hooks: null refused (jq), nothing written" f_null_jq
+imut "X16 mut: the other scope may be the same file" install.sh 's/if \[ "$other" != "$SETTINGS" \] && tagged_in "$other"; then/if tagged_in "$other"; then/' f_samefile
+imut "X17 mut: strip per group (python3)" scripts/settings-merge.sh "s/rest = \[h for h in g\['hooks'\] if not tagged(h)\]/rest = []/" f_pergroup
+imut "X18 mut: strip per group (jq)" scripts/settings-merge.sh 's/(.hooks | map(select(tag | not))) as $r/[] as $r/' f_pergroup_jq
+imut "X19 mut: readback group added in front" scripts/settings-merge.sh 's/hk.setdefault(ev, \[\]).append(g)/hk.setdefault(ev, []).insert(0, g)/' f_order
+imut "X20 mut: BOM not stripped" scripts/settings-merge.sh 's/tail -c +4 "$W\/orig" > "$W\/in"/cp "$W\/orig" "$W\/in"/' f_bom
+imut "X21 mut: NaN accepted and written" scripts/settings-merge.sh 's/parse_constant=_nan/parse_constant=float/; s/allow_nan=False/allow_nan=True/' f_nan
+imut "X22 mut: hooks: null edited (jq)" scripts/settings-merge.sh 's/ or (has("hooks") and ((.hooks | type) != "object"))//' f_null_jq
+
+# review R2 rows
+check "I43 install --user twice from HOME: the second run exits 0" f_samefile
+check "I50 project scope whose .claude is the user config dir (or a link to it): refused, nothing written" f_userproj
+check "I56 uninstall without --user from the user config dir is refused too" f_unproj
+check "I51 plugin enabled but not installed: hooks installed" f_notinst
+check "I52 empty settings.json is an empty object" f_empty
+check "I53 new content that does not parse is never moved into place" f_badnew
+if command -v dash >/dev/null 2>&1; then fresh; dash "$IS" --project "$PP" >/dev/null 2>&1 </dev/null; rc=$?
+  if [ $rc -eq 0 ] && [ -f "$PP/.claude/hooks/readback/lib.sh" ]; then ok "I54 dash install.sh installs the hooks"; else bad "I54 dash install.sh installs the hooks"; fi
+else ok "I54 skipped: dash is not installed"; fi
+fresh; HOME=$HH CLAUDE_CONFIG_DIR=$CC sh "$IS" --project "$PP" >/dev/null 2>&1; rc=$?
+if [ $rc -eq 0 ] && [ -f "$PP/.claude/hooks/readback/lib.sh" ]; then ok "I55 sh install.sh installs the hooks"; else bad "I55 sh install.sh installs the hooks"; fi
+imut "X23 mut: a project scope at the user config dir is accepted" install.sh 's/if \[ -n "$uc" \] && \[ "$uc" = "$CFG" \]; then/if false; then/' f_userproj
+imut "X24 mut: enabled without the installed proof skips the hooks" install.sh "s/ \&\& grep -qs '\"readback@' \"\$USERCFG\/plugins\/installed_plugins.json\"//" f_notinst
+imut "X25 mut: unparsable new content is moved into place" scripts/settings-merge.sh 's/if ! norm "$TMP" >\/dev\/null 2>&1; then/if false; then/' f_badnew
+imut "X26 mut: empty settings.json is not an object" scripts/settings-merge.sh 's/if \[ ! -s "$W\/orig" \]; then/if false; then/' f_empty
+
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
