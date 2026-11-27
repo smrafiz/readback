@@ -259,12 +259,18 @@ row "lib/specs/parse.js is not a test path" r_m4 lib/specs/parse.js
 row "src/test/Server.js is not a test path" r_m4 src/test/Server.js
 row "src/Tests/x.js is not a test path" r_m4 src/Tests/x.js
 row "src/FooTests.js is not a test path" r_m4 src/FooTests.js
+row "src/README.ts is not docs" r_m4 src/README.ts
+row "src/LICENSE.py is not docs" r_m4 src/LICENSE.py
+r_m4a() { mk; w src/README.ts 'new RegExp(x)'; run main; tier_is T2; }
+mut "docs name takes only .txt" 's/(\\.txt)?\$|/(\\.[^\/]*)?$|/' r_m4a
 r_m4p() { mk; w "$1" 'new RegExp(x)'; run main; [ "$RC" = 0 ] && ! tier_is T2 && has "(test/docs path"; }
 row "lib/a.test.js is a test path: reported, not raised" r_m4p lib/a.test.js
 row "lib/FooTest.java is a test path" r_m4p lib/FooTest.java
 row "lib/test_a.py is a test path" r_m4p lib/test_a.py
 row "CHANGELOG is docs" r_m4p CHANGELOG
 row "docs/x.js at the root is docs" r_m4p docs/x.js
+row "LICENSE.txt is docs" r_m4p LICENSE.txt
+row "README is docs" r_m4p README
 # S1: staged content counts after the work tree is put back
 r_s1() { mk; w src/a.js 'new RegExp(x)'; GIT add src/a.js; w src/a.js 'const a = 1;'; run main; tier_is T2; }
 row "staged trigger counts when the work tree was reverted" r_s1

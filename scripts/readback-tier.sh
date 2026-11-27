@@ -187,7 +187,7 @@ done < "$W/unt"
 # ---- trigger scan
 # Exactly the lists in skills/readback-tier/SKILL.md; anchored so READMEParser.js and src/doc/x.js are neither.
 TESTRE='(^|/)(tests|__tests__|spec)/|(^|/)test_[^/]*$|_test\.[^/]*$|\.test\.[^/]*$|\.spec\.[^/]*$|(^|/)[^/]*Test\.[^/]*$'
-DOCSRE='^docs/|(^|/)(README|CHANGELOG|LICENSE)(\.[^/]*)?$|\.(md|mdx|rst|adoc)$'
+DOCSRE='^docs/|(^|/)(README|CHANGELOG|LICENSE)(\.txt)?$|\.(md|mdx|rst|adoc)$'
 WIRERE='(^|/)(middleware|routes?|router)\.[a-z]+$|\.rules$|schema\.prisma$|(next|vite)\.config|vercel\.json$|netlify\.toml$|\.env\.example$|manifest\.json$|settings\.json$|hooks\.json$'
 ESC=; ASYNC=0; ERRP=0; WIRING=0; TINT=0
 
