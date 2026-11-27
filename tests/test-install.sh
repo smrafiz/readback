@@ -525,7 +525,7 @@ imut "X3 mut: no backup" scripts/settings-merge.sh 's/cp -p "$f" "$bak" ||/true 
 imut "X4 mut: mode not kept" scripts/settings-merge.sh 's/cp -p "$f" "$TMP"/cp "$f" "$TMP"/' f_mode
 imut "X5 mut: symlinked settings written through" scripts/settings-merge.sh 's/if \[ -L "$f" \]/if false/' f_msymlink
 imut "X6 mut: plugin enabled does not skip" install.sh 's/if \[ -n "$pe" \]; then/if false; then/' f_plugin
-imut "X7 mut: second scope allowed" install.sh 's/if tagged_in "$other"; then/if false; then/' f_scope
+imut "X7 mut: second scope allowed" install.sh 's/if \[ "$other" != "$SETTINGS" \] && tagged_in "$other"; then/if false; then/' f_scope
 imut "X8 mut: --no-hooks ignored" install.sh 's/if \[ $NOHOOKS -eq 1 \]; then/if false; then/' f_nohooks
 imut "X9 mut: every file under hooks/readback accepted" install.sh 's|hooks/readback/.installed) return 0 ;;|hooks/readback/*) return 0 ;;|' f_valid
 imut "X10 mut: files removed although the entries stay" install.sh 's/rc=1; HOLD=1;/rc=1;/' f_hold
@@ -534,6 +534,43 @@ imut "X12 mut: install --dry-run writes" install.sh 's/^  if \[ $DRY -eq 1 \]; t
 imut "X13 mut: no sentinel" install.sh 's|install_file claude hooks/readback/.installed|true|' f_sent
 imut "X14 mut: edited hook file removed" install.sh 's/if cmp -s "$(src_of "$rel")" "$dst"; then/if true; then/' f_edited
 imut "X15 mut: no strip before the manifest check" install.sh 's/^  strip_entries || { rc=1; HOLD=1; }$/  :/' f_nomanifest
+
+# review R1 rows
+f_samefile() { fresh; (cd "$HH" && env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --user >/dev/null 2>&1) || return 1
+  (cd "$HH" && env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --user >/dev/null 2>&1) || return 1
+  fresh; env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --project "$HH" >/dev/null 2>&1 || return 1 # project scope at HOME is the same file as user scope
+  env -u CLAUDE_CONFIG_DIR HOME="$HH" "$BASH_BIN" "$IS" --project "$HH" >/dev/null 2>&1; }
+f_order() { fresh; mkdir -p "$PP/.claude"; printf '%s\n' "$USERJSON" > "$SJ"; runi --project "$PP" >/dev/null 2>&1
+  a=$(grep -n 'echo mine' "$SJ" | head -1 | cut -d: -f1); b=$(grep -n 'claim-check.sh' "$SJ" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; }
+f_bom() { fresh; mkdir -p "$PP/.claude"; printf '\357\273\277{"model": "x"}\r\n' > "$SJ"; runi --project "$PP" >/dev/null 2>&1; rc=$?
+  [ $rc -eq 0 ] && grep -q '"model": "x"' "$SJ" && [ "$(head -c 3 "$SJ" | od -An -tx1 | tr -d ' \n')" != efbbbf ] && grep -q ' #readback"' "$SJ"; }
+f_pergroup_jq() { fresh; mkdir -p "$PP/.claude"
+  printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/claim-check.sh\" || true #readback","timeout":10},{"type":"command","command":"sh /x/hooks/foo.sh #supercharger"}]}]}}' > "$SJ"
+  PATH="$FK:$PATH" runi --project "$PP" >/dev/null 2>&1
+  [ "$(grep -c '#supercharger' "$SJ")" = 1 ] && [ "$(grep -c 'claim-check.sh' "$SJ")" = 1 ] || return 1
+  PATH="$FK:$PATH" runi --project "$PP" --uninstall >/dev/null 2>&1
+  [ "$(grep -c '#supercharger' "$SJ")" = 1 ] && ! grep -q ' #readback"' "$SJ"; }
+refused() { # refused CONTENT [jq] : install exits non-zero, the file is untouched, no hook files
+  fresh; mkdir -p "$PP/.claude"; printf '%s' "$1" > "$SJ"; cp "$SJ" "$B/orig"
+  if [ -n "${2:-}" ]; then PATH="$FK:$PATH" runi --project "$PP" >/dev/null 2>&1; else runi --project "$PP" >/dev/null 2>&1; fi; rc=$?
+  [ $rc -ne 0 ] && cmp -s "$SJ" "$B/orig" && [ ! -e "$PP/.claude/hooks" ] && ! ls "$SJ".bak.* >/dev/null 2>&1; }
+f_nan() { refused '{"model": NaN}'; }
+f_null_py() { refused '{"hooks": null}'; }
+f_null_jq() { refused '{"hooks": null}' jq; }
+check "I43 install --user twice from HOME, and --project HOME twice: the second run exits 0" f_samefile
+check "I44 order: a user hook stays ahead of the readback group" f_order
+check "I45 BOM accepted" f_bom
+check "I46 per-hook strip through jq: a Supercharger hook in a readback group survives" f_pergroup_jq
+check "I47 NaN in settings: refused, nothing written" f_nan
+check "I48 hooks: null refused (python3), nothing written" f_null_py
+check "I49 hooks: null refused (jq), nothing written" f_null_jq
+imut "X16 mut: the other scope may be the same file" install.sh 's/if \[ "$other" != "$SETTINGS" \] && tagged_in "$other"; then/if tagged_in "$other"; then/' f_samefile
+imut "X17 mut: strip per group (python3)" scripts/settings-merge.sh "s/rest = \[h for h in g\['hooks'\] if not tagged(h)\]/rest = []/" f_pergroup
+imut "X18 mut: strip per group (jq)" scripts/settings-merge.sh 's/(.hooks | map(select(tag | not))) as $r/[] as $r/' f_pergroup_jq
+imut "X19 mut: readback group added in front" scripts/settings-merge.sh 's/hk.setdefault(ev, \[\]).append(g)/hk.setdefault(ev, []).insert(0, g)/' f_order
+imut "X20 mut: BOM not stripped" scripts/settings-merge.sh 's/tail -c +4 "$W\/orig" > "$W\/in"/cp "$W\/orig" "$W\/in"/' f_bom
+imut "X21 mut: NaN accepted and written" scripts/settings-merge.sh 's/parse_constant=_nan/parse_constant=float/; s/allow_nan=False/allow_nan=True/' f_nan
+imut "X22 mut: hooks: null edited (jq)" scripts/settings-merge.sh 's/ or (has("hooks") and ((.hooks | type) != "object"))//' f_null_jq
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

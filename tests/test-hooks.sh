@@ -463,6 +463,24 @@ hmut "M9 mut: duplicate row not ambiguous" 's/rows > 1 || bad/0/' r_ambig
 hmut "M10 mut: fence ignored" 's/if (fence || inc) bad = 1;//' r_fence
 hmut "M11 mut: unknown names not reported" 's/\*) RB_OFFWARN=/*) rb_zz=/' r_unknown
 hmut "M12 mut: ambiguity not reported" 's/RB_OFFWARN="the Hooks off row/rb_zz="the Hooks off row/' r_ambigmsg
+
+# review R1: stderr stays empty; project copy and user copy together give one actor
+UC=$T/ucfg; mkdir -p "$UC"; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UC "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1)
+UH=$UC/hooks/readback
+r_stderr() { reset; rbm ''; rh test-guard "$TE"; isask && [ ! -s "$T/err" ]; }
+r_dup() { reset; rbm ''; rh test-guard "$TE" CLAUDE_CONFIG_DIR="$UC"; isnone; }
+HD=$IH; yes_ "H29 installed copy: nothing on stderr when no settings file exists" r_stderr
+yes_ "H30 project copy stands down while the user scope has hooks" r_dup
+HD=$HP
+reset; rbm ''; rm -f "$T/dc1" "$T/dc2"
+( env HOME="$T/home" CLAUDE_CONFIG_DIR="$UC" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null ) &
+( env HOME="$T/home" CLAUDE_CONFIG_DIR="$UC" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$UH/test-guard.sh" < "$T/dc.json" > "$T/dc2" 2>/dev/null ) &
+wait
+if [ ! -s "$T/dc1" ] && [ -s "$T/dc2" ]; then ok "H31 project and user copy: exactly one actor (the user copy)"; else bad "H31 project and user copy: exactly one actor"; fi
+rm -f "$T/dc1"; ( env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/no-ucfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null )
+if [ -s "$T/dc1" ]; then ok "H32 only the project scope installed: the project copy acts"; else bad "H32 only the project scope installed: the project copy acts"; fi
+hmut "M13 mut: stderr noise from a missing settings file" 's/^    \[ -f "$rb_f" \] || continue$//' r_stderr
+hmut "M14 mut: project copy never stands down for the user scope" "s/^  grep -qs ' #readback\"' \"\$rb_uc\/settings.json\"\$/  return 1/" r_dup
 HD=$HP; reset; cp "$T/rb.bak" "$T/p/READBACK.md" 2>/dev/null
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled

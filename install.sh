@@ -251,7 +251,8 @@ install_hooks() {
   else pe=$(plugin_file "$USERCFG/settings.json"); fi
   if [ -n "$pe" ]; then say "hooks: skipped, the readback plugin is enabled in $pe (it brings the same hooks)"; return 0; fi
   if [ "$SCOPE" = project ]; then other=$USERCFG/settings.json; else other=$PWD/.claude/settings.json; fi
-  if tagged_in "$other"; then
+  od=$(canon "$(dirname -- "$other")") && other=$od/settings.json
+  if [ "$other" != "$SETTINGS" ] && tagged_in "$other"; then
     say "ERROR: hooks are already installed through $other; two scopes would run every hook twice. Uninstall there first, or pass --no-hooks."
     FAILED=1; return 1
   fi

@@ -26,4 +26,5 @@ jobs:
       - run: ${{ matrix.shell }} tests/test-replay.sh
       - run: ${{ matrix.shell }} tests/test-hooks.sh
       - run: ${{ matrix.shell }} tests/test-tier.sh
+      # runs only where Supercharger is installed; elsewhere it prints "skipped" and exits 0
       - run: ${{ matrix.shell }} tests/test-supercharger.sh

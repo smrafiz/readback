@@ -6,7 +6,7 @@ A review loop for AI-written code: gates first, then a fresh reviewer that never
 
 In aviation, a readback is the instruction repeated back and confirmed before anyone acts. Here, the change is read back by a reviewer who did not write it. Review depth follows risk, and rounds are capped.
 
-It is plain markdown: one rule file, six skills, templates, a Claude Code plugin manifest, an install script and three optional hooks. The hooks are plain bash; `install.sh` adds their `settings.json` entries with python3 or jq. Model names here are Claude's; substitute your tool's tiers.
+It is plain markdown: one rule file, six skills, templates, a Claude Code plugin manifest, an install script and four optional hooks. The hooks are plain bash; `install.sh` adds their `settings.json` entries with python3 or jq. Model names here are Claude's; substitute your tool's tiers.
 
 ## What it found
 
@@ -167,7 +167,7 @@ You can, and in the replay a bare prompt found about as many bugs. What readback
 | [skills/readback-triage](skills/readback-triage/SKILL.md) | Re-run MUST reproductions, sort findings, apply caps |
 | [skills/readback-handoff](skills/readback-handoff/SKILL.md) | Write the note that starts the next session clean |
 | [skills/readback-init](skills/readback-init/SKILL.md) | Draft `READBACK.md` from the repo's own files; never overwrites, never runs a command it finds |
-| [hooks/](hooks/hooks.json) | Three plain-bash hooks (plugin, or `install.sh`): test integrity, evidence before "done", repeated gate failures; see [Hooks](#hooks) |
+| [hooks/](hooks/hooks.json) | Four plain-bash hooks (plugin, or `install.sh`): test integrity, evidence before "done", repeated gate failures, and the session-start rule load; see [Hooks](#hooks) |
 | [templates/](templates/) | `READBACK.md` template, reviewer brief, issues list, replay log |
 | [docs/replay.md](docs/replay.md), [scripts/](scripts/) | Measure readback on your own bug history |
 | [docs/enforcement.md](docs/enforcement.md) | Rulesets, CODEOWNERS, a read-only reviewer agent and deny rules |
@@ -176,15 +176,16 @@ You can, and in the replay a bare prompt found about as many bugs. What readback
 
 ## Hooks
 
-The plugin registers three hooks, and `install.sh` installs the same three (plain bash; `install.sh` needs python3 or jq to edit `settings.json`, the hooks themselves need neither):
+The plugin registers four hooks, and `install.sh` installs the same four (plain bash; `install.sh` needs python3 or jq to edit `settings.json`, the hooks themselves need neither):
 
 - **test-guard** (before Edit/Write/MultiEdit): asks for confirmation when an edit to a test file removes assertions, adds skip markers or loosens assertions.
 - **claim-check** (on stop): blocks a "done/fixed/passes" reply that has no command run after the last edit or cites no exit code.
 - **gate-count** (after Bash): when the same gate command fails twice, tells the agent to stop patching and write a handoff.
+- **session-start** (at startup, clear, compact): the plugin copy prints the rule; both copies report a bad `Hooks off` row and which Supercharger guards make the others stand down.
 
 They act only when `READBACK.md` is at the repo root. `READBACK_HOOKS=0` turns them all off. Each one stands down when Claude Supercharger runs the matching guard.
 
-**Via `install.sh`** (default; `--no-hooks` skips it): the hook files go to `<config>/hooks/readback/` and entries tagged `#readback` are added to `<config>/settings.json` as new groups. Your own entries are kept, a backup is written when the file changes, and `--uninstall` removes only the tagged entries. Hooks load at startup: restart Claude Code or open `/hooks`. Project scope: commit `.claude/hooks/readback/` with `.claude/settings.json`. Install skips the hooks when the readback plugin is enabled, and refuses a second scope. If the plugin is enabled later, the installed copy stands down on its own. A `--plugin-dir` session next to an `install.sh` copy runs both; use one route. A reinstall re-adds an entry you deleted by hand.
+**Via `install.sh`** (default; `--no-hooks` skips it): the hook files go to `<config>/hooks/readback/` and entries tagged `#readback` are added to `<config>/settings.json` as new groups. Your own entries are kept, a backup is written when the file changes, and `--uninstall` removes only the tagged entries. Hooks load at startup: restart Claude Code or open `/hooks`. Project scope: commit `.claude/hooks/readback/` with `.claude/settings.json`. Install skips the hooks when the readback plugin is enabled, and refuses a second scope. If the plugin is enabled later, the installed copy stands down on its own. A `--plugin-dir` session next to an `install.sh` copy runs both; use one route. A reinstall re-adds an entry you deleted by hand. If hooks are installed in both the user and the project scope, the project copy stands down. `--uninstall` leaves a `settings.json` it created as `{}` (plus a `.bak.*` backup).
 
 **Turning one off:** `READBACK_HOOKS_OFF=test-guard,claim-check,gate-count,session-start` (an empty value switches nothing off and overrides the row), or the `Hooks off` row in `READBACK.md` with the same list. The env var wins. A row that appears twice or sits in a code fence or comment turns nothing off; session-start says so.
 

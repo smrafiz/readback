@@ -44,13 +44,15 @@ def tagged(h):
     return isinstance(h, dict) and isinstance(h.get('command'), str) and h['command'].endswith(TAG)
 def has_tag(g):
     return isinstance(g, dict) and isinstance(g.get('hooks'), list) and any(tagged(h) for h in g['hooks'])
+def _nan(c):
+    raise ValueError(c)
 with open(inp, encoding='utf-8') as fh:
-    d = json.load(fh)
+    d = json.load(fh, parse_constant=_nan)
 if not isinstance(d, dict):
     sys.exit(3)
-hk = d.get('hooks')
-if hk is not None and not isinstance(hk, dict):
+if 'hooks' in d and not isinstance(d['hooks'], dict):
     sys.exit(3)
+hk = d.get('hooks')
 if mode in ('add', 'remove') and isinstance(hk, dict):
     changed = False
     for ev in list(hk):
@@ -80,7 +82,7 @@ if mode == 'add':
             for h in g['hooks']:
                 h['command'] = h['command'].replace('${CLAUDE_PLUGIN_ROOT}/hooks/', cr) + TAG
             hk.setdefault(ev, []).append(g)
-json.dump(d, sys.stdout, indent=2, ensure_ascii=False)
+json.dump(d, sys.stdout, indent=2, ensure_ascii=False, allow_nan=False)
 sys.stdout.write('\n')
 PY
 
@@ -102,7 +104,7 @@ def addh:
   reduce ($src[0].hooks | to_entries[]) as $e (.;
     reduce $e.value[] as $g (.;
       .hooks[$e.key] = ((.hooks[$e.key] // []) + [$g | .hooks |= map(.command |= ((split("${CLAUDE_PLUGIN_ROOT}/hooks/") | join($cr)) + " #readback"))])));
-if type != "object" or ((.hooks // {}) | type) != "object" then error("not a settings object")
+if type != "object" or (has("hooks") and ((.hooks | type) != "object")) then error("not a settings object")
 elif $mode == "check" then .
 elif $mode == "remove" then strip
 else strip | addh end
