@@ -261,8 +261,9 @@ row "src/Tests/x.js is not a test path" r_m4 src/Tests/x.js
 row "src/FooTests.js is not a test path" r_m4 src/FooTests.js
 row "src/README.ts is not docs" r_m4 src/README.ts
 row "src/LICENSE.py is not docs" r_m4 src/LICENSE.py
-r_m4a() { mk; w src/README.ts 'new RegExp(x)'; run main; tier_is T2; }
-mut "docs name takes only .txt" 's/(\\.txt)?\$|/(\\.[^\/]*)?$|/' r_m4a
+row "README.TXT is not docs (case-sensitive)" r_m4 src/README.TXT
+row "LICENSE-MIT is not docs" r_m4 src/LICENSE-MIT
+mut "docs name takes only .txt" 's/(\\.txt)?\$|/(\\.[^\/]*)?$|/' r_m4 src/README.ts
 r_m4p() { mk; w "$1" 'new RegExp(x)'; run main; [ "$RC" = 0 ] && ! tier_is T2 && has "(test/docs path"; }
 row "lib/a.test.js is a test path: reported, not raised" r_m4p lib/a.test.js
 row "lib/FooTest.java is a test path" r_m4p lib/FooTest.java
