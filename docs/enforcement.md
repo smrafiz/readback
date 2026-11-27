@@ -132,7 +132,7 @@ These slow an agent down but don't stop a determined or confused one. Claude Cod
 
 ### Readback's own hooks
 
-Plain bash, plugin only (`install.sh` installs none). They act only when `READBACK.md` is at the repo root; `READBACK_HOOKS=0` turns them all off.
+Plain bash, from the plugin or from `install.sh` (entries tagged `#readback` in `settings.json`; use one route). They act only when `READBACK.md` is at the repo root; `READBACK_HOOKS=0` turns them all off, `READBACK_HOOKS_OFF=<names>` or a `Hooks off` row in `READBACK.md` turns off named ones. Known weakness: an agent can add a `Hooks off` row or delete `READBACK.md`; these hooks are advice-grade, so keep the server-side controls above.
 
 | Hook | Event | What it does |
 |---|---|---|
