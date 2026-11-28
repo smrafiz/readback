@@ -4,6 +4,25 @@ The README shows the plugin route. This page has the other routes and the detail
 
 Pick one route. Using the plugin and install.sh together loads the rule and skills twice.
 
+## Plugin or install.sh?
+
+| | Plugin | install.sh |
+|---|---|---|
+| Setup | Two commands in Claude Code | One script run in your project or home folder |
+| Where the files go | Claude Code's plugin folder, outside your repo | Into `.claude/` in the repo, or `~/.claude` |
+| Commands | `/readback:readback` | `/readback` (no prefix) |
+| Updates | `/plugin marketplace update`, or auto-update | Rerun with `--force`, or `git pull` and rerun |
+| Team | Each person installs once | Commit the files and everyone gets them with no step |
+| Hooks | Run from the plugin; your `settings.json` is untouched | Files in `.claude/hooks/readback`, plus tagged entries added to `settings.json` (needs python3 or jq) |
+| Other agents | No | `--agents` also copies the skills for Codex, Cursor and Gemini CLI |
+| Needs | Claude Code (and git access while the repo is private) | bash and a clone of this repo |
+
+If you skip install.sh, nothing is missing. The plugin alone has the rule, the seven skills and the four hooks.
+
+Use the plugin for yourself. It is the simplest, updates easily and leaves your repo and `settings.json` alone. Use `install.sh --project` when you want the setup committed so teammates need no step, or when you use other agents. Its costs: you update by hand, it edits `settings.json` (backed up, tagged and removable), and it needs python3 or jq.
+
+If both are installed, the hooks do not double up: the `install.sh` copy stands down when the plugin is enabled and installed. The rule and skills still load twice, so remove one.
+
 ## Plugin details: scope, teams, updates, private repository
 
 - Scope: a user-scope install loads the rule in every repository. For one project only, run `claude plugin install readback@readback-marketplace --scope project`.

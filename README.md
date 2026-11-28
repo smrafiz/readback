@@ -4,8 +4,9 @@ AI writes code fast. It is not good at checking its own work. readback makes a s
 
 [Install](#install) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Why not just ask for a review?](#why-not-just-ask-the-agent-to-review) · [Evidence](#evidence-and-limits) · [FAQ](#faq)
 
-## What you get
+## Benefits
 
+- **Most tokens go to the cheaper model.** A mid-tier model (Sonnet) does the building. The stronger model (Opus) handles plans, reviews of risky changes and security work. So you spend fewer Opus tokens than if Opus built everything. Review calls add some cost back. The total saving is not measured yet (see [Evidence and limits](#evidence-and-limits)).
 - Your tests, linter and CI run first. Nothing is reviewed until they pass.
 - A fresh reviewer reads only the change. It has to show how to reproduce each bug it reports.
 - Risky changes (login, payments, security checks) get more care than a docs fix.
@@ -36,14 +37,14 @@ In Claude Code:
 
 This loads the rule at every session start. It adds seven skills and four small hooks. The skills are `/readback:readback` (the front door: it sets a risk level for the change, then calls the others), `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff` and `/readback:readback-init`.
 
-Other ways to install are in [docs/install.md](docs/install.md): copy the files into a project with `install.sh`, install for one project only, share it with a team, or use Codex, Cursor or Gemini CLI. Pick one route. Using the plugin and `install.sh` together loads the rule and skills twice.
+Plugin or `install.sh`? [docs/install.md](docs/install.md) has a side-by-side comparison, and covers other ways to install: copy the files into a project with `install.sh`, install for one project only, share it with a team, or use Codex, Cursor or Gemini CLI. Pick one route. Using the plugin and `install.sh` together loads the rule and skills twice.
 
 ## Quickstart
 
 1. **Install** the plugin (see above), then restart Claude Code once so the commands and hooks load.
 2. **Open your project and type `/readback:readback`.** (With `install.sh` the command is `/readback`.) The first time, readback reads your repo, such as `package.json`, CI files and folder names, and drafts a short setup file called `READBACK.md`. It shows you the draft. Say yes to save it. It never runs your commands.
 3. **Put `READBACK.md` on your default branch.** Commit it as its own commit and push it. If the branch is protected, merge it through its own pull request. If you are working on a branch, rebase or merge the default branch into it. readback reads your risk rules from the default branch on origin, so a change cannot lower its own tier. With no remote, pass your main branch as the target: `bash scripts/readback-tier.sh main`.
-4. **Work as usual.** After each change, type `/readback:readback`. It sets a risk level for the change and runs your tests. For a risky change it also asks a fresh reviewer to check it. The hooks act as soon as `READBACK.md` exists.
+4. **Work as usual.** With `READBACK.md` in place, the hooks run on their own and the agent follows the readback rule. To run the full check on a change for certain (risk level, tests, fresh review), type `/readback:readback`.
 
 `READBACK.md` tells readback which folders are risky and which commands run your tests and linter. Only you know those, so readback drafts them and you confirm. Prefer to write it yourself? Copy [templates/PROJECT.md](templates/PROJECT.md) to the repo root.
 
