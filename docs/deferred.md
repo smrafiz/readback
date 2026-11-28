@@ -58,7 +58,7 @@ Never use `git checkout <base> -- <files>` in your working tree for this: it ove
 **Why it waits as a rule.**
 - **The checks are stack-specific.** Shuttle and loom are Rust-only. Hypothesis is Python. A UI event-sequence harness depends on the framework.
 - **A universal rule breaks on any stack without that tooling.** A rule such as "T2 async changes require a state-machine property test" either forces teams to build the tooling first or teaches them to waive the rule, and a rule people routinely waive stops meaning anything.
-- **Reviewers are not the fallback.** No benchmark measures LLM review recall for concurrency, async or re-entrancy. One preprint found 0% recall on memory bugs (CR-Bench, arXiv 2603.11078). So the checks are still the right direction, just not as a core rule yet.
+- **Reviewers are not the fallback.** No benchmark measures LLM review recall for concurrency, async or re-entrancy. One preprint found 0% recall on memory bugs (CR-Bench, arXiv 2603.11078). So the checks are still the right direction, but not yet as a core rule.
 
 **Do instead.**
 - Add a "Checks per trigger" row to your `READBACK.md` (template: `templates/PROJECT.md`) that names *your* stack's check for each trigger, for example `async/spawn -> shuttle test in tests/sched/`.
