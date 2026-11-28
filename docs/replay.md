@@ -65,7 +65,7 @@ Copy `templates/replay-log.tsv` and add one tab-separated row per case:
 | `cost_usd` | Review cost for the case |
 | `notes` | Anything odd: gates that didn't run, a case review caught at the time, a cap hit |
 
-Count `false_other` honestly. A reviewer that finds the bug but also raises five false MUSTs costs more than the table's catch rate suggests.
+Count every false finding in `false_other`. A reviewer that finds the bug but also raises five false MUSTs costs more than the table's catch rate suggests.
 
 ## 5. Total it
 
