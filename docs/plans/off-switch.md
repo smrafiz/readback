@@ -70,3 +70,49 @@ Scripts tests in new `tests/test-toggle.sh` (isolated `HOME` and `CLAUDE_CONFIG_
 1. Review this plan (Opus), fix, then build with Sonnet: `lib.sh`, `session-start.sh`, `scripts/readback-toggle.sh`, the two skills, `install.sh`, `rules/readback.md`, tests, docs (`README` Hooks line, `docs/hooks.md`, `docs/enforcement.md` weakness note, `docs/install.md` file list), `.github/workflows/test.yml` runs `test-toggle.sh`.
 2. Gates unpiped with exit codes: all six suites, `/bin/bash` for install, hooks and toggle.
 3. Code review Opus, cap 3 rounds. A person sees `git show --stat` before any push.
+
+## Amendments after plan review R1 (Opus, read-only)
+1 MUST, 9 SHOULD, 6 CONSIDER. These replace the matching text above. M1 reproduced by me: the Bash tool env has no `CLAUDE_PROJECT_DIR`, and the `cksum` key differs by cwd (`/repo` 2371724225, `/repo/docs` 3382705098), trailing slash (478855545) and symlink path (3096165234 vs 2371724225 for the physical path).
+
+- **M1 one project root, both sides.** `rb_root` (new, in `hooks/lib.sh`, copied into the script): `CLAUDE_PROJECT_DIR` if set, else the nearest parent of `PWD` that holds `READBACK.md`, else `git rev-parse --show-toplevel`, else `PWD`; then `cd -P "$d" && pwd -P` (physical, no trailing slash). The flag key is the `cksum` of that string. The flag file's first line is that physical path. `on` and `status` also list and remove any `p-*` flag whose stored path equals the root or is a parent of `PWD`.
+- **C1 the hook compares the stored path** to its own `rb_root`; a `cksum` collision is therefore harmless. An unreadable flag file, or a first line that differs, counts as NOT off (guards stay on). This replaces "a flag that is unreadable counts as off".
+- **S1 empty key.** The script exits 1 without writing when `cksum` is missing or prints nothing. The hook never tests a path ending in `p-`; an empty key means the project flag is ignored.
+- **S2 session-start order.** Put the check in `lib.sh` as `rb_flag_off`. `session-start.sh` runs `( . "$D/lib.sh" && rb_flag_off )` in a subshell before printing anything; if sourcing fails or the check fails, it prints the rule as today. Only a clean "off" prints the notice and skips the rule.
+- **S3 and C2 notice text by route, from the copy that would act.** Plugin copy: `readback is OFF (<this project|all projects>). Tell the person once. Do not apply the readback workflow until /readback:readback-on.` Installed copy: same with `/readback-on`, and it prints only when it is not standing down for an enabled plugin or a user-scope copy (so one notice, never two).
+- **S4 visibility.** The notice asks the agent to tell the person in its first reply. `status` shows the state. `docs/enforcement.md` says the flag leaves no trace in the repo.
+- **S5** `--global` prints: `this also silences sessions that are already running`. One doc line in `docs/hooks.md`.
+- **S6** the rule's first line reads: `If the readback SessionStart hook output says readback is OFF, ignore this rule until it says otherwise.` `docs/enforcement.md` notes that text from a repo or a tool could imitate that sentence (advice-grade; the hooks are the real switch). Docs also say existing `install.sh` users keep the old rule file until `--force`.
+- **S7 `--agents`.** The off and on skills and `scripts/readback-toggle.sh` are Claude Code only: `install_skills` skips them for the `agents` root, and `valid_rel` allows `scripts/readback-toggle.sh` for the claude root only. Row I64.
+- **S8 `status` tells the whole truth.** It sources `lib.sh` (next to the script, else `<CFG>/hooks/readback/`, else `.claude/hooks/readback/`) and prints one line per reason: flag, `READBACK_HOOKS=0`, `Hooks off` row, `READBACK.md` missing, plugin enabled and installed, installed copy standing down, Supercharger covers. When `lib.sh` is not found it prints `hooks: not found`. It never prints a bare `ON` when some reason makes the hooks quiet: it prints `ON (acts only if READBACK.md exists: missing)` and so on.
+- **S9 table fixes**: literal expected strings below; H50 mutates `rb_flag_off` in `lib.sh` (so `hmut` works); docs list gains `hooks/session-start.sh:3` comment, `docs/hooks.md:8`, `README.md:131`, `docs/enforcement.md:142` (the "rule print is outside every off switch" claims; say there are two meanings of off: the `Hooks off` row never hides the rule, the flag does).
+- **C3** the hook treats a symlinked flag file or a symlinked `readback-off` directory as not off. `CFG` itself may be a symlink (dotfiles) and works.
+- **C4** `install.sh --uninstall` prints any leftover flag under `CFG/readback-off/` and does not delete it.
+- **C5** note in `docs/hooks.md`: SessionStart matches `startup|clear|compact`, so a resumed session keeps the old context until the next clear.
+- **C6** fix the wording: the flag check runs first in `rb_on`, before the plugin and `rb_dup_user` checks. (`sc_covers` runs later, in each hook.)
+- **Supercharger**: its claim-evidence-gate readback arm keys on `READBACK.md`, not on this flag; readback off does not silence it. Documented; Supercharger has its own `SUPERCHARGER_CLAIM_READBACK_ARM=0`.
+
+### Added and changed test rows (literal)
+| # | Input | Expected |
+|---|---|---|
+| T2 | `toggle off` twice | second run prints `readback: already OFF (this project)`, exit 0, one file |
+| T3 | `toggle on` twice | second run prints `readback: already ON (this project)`, exit 0 |
+| T6 | `status`, no flag, `READBACK.md` present | prints `readback: ON` and `READBACK.md: present`; no flag: prints `readback: ON (acts only if READBACK.md exists: missing)` when absent |
+| T7 | `status` with `READBACK_HOOKS=0` | prints `READBACK_HOOKS=0: hooks off`; with a `Hooks off` row `claim-check`: prints `Hooks off row: claim-check` |
+| T14 | script run with `env -u CLAUDE_PROJECT_DIR` from `P/sub` after `P` has `READBACK.md` | flag key equals the key from `P`; a hook with `CLAUDE_PROJECT_DIR=P` stands down |
+| T15 | same project reached through a symlink `L -> P` and through `P/` | same flag file as `P` |
+| T16 | `toggle on` from `P/sub` after `off` from `P` | flag removed; hook acts again |
+| T17 | PATH without `cksum` | `toggle off` exits 1, message names `cksum`, nothing written; hooks ignore the project flag |
+| T18 | `CFG` path contains a space | `off`, `status`, `on` work |
+| T19 | `CFG/readback-off/p-<key>` is a directory | `off` exits 1; hook treats as not off; `status` says `flag is not a regular file` |
+| T20 | `off`, `on` run concurrently 20 times | ends with exactly one state (file present or absent), never a partial file; writes use temp plus `mv` |
+| T21 | `--global` off | output contains `this also silences sessions that are already running` |
+| H44 | plugin `session-start`, flag set | output contains `readback is OFF`, contains `/readback:readback-on`, does not contain `Readback workflow`; without flag it contains `# Readback workflow` |
+| H45 | installed `session-start`, flag set, plugin not enabled | contains `/readback-on`, no `/readback:`, exactly one `readback is OFF` line, no Supercharger note |
+| H45b | installed copy and plugin both enabled and installed | the installed copy prints nothing; the plugin copy prints one notice |
+| H52 | `lib.sh` unreadable, flag set | `session-start` prints the rule |
+| H53 | flag file first line is another project's path (same key) | hook acts |
+| H54 | flag is a symlink | hook acts |
+| H55 | `HOME` and `CLAUDE_CONFIG_DIR` both unset, hook run | exit 0, no error output, hook acts |
+| H56 | `lib.sh` mutation: `rb_flag_off` returns 1 | H40 to H44 fail |
+| I64 | `install.sh --project P --agents` | `.agents/` has no `readback-off`, `readback-on` or `readback-toggle.sh`; `.claude/` has them |
+| I65 | `install.sh --uninstall` with a leftover flag | prints the flag path; the flag stays |
