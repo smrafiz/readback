@@ -40,15 +40,21 @@ Other ways to install are in [docs/install.md](docs/install.md): copy the files 
 
 ## Quickstart
 
-1. Install (above).
-2. Create `READBACK.md` at the repo root. Run `/readback:readback-init` (plugin) or `readback-init` (install.sh) to draft it from your repo. Or fill it in by hand with three things: which paths are T0, T1 or T2 (low, medium or high risk), your test and lint commands, and the mistakes your codebase makes most. Template: [templates/PROJECT.md](templates/PROJECT.md).
-3. Start a new session and check that the rule loaded:
-   ```
-   > Quote the first line of the readback rule.
-   # Readback workflow
-   ```
+1. **Install** the plugin (see above), then restart Claude Code once so the commands and hooks load.
+2. **Open your project and type `/readback:readback`.** (With `install.sh` the command is `/readback`.) The first time, readback reads your repo, such as `package.json`, CI files and folder names, and drafts a short setup file called `READBACK.md`. It shows you the draft. Say yes to save it. It never runs your commands.
+3. **Put `READBACK.md` on your default branch.** Commit it as its own commit and push it. If the branch is protected, merge it through its own pull request. If you are working on a branch, rebase or merge the default branch into it. readback reads your risk rules from the default branch on origin, so a change cannot lower its own tier. With no remote, pass your main branch as the target: `bash scripts/readback-tier.sh main`.
+4. **Work as usual.** After each change, type `/readback:readback`. It sets a risk level for the change and runs your tests. For a risky change it also asks a fresh reviewer to check it. The hooks act as soon as `READBACK.md` exists.
 
-On your next change, ask for each step in plain words or with a slash command. The tier output below is an example:
+`READBACK.md` tells readback which folders are risky and which commands run your tests and linter. Only you know those, so readback drafts them and you confirm. Prefer to write it yourself? Copy [templates/PROJECT.md](templates/PROJECT.md) to the repo root.
+
+To check the rule loaded, start a new session and ask:
+
+```
+> Quote the first line of the readback rule.
+# Readback workflow
+```
+
+Here is what you see on a risky change, starting with the risk level:
 
 ```
 > /readback:readback-tier
