@@ -4,8 +4,9 @@ AI writes code fast. It is not good at checking its own work. readback makes a s
 
 [Install](#install) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Why not just ask for a review?](#why-not-just-ask-the-agent-to-review) · [Evidence](#evidence-and-limits) · [FAQ](#faq)
 
-## What you get
+## Benefits
 
+- **Most tokens go to the cheaper model.** A mid-tier model (Sonnet) does the building. The stronger model (Opus) handles plans, reviews of risky changes and security work. So you spend fewer Opus tokens than if Opus built everything. Review calls add some cost back. The total saving is not measured yet (see [Evidence and limits](#evidence-and-limits)).
 - Your tests, linter and CI run first. Nothing is reviewed until they pass.
 - A fresh reviewer reads only the change. It has to show how to reproduce each bug it reports.
 - Risky changes (login, payments, security checks) get more care than a docs fix.
