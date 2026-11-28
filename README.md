@@ -6,7 +6,7 @@ A review loop for AI-written code: gates first, then a fresh reviewer that never
 
 In aviation, a readback is the instruction repeated back and confirmed before anyone acts. Here, the change is read back by a reviewer who did not write it. Review depth follows risk, and rounds are capped.
 
-It is plain markdown: one rule file, six skills, templates, a Claude Code plugin manifest, an install script and four optional hooks. The hooks are plain bash; `install.sh` adds their `settings.json` entries with python3 or jq. Model names here are Claude's; substitute your tool's tiers.
+It is plain markdown: one rule file, seven skills, templates, a Claude Code plugin manifest, an install script and four optional hooks. The hooks are plain bash; `install.sh` adds their `settings.json` entries with python3 or jq. Model names here are Claude's; substitute your tool's tiers.
 
 ## What it found
 
@@ -60,7 +60,7 @@ cd your-project
 ../readback/install.sh
 ```
 
-- Installs `.claude/rules/readback.md`, `.claude/skills/readback/`, `.claude/skills/readback-*/`, `.claude/scripts/readback-tier.sh`, and a `READBACK.md` from the template if you have none. Commit them to share.
+- Installs `.claude/rules/readback.md`, `.claude/skills/readback/`, `.claude/skills/readback-*/`, `.claude/scripts/readback-tier.sh`, the four hooks in `.claude/hooks/readback/` with their `settings.json` entries (see [Hooks](#hooks); `--no-hooks` skips them), and a `READBACK.md` from the template if you have none. Commit them to share.
 - `--project DIR` targets another project. `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` for every project.
 - `--dry-run` changes nothing. `--force` replaces a file you edited, after saving it as `<file>.bak.<timestamp>`; without it, edited files are skipped and reported.
 - `--uninstall` removes what it installed, from the list in `.claude/.readback-installed`. Files you edited and `READBACK.md` are kept.
