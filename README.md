@@ -37,7 +37,7 @@ In Claude Code:
 
 This loads the rule at every session start. It adds seven skills and four small hooks. The skills are `/readback:readback` (the front door: it sets a risk level for the change, then calls the others), `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff` and `/readback:readback-init`.
 
-Other ways to install are in [docs/install.md](docs/install.md): copy the files into a project with `install.sh`, install for one project only, share it with a team, or use Codex, Cursor or Gemini CLI. Pick one route. Using the plugin and `install.sh` together loads the rule and skills twice.
+Plugin or `install.sh`? [docs/install.md](docs/install.md) has a side-by-side comparison, and covers other ways to install: copy the files into a project with `install.sh`, install for one project only, share it with a team, or use Codex, Cursor or Gemini CLI. Pick one route. Using the plugin and `install.sh` together loads the rule and skills twice.
 
 ## Quickstart
 
