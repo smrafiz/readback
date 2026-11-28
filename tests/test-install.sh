@@ -593,7 +593,7 @@ check "I56 uninstall without --user from the user config dir is refused too" f_u
 check "I51 plugin enabled but not installed: hooks installed" f_notinst
 check "I52 empty settings.json is an empty object" f_empty
 check "I53 new content that does not parse is never moved into place" f_badnew
-if command -v dash >/dev/null 2>&1; then fresh; dash "$IS" --project "$PP" >/dev/null 2>&1 </dev/null; rc=$?
+if command -v dash >/dev/null 2>&1; then fresh; HOME=$HH CLAUDE_CONFIG_DIR=$CC dash "$IS" --project "$PP" >/dev/null 2>&1 </dev/null; rc=$?
   if [ $rc -eq 0 ] && [ -f "$PP/.claude/hooks/readback/lib.sh" ]; then ok "I54 dash install.sh installs the hooks"; else bad "I54 dash install.sh installs the hooks"; fi
 else ok "I54 skipped: dash is not installed"; fi
 fresh; HOME=$HH CLAUDE_CONFIG_DIR=$CC sh "$IS" --project "$PP" >/dev/null 2>&1; rc=$?
