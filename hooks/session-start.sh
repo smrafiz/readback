@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 # SessionStart: print the rule, then a short note naming Supercharger guards that make readback's hooks stand down.
-# The rule print is outside every off switch. The installed copy prints no rule: <CFG>/rules/readback.md already loads it.
+# Two meanings of off: the Hooks off row and READBACK_HOOKS never hide the rule; an off flag (scripts/readback-toggle.sh) does:
+# the plugin copy then prints only a notice, no rule. The installed copy prints no rule (<CFG>/rules/readback.md already loads it)
+# and prints the notice only when it would act itself. Any doubt about the flag prints the rule as before.
 set -u
 D=$(dirname "$0")
+w=$(
+  . "$D/lib.sh" || exit 0
+  rb_flag_off || exit 0
+  if [ -f "$D/.installed" ]; then rb_plugin_on && exit 0; rb_dup_user session-start && exit 0; fi
+  printf '%s' "$RB_FLAG"
+) 2>/dev/null
+if [ -n "$w" ]; then
+  if [ -f "$D/.installed" ]; then on=/readback-on; else on=/readback:readback-on; fi
+  echo "readback is OFF ($w). Tell the person once. Do not apply the readback workflow until $on."
+  exit 0
+fi
 cat "$D/../rules/readback.md" 2>/dev/null
 (
   . "$D/lib.sh" || exit 0

@@ -35,7 +35,7 @@ In Claude Code:
 /plugin install readback@readback-marketplace
 ```
 
-This loads the rule at every session start. It adds seven skills and four small hooks. The skills are `/readback:readback` (the front door: it sets a risk level for the change, then calls the others), `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff` and `/readback:readback-init`.
+This loads the rule at every session start. It adds nine skills and four small hooks. The skills are `/readback:readback` (the front door: it sets a risk level for the change, then calls the others), `/readback:readback-tier`, `/readback:readback-plan`, `/readback:readback-review`, `/readback:readback-triage`, `/readback:readback-handoff`, `/readback:readback-init`, and the off and on switch (`/readback:readback-off`, `/readback:readback-on`).
 
 Plugin or `install.sh`? [docs/install.md](docs/install.md) has a side-by-side comparison, and covers other ways to install: copy the files into a project with `install.sh`, install for one project only, share it with a team, or use Codex, Cursor or Gemini CLI. Pick one route. Using the plugin and `install.sh` together loads the rule and skills twice.
 
@@ -128,9 +128,11 @@ Four small bash hooks add checks while the agent works. They act only when `READ
 - **test-guard** (before Edit/Write/MultiEdit): asks for confirmation when an edit to a test file removes assertions, adds skip markers or loosens assertions.
 - **claim-check** (on stop): blocks a "done/fixed/passes" reply that has no command run after the last edit, or that cites no exit code.
 - **gate-count** (after Bash): when the same gate command fails twice, tells the agent to stop patching and write a handoff.
-- **session-start** (at startup, clear, compact): the plugin copy prints the rule. Both copies report a bad `Hooks off` row and which Supercharger guards make the others stand down.
+- **session-start** (at startup, clear, compact): the plugin copy prints the rule, or a one-line notice instead when readback is switched off. Both copies report a bad `Hooks off` row and which Supercharger guards make the others stand down.
 
 `READBACK_HOOKS=0` turns them all off. Each hook steps aside when [Claude Supercharger](https://github.com/smrafiz/claude-supercharger) already runs the matching guard, so you get one warning, not two. Everything else about the hooks is in [docs/hooks.md](docs/hooks.md): how `install.sh` adds them, how to turn one off, and how they work next to Supercharger.
+
+To switch readback off for a while, type `/readback:readback-off` (`/readback-off` after `install.sh`) and `/readback:readback-on` to bring it back. See the [off switch](docs/hooks.md#the-off-switch).
 
 ## What's in the box
 

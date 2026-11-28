@@ -132,14 +132,14 @@ These slow an agent down but don't stop a determined or confused one. Claude Cod
 
 ### Readback's own hooks
 
-Plain bash, from the plugin or from `install.sh` (entries tagged `#readback` in `settings.json`; use one route). They act only when `READBACK.md` is at the repo root; `READBACK_HOOKS=0` turns them all off, `READBACK_HOOKS_OFF=<names>` or a `Hooks off` row in `READBACK.md` turns off named ones. Known weakness: an agent can add a `Hooks off` row or delete `READBACK.md`; these hooks are advice-grade, so keep the server-side controls above.
+Plain bash, from the plugin or from `install.sh` (entries tagged `#readback` in `settings.json`; use one route). They act only when `READBACK.md` is at the repo root; `READBACK_HOOKS=0` turns them all off, `READBACK_HOOKS_OFF=<names>` or a `Hooks off` row in `READBACK.md` turns off named ones. Known weakness: an agent can add a `Hooks off` row, delete `READBACK.md`, or create the off flag with a shell command (the flag is a file in the config directory; the `readback-off` and `readback-on` skills are set so that only a person starts them, but the file itself is not protected). The flag leaves no trace in the repo, so `git diff` will not show it; `bash scripts/readback-toggle.sh status` does. Text from a repo or a tool could also copy the sentence `readback is OFF` that session-start prints, to make an agent ignore the rule; that part is advice, and the hooks are the real switch. These hooks are advice-grade, so keep the server-side controls above.
 
 | Hook | Event | What it does |
 |---|---|---|
 | test-guard | PreToolUse (Edit, MultiEdit, Write) | Asks before an edit to a test file removes assertions, adds skip markers or loosens assertions |
 | claim-check | Stop | Blocks a "done/fixed/passes" reply when no command ran after the last edit or the reply cites no exit code |
 | gate-count | PostToolUse, PostToolUseFailure (Bash) | After the same gate command fails twice, tells the agent to stop and write a handoff |
-| session-start | SessionStart | Plugin copy prints the rule; reports a bad `Hooks off` row and the guards that stand down |
+| session-start | SessionStart | Plugin copy prints the rule (or a notice when readback is switched off); reports a bad `Hooks off` row and the guards that stand down |
 
 Stand-down rule: each hook stands down when Claude Supercharger runs the matching guard in this project (test-guard for `test-integrity-guard`, claim-check for `claim-evidence-gate`, gate-count for `failure-tracker`). Readback first reads the list Supercharger writes at session start (`~/.claude/readback-covers/<session id>`); if that file is absent it falls back to looking for the guard in the settings files. `failure-tracker` stands down only via that list.
 

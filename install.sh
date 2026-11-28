@@ -124,7 +124,7 @@ root_dir() { case $1 in claude) printf '%s' "$CFG" ;; agents) printf '%s' "$AGEN
 HOOK_NAMES="lib test-guard claim-check gate-count session-start"
 SENT_TEXT="installed by readback install.sh; the hooks here stand down when the readback plugin is enabled"
 
-# valid_rel NAME REL : only the shipped rule, readback skill files, the tier script and the hook files are acceptable
+# valid_rel NAME REL : only the shipped rule, readback skill files, the tier script, the toggle script (claude root only) and the hook files are acceptable
 valid_rel() {
   case $2 in /*|*..*) return 1 ;; esac
   if [ "$1" = claude ] && [ "$2" = rules/readback.md ]; then return 0; fi
@@ -132,6 +132,7 @@ valid_rel() {
     case $2 in
       hooks/readback/.installed) return 0 ;;
       hooks/readback/lib.sh|hooks/readback/test-guard.sh|hooks/readback/claim-check.sh|hooks/readback/gate-count.sh|hooks/readback/session-start.sh) return 0 ;;
+      scripts/readback-toggle.sh) return 0 ;;
     esac
   fi
   case $2 in skills/readback-*/?*|skills/readback/?*|scripts/readback-tier.sh) return 0 ;; esac
@@ -216,13 +217,27 @@ install_file() {
   fi
 }
 
-# install_skills ROOTNAME : every skill file goes to the same relative path
+# install_skills ROOTNAME : every skill file goes to the same relative path; the off and on skills and their script are Claude Code only
 install_skills() {
   for f in "$ROOT"/skills/readback/* "$ROOT"/skills/readback-*/*; do
     [ -f "$f" ] || continue
+    case $1:$f in agents:*/skills/readback-off/*|agents:*/skills/readback-on/*) continue ;; esac
     install_file "$1" "skills/${f#"$ROOT"/skills/}"
   done
   install_file "$1" scripts/readback-tier.sh # the /readback skill runs it from <root>/scripts
+  if [ "$1" = claude ]; then # readback-off and readback-on run it from <root>/scripts
+    install_file claude scripts/readback-toggle.sh
+    tg=$CFG/scripts/readback-toggle.sh
+    if [ $DRY -eq 0 ] && ! linked_path "$tg" "$CFG" && cmp -s "$ROOT/scripts/readback-toggle.sh" "$tg"; then chmod 755 "$tg" 2>/dev/null; fi
+  fi
+}
+
+# list_flags : readback-off flags are state in the user config, not installed files: print them, never delete them
+list_flags() {
+  for fl in "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"/readback-off/*; do
+    [ -e "$fl" ] || [ -L "$fl" ] || continue
+    say "leftover off flag, kept: $fl (run scripts/readback-toggle.sh on to remove)"
+  done
 }
 
 MERGE=$ROOT/scripts/settings-merge.sh
@@ -363,8 +378,9 @@ if [ "$SCOPE" = project ]; then
   fi
 fi
 if [ $UNINSTALL -eq 1 ]; then
-  do_uninstall
-  exit $?
+  do_uninstall; rc=$?
+  list_flags
+  exit $rc
 fi
 
 manifest_ok || exit 1

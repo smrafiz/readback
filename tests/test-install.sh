@@ -603,5 +603,50 @@ imut "X24 mut: enabled without the installed proof skips the hooks" install.sh "
 imut "X25 mut: unparsable new content is moved into place" scripts/settings-merge.sh 's/if ! norm "$TMP" >\/dev\/null 2>&1; then/if false; then/' f_badnew
 imut "X26 mut: empty settings.json is not an object" scripts/settings-merge.sh 's/if \[ ! -s "$W\/orig" \]; then/if false; then/' f_empty
 
+
+# ---- off switch: install rows (I60..I65, S1)
+MAN() { printf '%s\t%s' "$1" "$2"; }
+f_i60() { fresh; runi --project "$PP" >/dev/null 2>&1; m=$PP/.claude/.readback-installed
+  [ -x "$PP/.claude/scripts/readback-toggle.sh" ] && [ -f "$PP/.claude/skills/readback-off/SKILL.md" ] && [ -f "$PP/.claude/skills/readback-on/SKILL.md" ] &&
+  grep -qxF "$(MAN claude scripts/readback-toggle.sh)" "$m" && grep -qxF "$(MAN claude skills/readback-off/SKILL.md)" "$m" && grep -qxF "$(MAN claude skills/readback-on/SKILL.md)" "$m"; }
+f_i61() { fresh; runi --project "$PP" >/dev/null 2>&1; echo mine >> "$PP/.claude/skills/readback-off/SKILL.md"; runi --project "$PP" --uninstall >/dev/null 2>&1
+  [ ! -e "$PP/.claude/scripts/readback-toggle.sh" ] && [ ! -e "$PP/.claude/skills/readback-on/SKILL.md" ] && [ -f "$PP/.claude/skills/readback-off/SKILL.md" ] && grep -q 'readback-off/SKILL.md' "$PP/.claude/.readback-installed"; }
+f_i62() { fresh; runi --project "$PP" >/dev/null 2>&1; mkdir -p "$PP/.agents/scripts"; : > "$PP/.claude/scripts/other.sh"; : > "$PP/.agents/scripts/readback-toggle.sh"
+  { MAN claude scripts/other.sh; echo; MAN agents scripts/readback-toggle.sh; echo; } >> "$PP/.claude/.readback-installed"
+  out=$(runi --project "$PP" --uninstall 2>&1)
+  [ ! -e "$PP/.claude/scripts/readback-toggle.sh" ] && [ -e "$PP/.claude/scripts/other.sh" ] && [ -e "$PP/.agents/scripts/readback-toggle.sh" ] &&
+  [ "$(printf '%s\n' "$out" | grep -c 'rejected manifest entry')" = 2 ]; }
+f_i63() { fresh; runi --project "$PP" >/dev/null 2>&1
+  c=$(grep '"command"' "$SJ" | grep '/claim-check.sh' | head -1 | sed -E 's/^[^:]*:[[:space:]]*"//; s/",?$//; s/\\"/"/g'); [ -n "$c" ] || return 1
+  printf '%s\n' '{"type":"user","message":{"role":"user","content":"fix it"}}' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/p/a.py"}}]}}' > "$B/tr.jsonl"
+  pl=$(printf '{"hook_event_name":"Stop","session_id":"s","transcript_path":"%s","last_assistant_message":"Done, tests pass."}' "$B/tr.jsonl")
+  o1=$(printf '%s' "$pl" | ( export HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP; unset CLAUDE_PLUGIN_DATA; eval "$c" ) 2>/dev/null)
+  case $o1 in *'"decision":"block"'*) ;; *) return 1 ;; esac # control: without the flag it blocks
+  HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP "$BASH_BIN" "$PP/.claude/scripts/readback-toggle.sh" off >/dev/null 2>&1 || return 1
+  o2=$(printf '%s' "$pl" | ( export HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP; unset CLAUDE_PLUGIN_DATA; eval "$c" ) 2>/dev/null); rc=$?
+  [ $rc -eq 0 ] && [ -z "$o2" ]; }
+f_i64() { fresh; runi --project "$PP" --agents >/dev/null 2>&1
+  [ ! -e "$PP/.agents/skills/readback-off" ] && [ ! -e "$PP/.agents/skills/readback-on" ] && [ ! -e "$PP/.agents/scripts/readback-toggle.sh" ] &&
+  [ -f "$PP/.agents/skills/readback-plan/SKILL.md" ] && [ -f "$PP/.agents/scripts/readback-tier.sh" ] &&
+  [ -f "$PP/.claude/skills/readback-off/SKILL.md" ] && [ -f "$PP/.claude/skills/readback-on/SKILL.md" ] && [ -f "$PP/.claude/scripts/readback-toggle.sh" ]; }
+f_i65() { fresh; mkdir -p "$CC/readback-off"; printf '/x\n' > "$CC/readback-off/p-123"; : > "$CC/readback-off/global"
+  runi --project "$PP" >/dev/null 2>&1; out=$(runi --project "$PP" --uninstall 2>&1); rc=$?
+  [ $rc -eq 0 ] && [ -f "$CC/readback-off/p-123" ] && [ -f "$CC/readback-off/global" ] &&
+  case $out in *"$CC/readback-off/p-123"*"$CC/readback-off/global"*|*"$CC/readback-off/global"*"$CC/readback-off/p-123"*) true ;; *) false ;; esac; }
+f_s1() { for s in off on; do f=$ROOT/skills/readback-$s/SKILL.md
+  grep -qx 'disable-model-invocation: true' "$f" && grep -qF '`${CLAUDE_PLUGIN_ROOT}/scripts/`, `./.claude/scripts/`, `./.agents/scripts/`, `~/.claude/scripts/`, `~/.agents/scripts/`' "$f" && grep -q 'readback-toggle.sh' "$f" || return 1; done; }
+check "I60 install: toggle script executable, off and on skills present, all in the manifest" f_i60
+check "I61 uninstall: unedited toggle files removed, edited one kept" f_i61
+check "I62 valid_rel: toggle script ok for claude only, other scripts refused" f_i62
+check "I63 installed claim-check command from settings.json: silent with a flag set, blocks without" f_i63
+check "I64 --agents: no off/on skills or toggle script under .agents, still under .claude" f_i64
+check "I65 uninstall prints leftover flags and keeps them" f_i65
+check "S1 off and on skills: disable-model-invocation and the script search list" f_s1
+imut "X27 mut: valid_rel refuses the toggle script" install.sh 's|^      scripts/readback-toggle.sh) return 0 ;;$||' f_i62
+imut "X28 mut: toggle script not installed" install.sh 's|^    install_file claude scripts/readback-toggle.sh$|    true|' f_i60
+imut "X29 mut: --agents gets the off and on skills" install.sh 's|^    case $1:$f in agents:.*$||' f_i64
+imut "X30 mut: uninstall lists no flags" install.sh 's|^  list_flags$||' f_i65
+imut "X31 mut: toggle script left 644" install.sh 's|chmod 755 "$tg"|chmod 644 "$tg"|' f_i60
+
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

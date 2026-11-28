@@ -5,7 +5,7 @@ The plugin registers four hooks. `install.sh` installs the same four. The hooks 
 - **test-guard** (before Edit/Write/MultiEdit): asks for confirmation when an edit to a test file removes assertions, adds skip markers or loosens assertions.
 - **claim-check** (on stop): blocks a "done/fixed/passes" reply that has no command run after the last edit, or that cites no exit code.
 - **gate-count** (after Bash): when the same gate command fails twice, tells the agent to stop patching and write a handoff.
-- **session-start** (at startup, clear, compact): the plugin copy prints the rule. Both copies report a bad `Hooks off` row and which Supercharger guards make the others stand down.
+- **session-start** (at startup, clear, compact): the plugin copy prints the rule, or only a notice when readback is switched off (see [the off switch](#the-off-switch)). Both copies report a bad `Hooks off` row and which Supercharger guards make the others stand down.
 
 They act only when `READBACK.md` is at the repo root. `READBACK_HOOKS=0` turns them all off. Each one stands down when Claude Supercharger runs the matching guard.
 
@@ -29,6 +29,25 @@ They act only when `READBACK.md` is at the repo root. `READBACK_HOOKS=0` turns t
 - Or add a `Hooks off` row to `READBACK.md` with the same list.
 - The env var wins.
 - A row that appears twice, or sits in a code fence or comment, turns nothing off. session-start says so.
+
+These switch hooks off one by one. They never hide the rule: session-start still prints it. The off switch below does hide it.
+
+## The off switch
+
+A quiet mode for a person who does not want readback for a while, in this project or everywhere. Type `/readback:readback-off` (after `install.sh`: `/readback-off`), or `/readback:readback-off --global`. `/readback:readback-on` undoes it. Both only run when a person types them.
+
+They run `scripts/readback-toggle.sh off|on|status [--global]`. You can run it yourself: `bash scripts/readback-toggle.sh status` shows whether readback is on and every reason a hook is quiet.
+
+- The flag is a file in your config directory (`$CLAUDE_CONFIG_DIR` or `~/.claude`), under `readback-off/`: `global` for every project, `p-<number>` for one project. Nothing is written in the repo, so a cloned repo cannot ship an off flag.
+- The project flag holds the project's real path. A hook uses it only when that path is its own project root. A flag it cannot read, a symlink, or a flag for another path is ignored, so the hooks stay on.
+- The project root is `CLAUDE_PROJECT_DIR`, else the nearest parent directory with a `READBACK.md`, else the git top level, else the current directory. The script and the hooks work it out the same way.
+- It takes effect on the next hook run, with no restart. If `cksum` is missing, `off` fails and writes nothing, and the hooks ignore the project flag (the global flag still works).
+- `--global` also silences sessions that are already running.
+- There are two meanings of off. The `Hooks off` row and `READBACK_HOOKS` stop hooks and leave the rule printed at session start. The flag also stops the plugin copy of session-start from printing the rule and prints one line instead: `readback is OFF (...)`, asking the agent to tell you and to stop following the rule.
+- SessionStart runs on `startup`, `clear` and `compact`, so a session that was resumed keeps what it loaded earlier until the next `/clear`. The rule text stays in context after you switch off, so the agent is only asked to ignore it.
+- Someone who installed with `install.sh` before this switch keeps the old rule file, without the line that says to ignore the rule when readback is OFF, until they reinstall with `--force`.
+- Supercharger's own `claim-evidence-gate` is not affected by this flag. It has its own switch, `SUPERCHARGER_CLAIM_READBACK_ARM=0`.
+- `install.sh --uninstall` prints any flag it finds and leaves it. Remove one with `/readback-on`.
 
 ## Using both with Supercharger
 
