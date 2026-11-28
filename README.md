@@ -41,7 +41,7 @@ Other ways to install are in [docs/install.md](docs/install.md): copy the files 
 ## Quickstart
 
 1. Install (above).
-2. Create `READBACK.md` at the repo root. Run `/readback:readback-init` (plugin) or `readback-init` (install.sh) to draft it from your repo. Or fill it in by hand with three things: which paths are T0/T1/T2, your test and lint commands, and the mistakes your codebase makes most. Template: [templates/PROJECT.md](templates/PROJECT.md).
+2. Create `READBACK.md` at the repo root. Run `/readback:readback-init` (plugin) or `readback-init` (install.sh) to draft it from your repo. Or fill it in by hand with three things: which paths are T0, T1 or T2 (low, medium or high risk), your test and lint commands, and the mistakes your codebase makes most. Template: [templates/PROJECT.md](templates/PROJECT.md).
 3. Start a new session and check that the rule loaded:
    ```
    > Quote the first line of the readback rule.
@@ -90,10 +90,10 @@ flowchart LR
   TR -- none --> M["Merge on a person's word"] --> HO["Handoff, new session"]
 ```
 
-1. **Tier by path.** Your `READBACK.md` maps paths to tiers. A new regex, input loop, timeout, exemption, concurrency or shared state raises T1 to T2. A person may raise a tier, never lower it.
+1. **Tier by path.** A tier is how risky a change is. Your `READBACK.md` maps paths to tiers. A new regex, input loop, timeout, exemption, concurrency or shared state raises T1 to T2. A person may raise a tier, never lower it.
 2. **Gates before review, and honest tests.** Tests, linters, CI, a secret scan and a check that new packages exist run first. A review never replaces a failing test. The builder never deletes, skips or loosens a test to go green. It stops and asks. Every "done" cites a command and exit code. If the same gate fails twice, the session ends with a handoff instead of more patching.
 3. **A fresh, read-only reviewer.** It gets the diff and a brief with no builder claims, so no "this is safe" and no PR description. Every MUST or SHOULD needs a reproduction.
-4. **Probe lists only where they fit.** When the diff adds async code, error handling, new wiring or test changes, the brief adds a short list of questions for that area. Every brief also carries the person's request, so unrequested changes stand out. It also lists the callers of any renamed or changed name that sit outside the diff. Used on every change, the async list cost catches elsewhere.
+4. **Probe lists only where they fit.** When the diff adds async code, error handling, new wiring or test changes, the brief adds a short list of questions for that area. Every brief also carries the person's request, so unrequested changes stand out, and it lists the callers of any renamed or changed name that sit outside the diff. Used on every change, the async list found fewer of the other bugs.
 5. **Capped rounds.** After round 1, only the fix diff is reviewed. At the cap, a person decides. Splitting the chunk is the default. Triage ends with a PR summary a person can paste.
 
 | Tier | Typical paths | Review | Max rounds |
