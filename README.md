@@ -43,7 +43,7 @@ Other ways to install are in [docs/install.md](docs/install.md): copy the files 
 1. **Install** the plugin (see above), then restart Claude Code once so the commands and hooks load.
 2. **Open your project and type `/readback:readback`.** (With `install.sh` the command is `/readback`.) The first time, readback reads your repo, such as `package.json`, CI files and folder names, and drafts a short setup file called `READBACK.md`. It shows you the draft. Say yes to save it. It never runs your commands.
 3. **Put `READBACK.md` on your default branch.** Commit it as its own commit and push it. If the branch is protected, merge it through its own pull request. If you are working on a branch, rebase or merge the default branch into it. readback reads your risk rules from the default branch on origin, so a change cannot lower its own tier. With no remote, pass your main branch as the target: `bash scripts/readback-tier.sh main`.
-4. **Work as usual.** After each change, type `/readback:readback`. It sets a risk level for the change and runs your tests. For a risky change it also asks a fresh reviewer to check it. The hooks act as soon as `READBACK.md` exists.
+4. **Work as usual.** With `READBACK.md` in place, the hooks run on their own and the agent follows the readback rule. To run the full check on a change for certain (risk level, tests, fresh review), type `/readback:readback`.
 
 `READBACK.md` tells readback which folders are risky and which commands run your tests and linter. Only you know those, so readback drafts them and you confirm. Prefer to write it yourself? Copy [templates/PROJECT.md](templates/PROJECT.md) to the repo root.
 
