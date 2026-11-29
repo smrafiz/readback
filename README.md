@@ -2,6 +2,8 @@
 
 AI writes code fast. It is not good at checking its own work. readback makes a second AI check each change, one that never saw the first one's reasoning, after your tests have passed.
 
+![License](https://img.shields.io/badge/license-MIT-green) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey) [![CI](https://github.com/smrafiz/readback/actions/workflows/test.yml/badge.svg)](https://github.com/smrafiz/readback/actions/workflows/test.yml) [![Tests](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/smrafiz/53540d156b6779a7c39854b6f971a7ad/raw/readback-tests.json)](https://github.com/smrafiz/readback/actions/workflows/test.yml)
+
 [Install](#quickstart) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Why not just ask for a review?](docs/how-it-works.md#why-not-just-ask-the-agent-to-review) · [Evidence](#what-it-found-and-its-limits) · [FAQ](#faq)
 
 ## Benefits

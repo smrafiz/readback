@@ -22,10 +22,30 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: ${{ matrix.shell }} tests/test-install.sh
-      - run: ${{ matrix.shell }} tests/test-replay.sh
-      - run: ${{ matrix.shell }} tests/test-hooks.sh
-      - run: ${{ matrix.shell }} tests/test-toggle.sh
-      - run: ${{ matrix.shell }} tests/test-tier.sh
+      # Each suite's output is kept in suites.log for the tests badge; pipefail keeps a failing suite failing.
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-install.sh 2>&1 | tee -a suites.log
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-replay.sh 2>&1 | tee -a suites.log
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-hooks.sh 2>&1 | tee -a suites.log
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-toggle.sh 2>&1 | tee -a suites.log
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-tier.sh 2>&1 | tee -a suites.log
       # runs only where Supercharger is installed; elsewhere it prints "skipped" and exits 0
-      - run: ${{ matrix.shell }} tests/test-supercharger.sh
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-supercharger.sh 2>&1 | tee -a suites.log
+      # Live "tests N passing" badge: sum each suite's final "passed N, failed 0" line and publish it to a gist
+      # that shields.io reads. Only on a push to main, from one runner, so the gist is written once per run.
+      - name: Count passing tests
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: count
+        run: |
+          n=$(grep -E '^passed [0-9]+, failed 0$' suites.log | awk '{ s += $2 } END { print s + 0 }')
+          [ "$n" -gt 0 ] || { echo "no suite totals in suites.log"; exit 1; }
+          echo "total=$n" >> "$GITHUB_OUTPUT"
+      - name: Publish tests badge
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: schneegans/dynamic-badges-action@e9a478b16159b4d31420099ba146cdc50f134483 # v1.7.0
+        with:
+          auth: ${{ secrets.GIST_TOKEN }}
+          gistID: ${{ vars.TESTS_BADGE_GIST_ID }}
+          filename: readback-tests.json
+          label: tests
+          message: ${{ steps.count.outputs.total }} passing
+          color: brightgreen
