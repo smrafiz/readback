@@ -48,11 +48,11 @@ Sleep 3000ms
 Show
 
 # Scene 2: the review. /readback tiers the change, runs the tests, then a fresh reviewer reads only the diff.
-Type "/readback review the member-discount change" Sleep 500ms Enter
+Type "/readback review the member-discount change. Keep the final answer under 8 lines." Sleep 500ms Enter
 Sleep 1500ms
 Hide
-Wait+Screen@900s /MUST/
-Wait+Screen@300s /for [0-9]+[ms]/
+# Wait on the turn-end line at the bottom: the verdict is printed first and can scroll out of the visible screen.
+Wait+Screen@900s /for [0-9]+[ms]/
 Sleep 1000ms
 Show
 Sleep 12000ms
