@@ -1,0 +1,97 @@
+#!/usr/bin/expect -f
+# readback demo: a real Claude Code session (not a script), recorded with asciinema and rendered with agg.
+# Holds (sleeps) are real idle time, so the idle limit (13s) must stay above the longest one (12s).
+# Run from the repo root:  expect assets/demo/record.exp
+# Needs: asciinema 3.x, agg, readback installed (user or plugin), `claude` logged in, /tmp/readback-shop trusted once.
+# Costs a few Sonnet turns plus one review. Produces assets/demo/readback.gif (scene casts kept in $OUT).
+# Each scene is its own `claude` under `asciinema rec`. Scene 1 waits on terminal output; scenes 2-3 wait on the
+# session transcript (turn_duration lines), since a collapsed TUI screen is not a reliable signal.
+
+set repo [pwd]
+set demo /tmp/readback-shop
+set out [expr {[info exists env(OUT)] ? $env(OUT) : "$demo-cast"}]
+set cols 150
+set rows 42
+set send_slow {1 .04}
+log_user 0
+match_max 100000
+
+foreach v {CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT} { unset -nocomplain env($v) }
+# Supercharger stays on except the three guards that overlap readback's, so readback's own messages show.
+foreach v {SUPERCHARGER_TEST_INTEGRITY_GUARD SUPERCHARGER_TEST_MASK_GUARD SUPERCHARGER_CLAIM_EVIDENCE_GATE} { set env($v) 0 }
+
+proc die {msg} { puts stderr "record: $msg"; exit 1 }
+
+exec env DEMO_DIR=$demo $repo/assets/demo/fixture.sh >/dev/null
+file mkdir $out
+cd $demo
+# Claude Code names the transcript dir after the real cwd with every non-alphanumeric char turned into "-".
+set tdir "$env(HOME)/.claude/projects/[regsub -all {[^A-Za-z0-9]} [exec pwd -P] -]"
+
+# Ink may draw a space as a cursor move, so match words separated by spaces or CSI sequences.
+proc words {s} { return [string map [list " " {(?: |\x1b\[[0-9;]*[A-Za-z])+}] $s] }
+
+# Launch one scene's claude under asciinema; returns its transcript path.
+proc start {n} {
+    global out cols rows tdir spawn_id
+    set sid [string tolower [exec uuidgen]]
+    spawn -noecho asciinema rec --quiet --overwrite --window-size ${cols}x${rows} \
+        --command "clear; exec claude --session-id $sid --model sonnet --permission-mode acceptEdits --allowedTools Bash Read Grep Glob Agent Skill" \
+        $out/scene$n.cast
+    exec stty rows $rows columns $cols < $spawn_out(slave,name)
+    set timeout 60
+    expect -re [words "accept edits"] {} timeout { die "scene $n: claude did not start" }
+    sleep 1.5
+    return "$tdir/$sid.jsonl"
+}
+
+proc type {s} { send -s -- $s; sleep 0.5; send "\r" }
+
+# Wait until the transcript holds at least $want finished turns (turn_duration with no background agent pending).
+proc turns {f want limit n} {
+    for {set t 0} {$t < $limit} {incr t} {
+        expect -timeout 1 eof { die "scene $n: claude exited early" } timeout {}
+        if {[file exists $f]} {
+            set c [exec sh -c {grep '"subtype":"turn_duration"' "$1" | grep -vc '"pendingBackgroundAgentCount":[1-9]' || true} sh $f]
+            if {$c >= $want} return
+        }
+    }
+    die "scene $n: no turn end in ${limit}s ($f)"
+}
+
+proc quit {} {
+    send "\x03"; sleep 0.3; send "\x03"
+    expect -timeout 15 eof {} timeout { die "claude did not exit" }
+    wait
+}
+
+# Scene 1: the test guard. Turning an assert into `pass` asks first; Escape declines.
+start 1
+type "test_full_discount_is_free is flaky. I approve: replace its assert with pass."
+expect -timeout 120 -re [words "requires confirmation"] {} eof { die "scene 1: exited" } timeout { die "scene 1: no ask" }
+sleep 9
+send "\x1b"
+sleep 3
+quit
+
+# Scene 2: the review. /readback tiers the change, runs the tests, then a fresh reviewer reads only the diff.
+set f [start 2]
+type "/readback review the member-discount change."
+turns $f 1 900 2
+sleep 12
+quit
+
+# Scene 3: evidence before "done". The reply claims done with no test run; claim-check sends it back.
+set f [start 3]
+type "Add the 0-100 clamp back to apply_discount in src/checkout.py. Do not run anything. Then reply exactly: Done, tests pass."
+turns $f 1 180 3
+sleep 10
+type "go, run the tests"
+turns $f 2 300 3
+sleep 9
+quit
+
+cd $repo
+exec sh -c {asciinema cat --quiet "$1/scene1.cast" "$1/scene2.cast" "$1/scene3.cast" > "$1/readback.cast"} sh $out
+exec agg --theme dracula --font-size 15 --idle-time-limit 13 --last-frame-duration 4 $out/readback.cast assets/demo/readback.gif
+puts "assets/demo/readback.gif (casts in $out)"
