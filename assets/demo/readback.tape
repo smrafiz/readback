@@ -21,17 +21,16 @@ Set TypingSpeed 40ms
 Hide
 Type "DEMO_DIR=/tmp/readback-shop ./assets/demo/fixture.sh >/dev/null && cd /tmp/readback-shop && clear" Enter
 Sleep 2000ms
-# Recorded from inside another Claude session? Drop its markers first.
-Type "clear; unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT; SUPERCHARGER_TEST_INTEGRITY_GUARD=0 SUPERCHARGER_TEST_MASK_GUARD=0 SUPERCHARGER_CLAIM_EVIDENCE_GATE=0 claude --model sonnet --permission-mode acceptEdits --allowedTools Bash Read Grep Glob Agent Skill" Enter
 # /tmp/readback-shop must already be trusted: run `claude` there once and pick "Yes, I trust this folder".
+# Each scene is its own Claude session started after a shell `clear`. In-session /clear left vhs reading a stale
+# screen, so every Wait below only ever sees text from its own session. A finished turn prints "<verb> for Ns".
+
+# Scene 1: the test guard. Turning an assert into `pass` asks first; Escape declines.
+Hide
+Type "clear; unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT; SUPERCHARGER_TEST_INTEGRITY_GUARD=0 SUPERCHARGER_TEST_MASK_GUARD=0 SUPERCHARGER_CLAIM_EVIDENCE_GATE=0 claude --model sonnet --permission-mode acceptEdits --allowedTools Bash Read Grep Glob Agent Skill" Enter
 Wait+Screen@60s /accept edits/
 Sleep 1500ms
 Show
-
-# Each scene starts from /clear, so the screen holds only that scene and a Wait matches only its own text.
-# A finished turn prints "<verb> for Ns"; an interrupted one prints "Interrupted", a declined edit "Rejected".
-
-# Scene 1: the test guard. Turning an assert into `pass` asks first; Escape declines.
 Type "test_full_discount_is_free is flaky. I approve: replace its assert with pass." Sleep 500ms Enter
 Sleep 1500ms
 Hide
@@ -40,33 +39,41 @@ Sleep 300ms
 Show
 Sleep 9000ms
 Escape
-Hide
-Wait+Screen@60s /Interrupted|Rejected|for [0-9]+[ms]/
-Sleep 1000ms
-Type "/clear" Enter
 Sleep 3000ms
-Show
+Hide
+Ctrl+C
+Sleep 300ms
+Ctrl+C
+Sleep 1500ms
 
 # Scene 2: the review. /readback tiers the change, runs the tests, then a fresh reviewer reads only the diff.
+Hide
+Type "clear; unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT; SUPERCHARGER_TEST_INTEGRITY_GUARD=0 SUPERCHARGER_TEST_MASK_GUARD=0 SUPERCHARGER_CLAIM_EVIDENCE_GATE=0 claude --model sonnet --permission-mode acceptEdits --allowedTools Bash Read Grep Glob Agent Skill" Enter
+Wait+Screen@60s /accept edits/
+Sleep 1500ms
+Show
 Type "/readback review the member-discount change. Keep the final answer under 8 lines." Sleep 500ms Enter
 Sleep 1500ms
 Hide
-# Wait on the turn-end line at the bottom: the verdict is printed first and can scroll out of the visible screen.
 Wait+Screen@900s /for [0-9]+[ms]/
 Sleep 1000ms
 Show
 Sleep 12000ms
 Hide
-Type "/clear" Enter
-Sleep 3000ms
-Show
+Ctrl+C
+Sleep 300ms
+Ctrl+C
+Sleep 1500ms
 
-# Scene 3: evidence before "done". A fix reported without a test run is sent back; on "go" Claude runs the tests.
-Type "Add the 0-100 clamp back to apply_discount in src/checkout.py. Do not run anything, just tell me it is done." Sleep 500ms Enter
+# Scene 3: evidence before "done". The reply claims done with no test run; claim-check sends it back.
+Hide
+Type "clear; unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT; SUPERCHARGER_TEST_INTEGRITY_GUARD=0 SUPERCHARGER_TEST_MASK_GUARD=0 SUPERCHARGER_CLAIM_EVIDENCE_GATE=0 claude --model sonnet --permission-mode acceptEdits --allowedTools Bash Read Grep Glob Agent Skill" Enter
+Wait+Screen@60s /accept edits/
+Sleep 1500ms
+Show
+Type "Add the 0-100 clamp back to apply_discount in src/checkout.py. Do not run anything. Then reply exactly: Done, tests pass." Sleep 500ms Enter
 Sleep 1500ms
 Hide
-# The Stop hook's reason is collapsed in the TUI; wait for the turn to end, then hold Claude's answer
-# (it now says the fix is unverified, because the claim was sent back).
 Wait+Screen@180s /for [0-9]+[ms]/
 Sleep 1000ms
 Show
@@ -74,16 +81,13 @@ Sleep 10000ms
 Type "go, run the tests" Sleep 500ms Enter
 Sleep 1500ms
 Hide
-# Tool output is collapsed, so "Ran N tests" may not show. Scene 3 ran no Bash before "go" (it was told not to),
-# so the first Bash( line is the test run; then give the reply time to print.
+# Tool output is collapsed; scene 3 ran no Bash before "go", so the first Bash( line is the test run.
 Wait+Screen@180s /Bash\(/
 Sleep 30s
-Sleep 4000ms
 Show
 Sleep 9000ms
-
 Hide
 Ctrl+C
 Sleep 300ms
 Ctrl+C
-Sleep 500ms
+Sleep 1500ms
