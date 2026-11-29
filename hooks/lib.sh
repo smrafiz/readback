@@ -68,9 +68,42 @@ $(printf '%s' "$rb_ov" | tr -d '`' | tr ', ;' '\n\n\n')
 EOL
 }
 
-# rb_on NAME : 0 when hook NAME should act: READBACK.md exists, READBACK_HOOKS is not 0, the hook is not switched off,
+# rb_root : the project root the off flag is keyed on, the same in a hook and in scripts/readback-toggle.sh (keep both copies equal):
+# CLAUDE_PROJECT_DIR, else the nearest parent of PWD holding READBACK.md, else the git top level, else PWD; physical path, no trailing slash
+rb_root() {
+  rb_d=${CLAUDE_PROJECT_DIR:-}
+  if [ -z "$rb_d" ]; then
+    rb_d=$PWD
+    while [ ! -f "$rb_d/READBACK.md" ]; do [ -n "$rb_d" ] || break; rb_d=${rb_d%/*}; done
+    [ -n "$rb_d" ] || rb_d=$(git rev-parse --show-toplevel 2>/dev/null) || rb_d=
+    [ -n "$rb_d" ] || rb_d=$PWD
+  fi
+  (cd -P "$rb_d" 2>/dev/null && pwd -P) || printf '%s\n' "$rb_d"
+}
+
+# rb_flag_off : 0 when a flag under <config>/readback-off switches readback off here (sets RB_FLAG to "this project" or "all projects").
+# The project flag is p-<cksum of rb_root>; its first line must be rb_root itself, so a cksum collision does no harm.
+# Anything doubtful (no config dir, no cksum, a symlink, an unreadable file, another path) counts as not off: the guards stay on.
+rb_flag_off() {
+  RB_FLAG=
+  rb_fc=${CLAUDE_CONFIG_DIR:-}; [ -n "$rb_fc" ] || { [ -n "${HOME:-}" ] && rb_fc=$HOME/.claude; }
+  [ -n "$rb_fc" ] || return 1
+  rb_fd=$rb_fc/readback-off
+  [ -d "$rb_fd" ] && [ ! -L "$rb_fd" ] || return 1
+  if [ -f "$rb_fd/global" ] && [ ! -L "$rb_fd/global" ] && [ -r "$rb_fd/global" ]; then RB_FLAG="all projects"; return 0; fi
+  rb_fr=$(rb_root); rb_fk=$(printf '%s' "$rb_fr" | cksum 2>/dev/null); rb_fk=${rb_fk%% *}
+  case $rb_fk in ''|*[!0-9]*) return 1 ;; esac
+  rb_ff=$rb_fd/p-$rb_fk
+  [ -f "$rb_ff" ] && [ ! -L "$rb_ff" ] && [ -r "$rb_ff" ] || return 1
+  rb_fl=; IFS= read -r rb_fl 2>/dev/null < "$rb_ff"
+  [ -n "$rb_fl" ] && [ "$rb_fl" = "$rb_fr" ] || return 1
+  RB_FLAG="this project"
+}
+
+# rb_on NAME : 0 when hook NAME should act: no off flag, READBACK.md exists, READBACK_HOOKS is not 0, the hook is not switched off,
 # and this is not an install.sh copy next to an enabled plugin (the plugin copy acts then)
 rb_on() {
+  rb_flag_off && return 1
   if [ -f "$RB_LIBDIR/.installed" ] && { rb_plugin_on || rb_dup_user "${1:-}"; }; then return 1; fi
   [ "${READBACK_HOOKS:-1}" != 0 ] && [ -f "$PROJ/READBACK.md" ] || return 1
   rb_offset

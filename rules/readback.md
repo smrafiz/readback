@@ -1,3 +1,4 @@
+If the readback SessionStart hook output says readback is OFF, ignore this rule until it says otherwise.
 # Readback workflow
 - Models: a mid-tier model builds (Sonnet or equivalent). The stronger model (Opus or equivalent) does T2 reviews, plans, security work and research. T1 reviews use the mid-tier model unless `T1 reviewer:` in READBACK.md says otherwise. Name the model in every agent brief.
 - Tier every change with readback-tier, from the path map in READBACK.md (or a section of CLAUDE.md/AGENTS.md), never from the builder's opinion. T0 docs/tests/copy: gates only. T1 features/refactors: one review. T2 auth, payments, security checks, migrations, input parsing, CI/deploy: readback-plan first. Escalation triggers raise T1 to T2: a regex, an input loop, a timeout, an exemption, concurrency or shared state. A diff that deletes, skips or weakens tests is T1 at least. A person may raise a tier, never lower it.

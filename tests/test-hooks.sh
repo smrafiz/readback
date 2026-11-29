@@ -351,6 +351,63 @@ printf 'assert x == 1\n\0\nassert y == 2\n' > "$tp"
 rh test-guard "$(write "$tp" 'pass')"; asks "G31 NUL byte in disk file still counts asserts" "removes 2"
 printf 'assert x == 1\nassert y == 2\n' > "$tp"
 
+
+# ---- off switch, hook side (H40..H48, H53..H55): flag files under <config>/readback-off; runs against the plugin copy and the install.sh copy
+PR=$(cd -P "$T/p" && pwd -P)
+fkey() { k=$(printf '%s' "$1" | cksum); printf '%s' "${k%% *}"; }
+flagf() { mkdir -p "$T/cfg/readback-off"; printf '%s\n2026-01-01\n' "$2" > "$T/cfg/readback-off/p-$(fkey "$1")"; } # flagf KEYPATH FIRSTLINE
+flagp() { flagf "$PR" "$PR"; }
+flagg() { mkdir -p "$T/cfg/readback-off"; printf 'all projects\n2026-01-01\n' > "$T/cfg/readback-off/global"; }
+TE0=$(edit "$tp" 'assert x' 'pass')
+quiet() { [ "$RC" = 0 ] && [ -z "$OUT" ]; }
+actsask() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ]; }
+yr() { if "$2"; then ok "$1"; else bad "$1"; fi; }
+cp "$T/p/READBACK.md" "$T/rb.off"
+r_h40() { reset; flagp; rh test-guard "$TE0"; quiet; }
+r_h40c() { reset; rh test-guard "$TE0"; actsask; }
+r_h41() { reset; flagg; rh test-guard "$TE0"; quiet; }
+r_h42() { reset; flagp; trn "$U" "$E"; rh claim-check "$(stop 'Done, tests pass.')"; quiet; }
+r_h42c() { reset; trn "$U" "$E"; rh claim-check "$(stop 'Done, tests pass.')"; [ "${OUT#*\"decision\":\"block\"}" != "$OUT" ]; }
+r_h43() { reset; flagp; rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; quiet && [ -z "$(ls -A "$T/data" 2>/dev/null)" ]; }
+r_h43c() { reset; rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; rh gate-count "$(ptf s1 'pytest tests/test_a.py' "$F1")"; [ "${OUT#*readback-handoff}" != "$OUT" ] && [ -f "$T/data/fails-s1" ]; }
+yr "H40 project flag: test-guard silent" r_h40
+yr "H40c same input without a flag: test-guard asks" r_h40c
+yr "H41 global flag: test-guard silent" r_h41
+yr "H42 project flag: claim-check silent" r_h42
+yr "H42c same input without a flag: claim-check blocks" r_h42c
+yr "H43 project flag: gate-count no nudge and no state file" r_h43
+yr "H43c same input without a flag: gate-count nudges and writes state" r_h43c
+mkdir -p "$T/p2"; cp "$T/p/READBACK.md" "$T/p2/READBACK.md"; P2=$(cd -P "$T/p2" && pwd -P)
+r_h46() { reset; flagf "$P2" "$P2"; rh test-guard "$TE0"; actsask; }
+r_h46b() { reset; flagf "$P2" "$P2"; rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/p2"; quiet; }
+yr "H46 flag for another project: the hook acts here" r_h46
+yr "H46b the same flag stands the other project down" r_h46b
+NK=$T/nocks; rm -rf "$NK"; mkdir -p "$NK"
+for t in awk basename cat cut date dirname env find git grep head id ls mkdir mktemp mv rm sed sleep sort tail tr uniq wc; do p=$(command -v $t) && ln -sf "$p" "$NK/$t"; done
+nock() { ! ( PATH=$NK; command -v cksum >/dev/null 2>&1 ); }
+# a flag file named p- (what an empty key would give) holding the right path must not count
+r_h48a() { nock && reset && flagp && printf '%s\n' "$PR" > "$T/cfg/readback-off/p-" && rh test-guard "$TE0" PATH="$NK" && actsask && [ ! -s "$T/err" ]; }
+r_h48b() { nock && reset && flagg && rh test-guard "$TE0" PATH="$NK" && quiet; }
+yr "H48a no cksum on PATH, project flag: ignored, the hook acts, nothing on stderr" r_h48a
+yr "H48b no cksum on PATH, global flag: still stands down" r_h48b
+r_h53() { reset; flagf "$PR" "/some/other/project"; rh test-guard "$TE0"; actsask; }
+r_h54() { reset; mkdir -p "$T/cfg/readback-off"; printf '%s\n' "$PR" > "$T/real.flag"; ln -s "$T/real.flag" "$T/cfg/readback-off/p-$(fkey "$PR")"; rh test-guard "$TE0"; actsask; }
+r_h54b() { reset; mkdir -p "$T/cfg/ro-real"; printf '%s\n' "$PR" > "$T/cfg/ro-real/p-$(fkey "$PR")"; printf 'x\n' > "$T/cfg/ro-real/global"; ln -s "$T/cfg/ro-real" "$T/cfg/readback-off"; rh test-guard "$TE0"; actsask; }
+r_h54c() { reset; rm -rf "$T/cfg" "$T/cfgreal"; mkdir -p "$T/cfgreal"; ln -s "$T/cfgreal" "$T/cfg"; flagp; rh test-guard "$TE0"; r=$?; rm -rf "$T/cfg" "$T/cfgreal"; mkdir -p "$T/cfg"; quiet; }
+r_h54d() { reset; mkdir -p "$T/cfg/readback-off/p-$(fkey "$PR")"; rh test-guard "$TE0"; actsask; }
+r_h54e() { [ "$(id -u)" = 0 ] && return 0; reset; flagp; chmod 000 "$T/cfg/readback-off/p-$(fkey "$PR")"; rh test-guard "$TE0"; chmod 600 "$T/cfg/readback-off/p-$(fkey "$PR")"; actsask; }
+r_h54f() { reset; mkdir -p "$T/cfg/readback-off/global"; rh test-guard "$TE0"; actsask; }
+yr "H53 flag whose first line is another project's path: the hook acts" r_h53
+yr "H54 flag file is a symlink: the hook acts" r_h54
+yr "H54b readback-off is a symlink: the hook acts" r_h54b
+yr "H54c the config dir itself is a symlink: the flag works" r_h54c
+yr "H54d project flag is a directory: the hook acts" r_h54d
+yr "H54e project flag unreadable: the hook acts" r_h54e
+yr "H54f global flag is a directory: the hook acts" r_h54f
+r_h55() { reset; flagp; flagg; OUT=$(printf '%s' "$TE0" | env -u HOME -u CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" 2>"$T/err"); RC=$?; actsask && [ ! -s "$T/err" ]; }
+yr "H55 HOME and CLAUDE_CONFIG_DIR unset: exit 0, nothing on stderr, the hook acts" r_h55
+reset
+
 # ---- H: Hooks off, plugin stand-down, install.sh copy (outer run only; the installed copy gets every case above via RB_HOOKS_DIR)
 if [ -z "${RB_HOOKS_DIR:-}" ]; then
 HP=$ROOT/hooks
@@ -506,6 +563,61 @@ hmut "M16 mut: a user sentinel alone makes the project copy stand down" 's/^  gr
 hmut "M17 mut: user entries without the sentinel stand down" 's/^  \[ -f "$rb_uc\/hooks\/readback\/.installed" \] || return 1$//' r_dup_b
 hmut "M18 mut: any #readback entry in the user dir counts" "s/grep -F \"[^\"]*\"/grep -F ' #readback\"'/" r_dup_c
 HD=$HP; reset; cp "$T/rb.bak" "$T/p/READBACK.md" 2>/dev/null
+
+
+# ---- off switch, session-start notice by route, and the mutation rows (outer run only)
+OFFN='readback is OFF'
+oneoff() { [ "$(printf '%s\n' "$OUT" | grep -c "$OFFN")" = 1 ]; }
+# copy-agnostic: a notice, and none of the rule (also true of an installed copy, which prints no rule)
+r_h44() { reset; rbm ''; flagp; ss; case $OUT in *"$OFFN"*) ;; *) return 1 ;; esac; case $OUT in *"Readback workflow"*) return 1 ;; esac; return 0; }
+r_h44p() { HD=$HP; reset; rbm ''; flagp; ss; r=1; case $OUT in *"$OFFN"*"/readback:readback-on"*) oneoff && r=0 ;; esac; case $OUT in *"Readback workflow"*) r=1 ;; esac; return $r; }
+r_h44c() { HD=$HP; reset; rbm ''; ss; case $OUT in "# Readback workflow"*|*"# Readback workflow"*) ;; *) return 1 ;; esac; case $OUT in *"$OFFN ("*) return 1 ;; esac; return 0; }
+yr "H44 plugin session-start, flag set: notice with /readback:readback-on, no rule" r_h44p
+yr "H44c plugin session-start, no flag: prints the rule" r_h44c
+r_h44g() { HD=$HP; reset; rbm ''; flagg; ss; case $OUT in *"$OFFN (all projects)"*) ;; *) return 1 ;; esac; case $OUT in *"Readback workflow"*) return 1 ;; esac; return 0; }
+yr "H44g plugin session-start, global flag: notice says all projects" r_h44g
+r_h45() { HD=$IH; reset; rbm ''; flagp; cov s1 'failure-tracker
+'; ss; r=1; case $OUT in *"/readback-on"*) oneoff && r=0 ;; esac; case $OUT in *"/readback:"*|*Supercharger*) r=1 ;; esac; HD=$HP; return $r; }
+yr "H45 installed session-start, flag set, no plugin: one notice with /readback-on, no Supercharger note" r_h45
+r_h45b() { reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; flagp
+  HD=$IH; ss; i=$OUT; HD=$HP; ss; p=$OUT; [ -z "$i" ] && case $p in *"/readback:readback-on"*) printf '%s\n' "$p" | grep -c "$OFFN" | grep -qx 1 ;; *) false ;; esac; }
+yr "H45b installed copy and enabled plugin: the installed copy is silent, the plugin copy prints one notice" r_h45b
+r_h47() { HD=$HP; reset; rbm ''; flagp; rm -f "$T/p/READBACK.md"; ss; r=1; case $OUT in *"$OFFN"*) r=0 ;; esac; case $OUT in *"Readback workflow"*) r=1 ;; esac; rbm ''; return $r; }
+yr "H47 flag set and READBACK.md missing: the notice, no rule" r_h47
+r_h12f() { HD=$HP; reset; rbm ''; flagp; ss READBACK_HOOKS_OFF=session-start; case $OUT in *"$OFFN"*) true ;; *) false ;; esac; }
+yr "H44h the Hooks off env does not hide the notice" r_h12f
+r_h52() { [ "$(id -u)" = 0 ] && return 0; rm -rf "$T/hu"; mkdir -p "$T/hu"; cp -R "$ROOT/hooks" "$ROOT/rules" "$T/hu/"; chmod 000 "$T/hu/hooks/lib.sh"
+  reset; rbm ''; flagp; OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$T/hu/hooks/session-start.sh" 2>/dev/null < "$T/sid.json"); chmod 600 "$T/hu/hooks/lib.sh"
+  case $OUT in "# Readback workflow"*|*"# Readback workflow"*) true ;; *) false ;; esac; }
+yr "H52 lib.sh unreadable, flag set: session-start prints the rule" r_h52
+r_s2off() { [ "$(head -n 1 "$ROOT/rules/readback.md")" = "If the readback SessionStart hook output says readback is OFF, ignore this rule until it says otherwise." ]; }
+yr "S2off rules/readback.md first line is the OFF-notice sentence" r_s2off
+HD=$HP
+hmut "H49a mut: no flag check in rb_on (test-guard)" 's/^  rb_flag_off \&\& return 1$//' r_h40
+hmut "H49b mut: no flag check in rb_on (global)" 's/^  rb_flag_off \&\& return 1$//' r_h41
+hmut "H49c mut: no flag check in rb_on (claim-check)" 's/^  rb_flag_off \&\& return 1$//' r_h42
+hmut "H49d mut: no flag check in rb_on (gate-count)" 's/^  rb_flag_off \&\& return 1$//' r_h43
+smut() { # smut NAME SED_EXPR ROW_FN : copy of hooks/ with session-start.sh edited, plus the sentinel
+  name=$1; expr=$2; fn=$3
+  rm -rf "$T/hm"; cp -R "$HP" "$T/hm"; : > "$T/hm/.installed"
+  sed "$expr" "$HP/session-start.sh" > "$T/hm/session-start.sh"
+  if cmp -s "$HP/session-start.sh" "$T/hm/session-start.sh"; then bad "$name (sed changed nothing)"; return; fi
+  HD=$T/hm
+  if "$fn"; then bad "$name (row still passes without the rule)"; else ok "$name"; fi
+  HD=$HP
+}
+smut "H50 mut: no flag check in session-start" 's/^  rb_flag_off || exit 0$/  true/' r_h44
+hmut "H50b mut: the notice loses its text" 's/^  RB_FLAG="this project"$/  RB_FLAG=/' r_h44
+hmut "H56a mut: rb_flag_off always false (test-guard)" 's/^  RB_FLAG=$/  RB_FLAG=; return 1/' r_h40
+hmut "H56b mut: rb_flag_off always false (global)" 's/^  RB_FLAG=$/  RB_FLAG=; return 1/' r_h41
+hmut "H56c mut: rb_flag_off always false (claim-check)" 's/^  RB_FLAG=$/  RB_FLAG=; return 1/' r_h42
+hmut "H56d mut: rb_flag_off always false (gate-count)" 's/^  RB_FLAG=$/  RB_FLAG=; return 1/' r_h43
+hmut "H56e mut: rb_flag_off always false (session-start notice)" 's/^  RB_FLAG=$/  RB_FLAG=; return 1/' r_h44
+hmut "H53m mut: the stored path is not compared" 's/^  \[ -n "$rb_fl" \] \&\& \[ "$rb_fl" = "$rb_fr" \] || return 1$//' r_h53
+hmut "H54m mut: a symlinked flag file counts" 's/ \&\& \[ ! -L "$rb_ff" \]//' r_h54
+hmut "H54n mut: a symlinked readback-off counts" 's/ \&\& \[ ! -L "$rb_fd" \]//' r_h54b
+hmut "H48m mut: an empty key is not refused" 's/^  case $rb_fk in .*$//' r_h48a
+HD=$HP; reset; cp "$T/rb.off" "$T/p/READBACK.md" 2>/dev/null
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled
 io=$(RB_HOOKS_DIR=$IH "$BASH_BIN" "$0" 2>&1)
