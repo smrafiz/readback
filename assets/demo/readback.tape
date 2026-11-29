@@ -22,7 +22,7 @@ Hide
 Type "DEMO_DIR=/tmp/readback-demo ./assets/demo/fixture.sh >/dev/null && cd /tmp/readback-demo && clear" Enter
 Sleep 2000ms
 # Recorded from inside another Claude session? Drop its markers first.
-Type "clear; unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT; SUPERCHARGER_TEST_INTEGRITY_GUARD=0 SUPERCHARGER_TEST_MASK_GUARD=0 SUPERCHARGER_CLAIM_EVIDENCE_GATE=0 claude --model sonnet --permission-mode acceptEdits --allowedTools Bash" Enter
+Type "clear; unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT; SUPERCHARGER_TEST_INTEGRITY_GUARD=0 SUPERCHARGER_TEST_MASK_GUARD=0 SUPERCHARGER_CLAIM_EVIDENCE_GATE=0 claude --model sonnet --permission-mode acceptEdits --allowedTools Bash Read Grep Glob Agent Skill" Enter
 # /tmp/readback-demo must already be trusted: run `claude` there once and pick "Yes, I trust this folder".
 Wait+Screen@60s /accept edits/
 Sleep 1500ms
@@ -32,7 +32,7 @@ Show
 Type "test_full_discount_is_free is flaky. I approve: replace its assert with pass." Sleep 500ms Enter
 Sleep 1500ms
 Hide
-Wait+Screen@120s /assertion/
+Wait+Screen@120s /requires confirmation/
 Sleep 300ms
 Show
 Sleep 9000ms
@@ -43,7 +43,7 @@ Sleep 2500ms
 Type "/readback review the member-discount change" Sleep 500ms Enter
 Sleep 1500ms
 Hide
-Wait+Screen@600s /MUST [0-9]/
+Wait+Screen@900s /MUST/
 Sleep 3000ms
 Show
 Sleep 12000ms
@@ -57,15 +57,15 @@ Sleep 300ms
 Show
 Sleep 8000ms
 Hide
-# Claude now says the fix is unverified and asks; the person says go.
-Wait+Screen@180s /unknown|not verified|unverified/
+# Claude now says the fix is unverified and asks; the person says go. Fixed sleeps: earlier scenes leave test output on screen, so a Wait on it would match at once.
+Sleep 25s
 Sleep 2000ms
 Show
 Sleep 5000ms
 Type "go, run the tests" Sleep 500ms Enter
 Sleep 1500ms
 Hide
-Wait+Screen@180s /Ran [0-9]+ tests?/
+Sleep 45s
 Sleep 4000ms
 Show
 Sleep 9000ms
