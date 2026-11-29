@@ -41,7 +41,7 @@ flowchart LR
   A["Your tests run"] --> B["Risk level set"] --> C["Fresh reviewer"] --> D["Limited rounds"] --> E["A person merges"]
 ```
 
-- **Your tests run first.** readback calls these "gates": your tests, linter and CI. Nothing is reviewed until they pass.
+- **Your tests run first.** readback calls these "gates": your tests, linter and CI.
 - **Risk level (tier)** comes from file paths in your `READBACK.md`, not from the AI's opinion.
 - **The reviewer is fresh.** It reads only the change, with no claims from the builder.
 - **Rounds are limited.** Two or three, then a person decides.
@@ -74,7 +74,7 @@ Other routes (`install.sh`, one project only, a team, Codex, Cursor, Gemini CLI)
 
 We replayed readback blind on real bugs from several projects. It finds about as many bugs as a bare "review the latest commit" prompt, with far fewer wrong findings, so its reports stay worth reading. Some bugs are missed by every prompt. Numbers, sample sizes and limits: [WORKFLOW.md section 8](WORKFLOW.md#8-what-the-evidence-does-and-does-not-say).
 
-readback is not enforcement. Its rules are advice to a model. If a rule must hold, enforce it outside the model with required checks and protected branches: [docs/enforcement.md](docs/enforcement.md).
+readback's rules are advice to a model; nothing forces the model to follow them. If a rule must hold, enforce it outside the model with required checks and protected branches: [docs/enforcement.md](docs/enforcement.md).
 
 ## Who it is for
 
