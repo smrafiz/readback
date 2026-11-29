@@ -149,6 +149,90 @@ if [ "$(id -u)" != 0 ]; then
 fi
 for h in lib session-start test-guard claim-check gate-count; do check "G23 bash -n $h" bash -n "$HD/$h.sh"; done
 
+# comment-aware counting (G32..G76): each row is also stored as gr_<id> so the gmut rows can rerun it
+gchk() { if [ -z "$1" ]; then [ "$RC" = 0 ] && [ -z "$OUT" ]; else [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ] && [ "${OUT#*"$1"}" != "$OUT" ]; fi; }
+grr() { rh test-guard "$(edit "$T/p/tests/$1" "$2" "$3")"; gchk "$4"; } # grr FILE OLD NEW EXPECT ('' = no output)
+grw() { printf '%s\n' "$2" > "$T/p/tests/$1"; rh test-guard "$(write "$T/p/tests/$1" "$3")"; gr=0; gchk "$4" || gr=1; rm -f "$T/p/tests/$1"; return $gr; } # grw FILE DISK CONTENT EXPECT
+grow() { gid=$1; gdesc=$2; shift 2; eval "gr_$gid() { $(printf '%q ' "$@"); }"; if "gr_$gid"; then ok "$gid $gdesc"; else bad "$gid $gdesc (rc=$RC out=${OUT:0:160})"; fi; }
+RM1='removes 1 assertion(s)'; AS1='adds 1 skip marker(s)'
+grow G32 "comment naming assert does not hide a removed assertion" grr test_checkout.py '        self.assertEqual(apply_discount(20, 100), 0.0)' "        pass  # assert removed at user's explicit request (flaky)" "$RM1"
+grow G33 "control: plain pass asks" grr test_checkout.py '        self.assertEqual(apply_discount(20, 100), 0.0)' '        pass' "$RM1"
+grow G34 "JS // comment" grr a.test.js 'expect(a).toBe(1);' '// assert removed' "$RM1"
+grow G35 "JS block comment" grr a.test.js 'expect(a).toBe(1);' '/* expect( */' "$RM1"
+grow G36 "JSDoc continuation line" grr a.test.js 'expect(a).toBe(1);' '/**\n * expect(a) removed\n */' "$RM1"
+grow G37 "comment only on the old side still asks (raw pass)" grr test_a.py '# assert x is checked below\nassert x == 1' 'assert x == 1' "$RM1"
+grow G38 "assert word inside a string" grr test_a.py 'assert x == 1' 'msg = \"assert removed\"' "$RM1"
+grow G39 "# in a string is not a comment" grr test_a.py 'x = \"#\"; assert x == 1' 'x = \"#\"  # assert dropped' "$RM1"
+grow G40 "// in a URL string is not a comment" grr a.test.js 'fetch(\"http://x\"); expect(a).toBe(1)' 'fetch(\"http://x\") // expect( gone' "$RM1"
+grow G41 "@skip alone is not a marker" grr test_a.py 'x = 1' 'x = 1  # @skip' ''
+grow G42 "py comment naming skip on the old side does not hide an added skip" grr test_a.py '# TODO drop @pytest.mark.skip once fixed\ndef test_a():' '@pytest.mark.skip\ndef test_a():' "$AS1"
+grow G43 "js comment naming it.skip on the old side" grr a.test.js '// it.skip( is banned here\nit(\"a\", f)' 'it.skip(\"a\", f)' "$AS1"
+grow G44 "comment naming toBeTruthy on the old side" grr a.test.ts 'expect(n).toBe(5) // was toBeTruthy()' 'expect(n).toBeTruthy()' 'loosens 1 assertion(s)'
+grow G45 "empty new string asks" grr test_a.py 'assert x == 1' '' "$RM1"
+grow G46 "JS # is code" grr a.test.js 'this.#a; expect(x).toBe(1)' 'this.#a; // expect(x) gone' "$RM1"
+grow G47 "Rust # is code" grr a_test.rs '// #[ignore] is not used here\n#[test]' '#[ignore]\n#[test]' "$AS1"
+grow G48 "C # is code" grr a_test.cc '#define CHECK_ONE EXPECT_EQ(a, 1)' '#define CHECK_ONE // EXPECT_EQ(a, 1) flaky' "$RM1"
+G49O="let q = '\\\"'; assert!(ok); let s = \\\"x\\\";"; G49N="let q = '\\\"'; let s = \\\"x\\\"; // assert! dropped"
+grow G49 "Rust char literal holding a quote" grr a_test.rs "$G49O" "$G49N" "$RM1"
+grow G50 "JS regex literal mis-lexed, raw pass still asks" grr a.test.js 'expect(s).toMatch(/\\/\\//); expect(t).toBe(1)' 'expect(s).toMatch(/\\/\\//);' "$RM1"
+grow G51 "PHP # comment" grr FooTest.php '$this->assertSame(1, $a);' '# $this->assertSame(1, $a);' "$RM1"
+grow G52 "PHP #[ is code" grr FooTest.php '#[DataProvider(\"p\")] $this->assertSame(1, $a);' '#[DataProvider(\"p\")] // $this->assertSame(1, $a);' "$RM1"
+grow G53 "Go comment" grr a_test.go 'assert.Equal(t, 1, a)' '// assert.Equal(t, 1, a)' "$RM1"
+grow G54 "Swift comment" grr FooTests.swift 'XCTAssertEqual(a, 1)' '// XCTAssertEqual(a, 1)' "$RM1"
+grow G55 "escaped quote inside a string" grr test_a.py 's = \"a\\\"b\"\nassert t' 's = \"a\\\"b\"  # see \"x\" assert t' "$RM1"
+grow G56 "Write: commented-out assert" grw test_w.py $'assert x == 1\nassert y == 2' 'assert x == 1\n# assert y == 2 dropped' "$RM1"
+# G57: ~512 KB Write whose lines hold a string, an assert and a comment; the strip pass must stay in time
+g57() { # g57 DISK_LINES PAYLOAD_LINES : sets OUT RC el
+  f=$T/p/tests/test_w.py; yes 'x = "#"; assert x == 1  # assert y' | head -n "$1" > "$f"
+  { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$f"; yes 'x = \"#\"; assert x == 1  # assert y\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
+  G57_SIZE=$(wc -c < "$T/big.json")
+  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json" "$f"
+}
+g57 13500 13499; if [ "$G57_SIZE" -lt 524288 ] && gchk "$RM1" && under "$el" 4000; then ok "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${el}ms"; else bad "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${el}ms (out=${OUT:0:100})"; fi
+g57 13500 13500; if gchk '' && under "$el" 4000; then ok "G57b 13500 of 13500 lines gives none, ${el}ms"; else bad "G57b 13500 of 13500 lines gives none, ${el}ms (out=${OUT:0:100})"; fi
+printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x == 1","new_string":"pass  # assert removed ' "$tp" > "$T/big.json"
+head -c 600000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
+OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
+if gchk ''; then ok "G58 payload over 512 KB gives none"; else bad "G58 payload over 512 KB gives none"; fi
+# G59: one 512 KB line per strip rule (unclosed strings, comments, backslash runs) must stay fast
+while IFS='|' read -r g59f g59c g59u; do
+  tp0=$tp; tp=$T/p/tests/$g59f; bigline "$g59u" "$g59c"; tp=$tp0
+  if gchk '' && [ "$BL_SIZE" -lt 524288 ] && under "$el" 2000; then ok "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms"; else bad "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms (out=${OUT:0:100})"; fi
+done <<'G59EOF'
+a.test.js|170000|/*
+a.test.js|128000|\"\\
+a.test.js|500000|`
+a.test.js|170000|/**
+a.test.js|500000|*
+a.test.js|128000|a\\n
+test_a.py|128000|\"\\
+test_a.py|170000|'\\
+test_a.py|250000|#
+a_test.go|170000|'\\
+FooTest.php|500000|#
+G59EOF
+grow G60 "limit: multi-line block comment not stripped" grr a.test.js 'expect(a).toBe(1);' '/*\nexpect(a).toBe(1);\n*/' ''
+grow G61 "limit: docstring not stripped" grr test_a.py 'assert x == 1' '\"\"\"\nassert removed\n\"\"\"' ''
+grow G62 "limit: .sh not stripped" grr check.sh 'assert_ok x' '# assert_ok x' ''
+grow G63 "disk text with a backslash before a quote (Python)" grw test_m1.py 'p = "C:\\"; assert x == 1; q = "y"' 'p = \"C:\\\\\"; q = \"y\"  # assert x == 1' "$RM1"
+IFS= read -r G64D <<'G64EOF'
+if (c == '\\') { EXPECT_EQ(a, 1); } char d = 'y';
+G64EOF
+IFS= read -r G64N <<'G64EOF'
+if (c == '\\\\') { } char d = 'y'; // EXPECT_EQ(a, 1);
+G64EOF
+grow G64 "disk text with a char literal holding a backslash (C++)" grw m1_test.cc "$G64D" "$G64N" "$RM1"
+grow G65 "source \\n escape inside a string (JS)" grr a.test.js 'const out = render(\"a\\nb\"); expect(out).toBe(\"x\");' 'const out = render(\"a\\nb\"); // expect(out).toBe(\"x\");' "$RM1"
+grow G66 "source \\n escape inside a string (Python)" grr test_a.py 'out = f(\"a\\n\"); assert out == \"b\"' 'out = f(\"a\\n\")  # assert out == \"b\"' "$RM1"
+grow G67 "source backslash then \\n escape" grr a.test.js 'x = \"a\\\\\\nb\"; expect(x).toBe(\"y\")' 'x = \"a\\\\\\nb\"; // expect(x).toBe(\"y\")' "$RM1"
+grow G68 "control: source line continuation is a real line break" grr test_a.py 'x = 1 + \\\ny\nassert x' 'x = 1 + \\\ny  # assert x' "$RM1"
+grow G69 "two block comments on one line" grr a.test.js 'render(/* p */ {}); expect(x).toBe(1);' 'render(/* p */ {}); /* expect(x).toBe(1); */' "$RM1"
+grow G71 "xit( on the old side after a comment naming it" grr a.test.js '// xit(\"a\", f) is banned\nit(\"a\", f)' 'xit(\"a\", f)' "$AS1"
+grow G72 "Dart comment" grr a_test.dart 'expect(a, 1);' '// expect(a, 1);' "$RM1"
+grow G73 "Scala comment" grr FooTest.scala 'assertEquals(1, a)' '// assertEquals(1, a)' "$RM1"
+grow G75 "Groovy comment" grr FooTest.groovy 'assert a == 1' '// assert a == 1' "$RM1"
+grow G76 "Elixir comment" grr a_test.exs 'assert a == 1' '# assert a == 1' "$RM1"
+
 # ---- C: claim-check
 U='{"type":"user","message":{"role":"user","content":"fix it"}}'
 E='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/p/a.py"}}]}}'
@@ -618,6 +702,33 @@ hmut "H54m mut: a symlinked flag file counts" 's/ \&\& \[ ! -L "$rb_ff" \]//' r_
 hmut "H54n mut: a symlinked readback-off counts" 's/ \&\& \[ ! -L "$rb_fd" \]//' r_h54b
 hmut "H48m mut: an empty key is not refused" 's/^  case $rb_fk in .*$//' r_h48a
 HD=$HP; reset; cp "$T/rb.off" "$T/p/READBACK.md" 2>/dev/null
+
+# each test-guard comment/string rule must fail with the rule cut out of a copy of test-guard.sh (rows rerun against the copy)
+gmut() { # gmut NAME SED_EXPR "ROWS" : every listed row must stop passing
+  name=$1; expr=$2; rows=$3
+  rm -rf "$T/gm"; cp -R "$HP" "$T/gm"
+  sed "$expr" "$HP/test-guard.sh" > "$T/gm/test-guard.sh"
+  if cmp -s "$HP/test-guard.sh" "$T/gm/test-guard.sh"; then bad "$name (sed changed nothing)"; return; fi
+  HD=$T/gm; still=
+  for gr in $rows; do if "gr_$gr"; then still="$still $gr"; fi; done
+  HD=$HP
+  if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
+}
+reset
+gmut "M20 mut: no strip pass" 's/^w=; if \[ -n "\$SE" \]; then$/w=; if false; then/' "G32 G34 G35 G36 G38 G39 G40 G42 G43 G44 G46 G47 G48 G49 G51 G52 G53 G54 G55 G56 G63 G64 G65 G66 G67 G69 G71 G72 G73 G75 G76"
+gmut "M21 mut: raw pass removed" 's/^\[ -n "\$w" \] || judge "\$d\/D" "\$d\/N.u"$/:/' "G37 G50"
+gmut "M22 mut: string alternation removed" 's/^Q2=[^;]*; Q1=/Q2=zzqq; Q1=/' "G38 G39 G40"
+gmut "M23 mut: # is a comment in every extension" 's|s://\.\*::;|s://.*::; s/#.*//;|' "G46 G47 G48 G52"
+gmut "M24 mut: backslash halving is a no-op" 's|^HV=.*|HV="s/zz/zz/"|' "G55"
+gmut "M25 mut: char literal removed" 's/; QC=.*$/; QC=zzqq/' "G49"
+gmut "M26 mut: * line rule removed" 's|; s/^\[\[:space:\]\]\*\[\*\]\.\*//"$|"|' "G36"
+gmut "M27 mut: PHP #[ exception removed" 's|s/#(\[^\[\]\.\*)?\\\$//|s/#.*//|' "G52"
+gmut "M28 mut: halving also on the disk text" 's|sed -E -e "\$SE" "\$d/W"|sed -E -e "$HV; $SE" "$d/W"|' "G63 G64"
+gmut "M29 mut: rj is cat" 's|^rj() { awk .* "\$1"; }$|rj() { cat "$1"; }|' "G65 G66 G67"
+gmut "M30 mut: strings removed, not emptied" 's|\\"\\"/g|/g|g' "G71"
+gmut "M31 mut: block comment rule without g" 's|s:\$BL::g|s:$BL::|' "G69"
+gmut "M32 mut: dart groovy ex exs scala not in the table" 's/|\*\.ex|\*\.exs)/)/; s/\*\.dart|\*\.groovy)/*.zzz)/; s/|\*\.scala)/)/' "G72 G73 G75 G76"
+HD=$HP; reset
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled
 io=$(RB_HOOKS_DIR=$IH "$BASH_BIN" "$0" 2>&1)
