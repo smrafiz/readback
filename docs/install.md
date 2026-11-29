@@ -61,6 +61,15 @@ cd your-project
 
 Automatic install works for Claude Code only. For agents that read `AGENTS.md`, run `install.sh --agents` to also copy the skills to `.agents/skills`. Then paste `rules/readback.md` into your `AGENTS.md` or the tool's persistent instructions.
 
+## Check the rule loaded
+
+Start a new session and ask:
+
+```
+> Quote the first line of the readback rule.
+# Readback workflow
+```
+
 ## Example: readback-init on a small pnpm repo
 
 This is a model's draft on a small fixture repo (`package.json` with `"test": "vitest run"`, `pnpm-lock.yaml`, `.github/workflows/ci.yml` running `pnpm test`, folders `src/auth` and `docs`). It follows [skills/readback-init](../skills/readback-init/SKILL.md). It is not a measured result, and no command from the fixture was run. The Tier map cell holds only the strict form the tier script parses. Its source (the directory listing) goes in a separate Source column, which this excerpt leaves out.
