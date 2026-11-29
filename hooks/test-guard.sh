@@ -48,23 +48,47 @@ d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d
 trap 'rm -rf "$d"' EXIT
 : > "$d/D"; : > "$d/O"; : > "$d/N"
 stream | RB_D="$d" awk '/^@@RB-[DON]@@$/ { f = ENVIRON["RB_D"] "/" substr($0, 6, 1); next } f != "" { print > f }'
-sed -e 's/\\[tr]/ /g' -e 's/\\"/"/g' "$d/O" >> "$d/D" 2>/dev/null # old = disk + old strings
+cp "$d/D" "$d/W" 2>/dev/null # W = disk text only (raw source, not JSON-escaped)
+sed -e 's/\\[tr]/ /g' -e 's/\\"/"/g' "$d/O" > "$d/O.u" 2>/dev/null; cat "$d/O.u" >> "$d/D" # old = disk + old strings
 sed -e 's/\\[tr]/ /g' -e 's/\\"/"/g' "$d/N" > "$d/N.u" 2>/dev/null
 # cnt REGEX FILE [PREFILTER] : the cheap grep -q (a superset of REGEX) skips the -o pass when nothing can match
 cnt() { if [ -n "${3:-}" ]; then grep -aqE "$3" "$2" 2>/dev/null || { echo 0; return; }; fi; grep -aoE "$1" "$2" 2>/dev/null | wc -l | tr -d ' '; }
 PS='kip|nly\(|it\(|describe\(|test\(|gnore|Disabled|markTest'; PL='ruthy|efined|True|\(true|NotNull'
-set --
+judge() { # judge OLDFILE NEWFILE : sets w
+oF=$1; nF=$2; set --
 for k in A S L X; do
   case $k in A) R=$A; P= ;; S) R=$S; P=$PS ;; L) R=$L; P=$PL ;; X) R=$X; P= ;; esac
-  o=$(cnt "$R" "$d/D" "$P"); n=$(cnt "$R" "$d/N.u" "$P")
-  if [ $k = S ]; then o=$((o + $(cnt "$SX" "$d/D" "$PS"))); n=$((n + $(cnt "$SX" "$d/N.u" "$PS"))); fi
+  o=$(cnt "$R" "$oF" "$P"); n=$(cnt "$R" "$nF" "$P")
+  if [ $k = S ]; then o=$((o + $(cnt "$SX" "$oF" "$PS"))); n=$((n + $(cnt "$SX" "$nF" "$PS"))); fi
   set -- "$@" "$o" "$n"
 done
-[ $# -eq 8 ] || exit 0
+[ $# -eq 8 ] || { w=; return; }
 ao=$1; an=$2; so=$3; sn=$4; lo=$5; ln=$6; xo=$7; xn=$8
 if [ "$an" -lt "$ao" ]; then w="removes $((ao-an)) assertion(s)"
 elif [ "$sn" -gt "$so" ]; then w="adds $((sn-so)) skip marker(s)"
 elif [ "$ln" -gt "$lo" ] && [ "$xn" -lt "$xo" ]; then w="loosens $((ln-lo)) assertion(s)"
-else exit 0; fi
+else w=; fi
+}
+# strip copy: string literals become "", comments are removed, by file type; one sed pass per file (linear)
+Q2='"([^"\\]|\\.)*"'; Q1="'([^'\\\\]|\\\\.)*'"; QB='`[^`]*`'; QC="'(\\\\.[^']*|[^'\\\\])'"
+BL='/\*([^*]|\*+[^*/])*\*+/'; CC="s:$BL::g; s://.*::; s/^[[:space:]]*[*].*//"
+case $(printf '%s' "$fp" | tr 'A-Z' 'a-z') in
+  *.py|*.rb|*.ex|*.exs) SE="s/$Q2|$Q1/\"\"/g; s/#.*//" ;;
+  *.php) SE="s/$Q2|$Q1/\"\"/g; s/#([^[].*)?\$//; $CC" ;;
+  *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|*.mts|*.cts) SE="s/$Q2|$Q1|$QB/\"\"/g; $CC" ;;
+  *.dart|*.groovy) SE="s/$Q2|$Q1/\"\"/g; $CC" ;;
+  *.go) SE="s/$Q2|$QB|$QC/\"\"/g; $CC" ;;
+  *.rs|*.java|*.kt|*.kts|*.swift|*.c|*.cc|*.cpp|*.cxx|*.h|*.hpp|*.scala) SE="s/$Q2|$QC/\"\"/g; $CC" ;;
+  *) SE= ;;
+esac
+# rj : undo the JSON "\\n" split (a line ending in an odd backslash run was cut at a source \n escape); no regex, linear
+rj() { awk '{ i = length($0); n = 0; while (i > 0 && substr($0, i, 1) == "\\") { n++; i-- } if (n % 2) printf "%s\\n", $0; else print }' "$1"; }
+HV='s/\\\\/\\/g'
+w=; if [ -n "$SE" ]; then
+  { sed -E -e "$SE" "$d/W" && rj "$d/O.u" | sed -E -e "$HV; $SE"; } > "$d/D.s" 2>/dev/null &&
+  rj "$d/N.u" | sed -E -e "$HV; $SE" > "$d/N.s" 2>/dev/null && { { cmp -s "$d/D" "$d/D.s" && cmp -s "$d/N.u" "$d/N.s"; } || judge "$d/D.s" "$d/N.s"; } # same text: one pass is enough
+fi
+[ -n "$w" ] || judge "$d/D" "$d/N.u"
+[ -n "$w" ] || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this edit to %s %s. Tests are the contract: confirm only if a person asked for this test change."}}\n' "${fp##*/}" "$w"
 exit 0
