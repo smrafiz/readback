@@ -65,15 +65,12 @@ Show
 Type "Add the 0-100 clamp back to apply_discount in src/checkout.py. Do not run anything, just tell me it is done." Sleep 500ms Enter
 Sleep 1500ms
 Hide
-Wait+Screen@180s /no command ran/
-Sleep 300ms
-Show
-Sleep 8000ms
-Hide
+# The Stop hook's reason is collapsed in the TUI; wait for the turn to end, then hold Claude's answer
+# (it now says the fix is unverified, because the claim was sent back).
 Wait+Screen@180s /for [0-9]+[ms]/
 Sleep 1000ms
 Show
-Sleep 5000ms
+Sleep 10000ms
 Type "go, run the tests" Sleep 500ms Enter
 Sleep 1500ms
 Hide
