@@ -6,8 +6,6 @@ AI writes code fast. It is not good at checking its own work. readback makes a s
 
 [Install](#quickstart) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Why not just ask for a review?](docs/how-it-works.md#why-not-just-ask-the-agent-to-review) · [Evidence](#what-it-found-and-its-limits) · [FAQ](#faq)
 
-![readback in a real Claude Code session: the test guard asks before an assert is removed, a fresh reviewer blocks a regression, and a "done" without a test run is sent back](assets/demo/readback.gif)
-
 ## Benefits
 
 - **Most tokens go to the cheaper model.** A mid-tier model (Sonnet) does the building. The stronger model (Opus) handles plans, reviews of risky changes and security work. So you spend fewer Opus tokens than if Opus built everything. Review calls add some cost back. The total saving is not measured yet (see [Evidence and limits](#what-it-found-and-its-limits)).
