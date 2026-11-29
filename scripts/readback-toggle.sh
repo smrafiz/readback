@@ -55,6 +55,18 @@ write_flag() {
 }
 # not_through_link : never write or remove through a symlinked flag directory
 not_through_link() { [ ! -L "$D" ] || die "$D is a symlink: refusing to use it"; }
+# proj_info : the root the flag is keyed to, and the nearest parent that also has READBACK.md (hooks started there check that parent)
+proj_info() {
+  echo "project: $ROOT"
+  pp=${ROOT%/*}
+  while [ -n "$pp" ]; do
+    if [ -f "$pp/READBACK.md" ]; then
+      echo "warning: $pp also has READBACK.md. If Claude Code was started there, run /readback-off from $pp."
+      break
+    fi
+    pp=${pp%/*}
+  done
+}
 # not_odd FILE : a flag path that exists must be a plain file
 not_odd() { [ ! -e "$1" ] && [ ! -L "$1" ] || plain "$1" || die "flag is not a regular file: $1"; }
 
@@ -70,9 +82,10 @@ case $cmd in
     else
       [ -n "$KEY" ] || die "cannot compute the project key: cksum not found or printed nothing; nothing written"
       not_odd "$F"
-      if plain "$F" && [ "$(first_line "$F")" = "$ROOT" ]; then echo "readback: already OFF (this project)"; exit 0; fi
+      if plain "$F" && [ "$(first_line "$F")" = "$ROOT" ]; then echo "readback: already OFF (this project)"; proj_info; exit 0; fi
       write_flag "$F" "$ROOT"
       echo "readback: OFF (this project)"
+      proj_info
     fi
     echo "state: $D"
     ;;
@@ -80,8 +93,11 @@ case $cmd in
     not_through_link
     if [ $glob = 1 ]; then
       not_odd "$G"
-      if plain "$G"; then rm -f "$G" 2>/dev/null || die "cannot remove $G"; echo "readback: ON (all projects)"
-      else echo "readback: already ON (all projects)"; fi
+      if plain "$G"; then rm -f "$G" 2>/dev/null || die "cannot remove $G"; msg="readback: ON (all projects)"
+      else msg="readback: already ON (all projects)"; fi
+      if [ -n "$KEY" ] && plain "$F" && [ "$(first_line "$F")" = "$ROOT" ]; then
+        echo "readback: still OFF (this project flag is set): run /readback-on"
+      else echo "$msg"; fi
       exit 0
     fi
     [ -z "$KEY" ] || not_odd "$F"
@@ -95,7 +111,8 @@ case $cmd in
       rm -f "$f" 2>/dev/null || die "cannot remove $f"
       n=$((n+1))
     done
-    if [ $n -gt 0 ]; then echo "readback: ON (this project)"; else echo "readback: already ON (this project)"; fi
+    if plain "$G"; then echo "readback: still OFF (all projects flag is set): run /readback-on --global"
+    elif [ $n -gt 0 ]; then echo "readback: ON (this project)"; else echo "readback: already ON (this project)"; fi
     ;;
   status)
     st_proj=; st_glob=; notes=

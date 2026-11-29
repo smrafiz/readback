@@ -89,6 +89,11 @@ r_t22() { fresh; tg off; [ "$(ls -l "$TG" | cut -c1-4)" = "-rwx" ] && [ ! -e "$P
 sub" ]; }
 r_t23() { fresh; mkproj "$T/p3"; p3=$(phys "$T/p3"); mkdir -p "$p3/in/deep"; mkdir -p "$CF/readback-off"; printf '%s\n' "$p3/in" > "$CF/readback-off/p-1"; CWD=$p3/in/deep; tg on; [ $RC = 0 ] && [ ! -e "$CF/readback-off/p-1" ]; }
 r_t24() { command -v dash >/dev/null 2>&1 || return 0; fresh; OUT=$(cd "$P" && env -u CLAUDE_PROJECT_DIR HOME="$HM" CLAUDE_CONFIG_DIR="$CF" dash "$TG" status 2>&1); [ $? = 0 ] && has "readback:"; }
+r_s1a() { fresh; tg off --global; tg on; o=$OUT; r=$RC; tg status; [ $r = 0 ] && [ "$o" = "readback: still OFF (all projects flag is set): run /readback-on --global" ] && has "readback: OFF (all projects)" && [ -f "$CF/readback-off/global" ]; }
+r_s1b() { fresh; tg off; tg off --global; tg on --global; [ $RC = 0 ] && [ "$OUT" = "readback: still OFF (this project flag is set): run /readback-on" ] && [ "$(nflags)" = 1 ] && [ ! -e "$CF/readback-off/global" ]; }
+r_s2a() { fresh; mkproj "$P/pkg"; pk=$(phys "$P/pkg"); CWD=$pk; tg off; r=$RC; o=$OUT; rm -rf "$P/pkg"
+  [ $r = 0 ] && case $o in *"project: $pk"*"warning: $P also has READBACK.md. If Claude Code was started there, run /readback-off from $P."*) true ;; *) false ;; esac; }
+r_s2b() { fresh; tg off; [ $RC = 0 ] && has "project: $P" && ! has "warning:"; }
 
 yr "T1 off: one flag file with the project path, nothing created in the project" r_t1
 yr "T2 off twice: already OFF, one file" r_t2
@@ -121,6 +126,10 @@ yr "T21 off --global warns about running sessions" r_t21
 yr "T22 the script is executable and writes nothing in the project" r_t22
 yr "T23 on removes a flag stored for a parent of the current directory" r_t23
 yr "T24 status runs under dash without crashing (skipped when dash is missing)" r_t24
+yr "S1a global off, project on: still OFF (all projects) line, status still OFF, flag kept" r_s1a
+yr "S1b project off + global off, on --global: still OFF (this project) line, project flag kept" r_s1b
+yr "S2a nested READBACK.md: off prints project: and warns naming the parent" r_s2a
+yr "S2b off without a parent READBACK.md: project line, no warning" r_s2b
 
 # each rule must fail with its line cut out: a copy of scripts/ and hooks/ with one edit
 MR=$T/mut; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/scripts" "$ROOT/hooks" "$MR/"
@@ -141,6 +150,10 @@ tmut "X6 mut: already OFF is not detected" 's/if plain "$F" && \[ "$(first_line 
 tmut "X7 mut: global warning dropped" 's/^      echo "this also silences.*$//' r_t21
 tmut "X8 mut: no parent scan" 's/case "$PWD\/" in "$p"\/\*) ;; \*) continue ;; esac/continue/' r_t23
 [ "$(id -u)" = 0 ] || tmut "X9 mut: no config dir not refused" 's/^\[ -n "$CFG" \] || die .*$//' r_t12
+tmut "X10 mut: on ignores the global flag" 's/^    if plain "$G"; then echo "readback: still OFF.*$/    if false; then :/' r_s1a
+tmut "X11 mut: on --global ignores the project flag" 's/^      if \[ -n "$KEY" \] && plain "$F" && .*$/      if false; then/' r_s1b
+tmut "X12 mut: no parent warning" 's/^    if \[ -f "$pp\/READBACK.md" \]; then$/    if false; then/' r_s2a
+tmut "X13 mut: no project line" 's/^  echo "project: $ROOT"$/  :/' r_s2b
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
