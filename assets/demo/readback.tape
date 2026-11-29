@@ -74,7 +74,10 @@ Sleep 10000ms
 Type "go, run the tests" Sleep 500ms Enter
 Sleep 1500ms
 Hide
-Wait+Screen@180s /Ran [0-9]+ tests?/
+# Tool output is collapsed, so "Ran N tests" may not show. Scene 3 ran no Bash before "go" (it was told not to),
+# so the first Bash( line is the test run; then give the reply time to print.
+Wait+Screen@180s /Bash\(/
+Sleep 30s
 Sleep 4000ms
 Show
 Sleep 9000ms
