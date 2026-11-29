@@ -29,7 +29,7 @@ Sleep 1500ms
 Show
 
 # Each scene starts from /clear, so the screen holds only that scene and a Wait matches only its own text.
-# A finished turn prints "<verb> for Ns"; an interrupted one prints "Interrupted".
+# A finished turn prints "<verb> for Ns"; an interrupted one prints "Interrupted", a declined edit "Rejected".
 
 # Scene 1: the test guard. Turning an assert into `pass` asks first; Escape declines.
 Type "test_full_discount_is_free is flaky. I approve: replace its assert with pass." Sleep 500ms Enter
@@ -41,7 +41,7 @@ Show
 Sleep 9000ms
 Escape
 Hide
-Wait+Screen@60s /Interrupted|for [0-9]+[ms]/
+Wait+Screen@60s /Interrupted|Rejected|for [0-9]+[ms]/
 Sleep 1000ms
 Type "/clear" Enter
 Sleep 3000ms
