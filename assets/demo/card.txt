@@ -1,0 +1,23 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+        [1;38;5;141mreadback[0m  a fresh reviewer for every AI change: tier, plan, build, gates, review
+        [2mgithub.com/smrafiz/readback[0m
+
+
+        [1;38;5;214mClaude Supercharger[0m  the status line and safety guards at the bottom of this session
+        [2mgithub.com/smrafiz/claude-supercharger[0m
+
+
+        Use both: readback decides what gets checked; Supercharger keeps the session safe and cheap.

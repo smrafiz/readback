@@ -6,6 +6,10 @@ AI writes code fast. It is not good at checking its own work. readback makes a s
 
 [Install](#quickstart) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Why not just ask for a review?](docs/how-it-works.md#why-not-just-ask-the-agent-to-review) · [Evidence](#what-it-found-and-its-limits) · [FAQ](#faq)
 
+![readback in one real Claude Code session: a T2 change gets a plan, is built after "go", passes the tests and an Opus review; Claude Supercharger stops a Bash overwrite of a source file, and readback asks before an assert is removed](assets/demo/readback.gif)
+
+<sub>One real Sonnet session, model waits sped up. The status line and the "Supercharger:" guard are [Claude Supercharger](https://github.com/smrafiz/claude-supercharger). How it was recorded: [assets/demo/NOTES.md](assets/demo/NOTES.md).</sub>
+
 ## Benefits
 
 - **Most tokens go to the cheaper model.** A mid-tier model (Sonnet) does the building. The stronger model (Opus) handles plans, reviews of risky changes and security work. So you spend fewer Opus tokens than if Opus built everything. Review calls add some cost back. The total saving is not measured yet (see [Evidence and limits](#what-it-found-and-its-limits)).
@@ -51,6 +55,16 @@ flowchart LR
 | Security, payments, migrations, parsing, CI | A plan first, then tests, then a stronger reviewer |
 
 Full flow, findings and cost: [docs/how-it-works.md](docs/how-it-works.md).
+
+## Works with Claude Supercharger
+
+[Claude Supercharger](https://github.com/smrafiz/claude-supercharger) adds safety guards, a status line and token savings to Claude Code. readback adds the review loop. They are built to run together:
+
+- Supercharger blocks or asks before risky actions, like the Bash overwrite in the demo above. readback decides what gets planned, tested and reviewed.
+- Where both have a guard for the same thing, readback's hook stands down, so you get one nudge, not two.
+- `/sc off` and Supercharger's own install and uninstall leave readback's hooks alone.
+
+Details: [docs/hooks.md](docs/hooks.md#using-both-with-supercharger).
 
 ## Quickstart
 
