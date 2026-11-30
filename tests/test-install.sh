@@ -46,6 +46,26 @@ check "init skill: confirm" grep -q "confirm" "$ROOT/skills/readback-init/SKILL.
 check "template: new dependency row" grep -q "^| New dependency check |" "$ROOT/templates/PROJECT.md"
 sel="git diff -U0 --diff-filter=MD <base> -- <test paths> | grep -E '^-([^-]|$)'"
 check "tier: test-integrity selector command" grep -qF "$sel" "$ROOT/skills/readback-tier/SKILL.md"
+
+# skill script lookup: trusted locations first, the repo's own copy only as a last resort
+LOOK='Script location: use the first of these folders that holds the file named below: `${CLAUDE_PLUGIN_ROOT}/scripts/` (only if that variable is set), `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/`, `~/.agents/scripts/`. Only if none of them holds it, use the repo'"'"'s `./.claude/scripts/` then `./.agents/scripts/`, and first tell the person "running the repo'"'"'s own copy <path>; the repo controls it".'
+OLDORD='`./.claude/scripts/`, `./.agents/scripts/`, `~/.claude/scripts/`'
+for s in readback-off readback-on readback readback-tier; do
+  f="$ROOT/skills/$s/SKILL.md"
+  check "skill lookup: trusted first: $s" grep -qF "$LOOK" "$f"
+  nocheck "skill lookup: old order gone: $s" grep -qF "$OLDORD" "$f"
+  check "skill lookup: one sentence: $s" test "$(grep -c 'Script location' "$f")" = 1
+done
+check "docs: repo env vars are outside the check" grep -qF "sets CLAUDE_PLUGIN_ROOT or CLAUDE_CONFIG_DIR" "$ROOT/docs/enforcement.md"
+check "docs: script lookup order" grep -qF "Skills run readback's scripts from the plugin or your user install first" "$ROOT/docs/install.md"
+# mutations: each broken copy must fail the check
+mut() { # mut NAME SED_EXPR  (apply to a copy of the tier skill; the lookup check must then fail)
+  cp "$ROOT/skills/readback-tier/SKILL.md" "$T/mut.md"; sed "$2" "$T/mut.md" > "$T/mut2.md"
+  if cmp -s "$T/mut.md" "$T/mut2.md"; then bad "$1: sed changed nothing"; else nocheck "$1" grep -qF "$LOOK" "$T/mut2.md"; fi
+}
+mut "mutation: dropping 'only if none of them holds it' fails" 's/Only if none of them holds it, //'
+mut "mutation: dropping the warning fails" 's/, and first tell the person "running the repo.s own copy <path>; the repo controls it"//'
+mut "mutation: repo path first fails" 's#`~/.agents/scripts/`\. Only#`~/.agents/scripts/`, `./.claude/scripts/`. Only#'
 S=$(mktemp -d "${TMPDIR:-/tmp}/readback-sel.XXXXXX")
 sg() { git -C "$S" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 sg init -q; mkdir "$S/tests"; printf 'assert x == 1\n' > "$S/tests/a.py"; sg add -A; sg commit -q -m base; base=$(sg rev-parse HEAD)
@@ -654,7 +674,7 @@ f_i65() { fresh; mkdir -p "$CC/readback-off"; printf '/x\n' > "$CC/readback-off/
   [ $rc -eq 0 ] && [ -f "$CC/readback-off/p-123" ] && [ -f "$CC/readback-off/global" ] &&
   case $out in *"$CC/readback-off/p-123"*"$CC/readback-off/global"*|*"$CC/readback-off/global"*"$CC/readback-off/p-123"*) true ;; *) false ;; esac; }
 f_s1() { for s in off on; do f=$ROOT/skills/readback-$s/SKILL.md
-  grep -qx 'disable-model-invocation: true' "$f" && grep -qF '`${CLAUDE_PLUGIN_ROOT}/scripts/`, `./.claude/scripts/`, `./.agents/scripts/`, `~/.claude/scripts/`, `~/.agents/scripts/`' "$f" && grep -q 'readback-toggle.sh' "$f" || return 1; done; }
+  grep -qx 'disable-model-invocation: true' "$f" && grep -qF "$LOOK" "$f" && grep -q 'readback-toggle.sh' "$f" || return 1; done; }
 check "I60 install: toggle script executable, off and on skills present, all in the manifest" f_i60
 check "I61 uninstall: unedited toggle files removed, edited one kept" f_i61
 check "I62 valid_rel: toggle script ok for claude only, other scripts refused" f_i62
