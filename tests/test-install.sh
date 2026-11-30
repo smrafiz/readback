@@ -47,8 +47,9 @@ check "template: new dependency row" grep -q "^| New dependency check |" "$ROOT/
 sel="git diff -U0 --diff-filter=MD <base> -- <test paths> | grep -E '^-([^-]|$)'"
 check "tier: test-integrity selector command" grep -qF "$sel" "$ROOT/skills/readback-tier/SKILL.md"
 
-# skill script lookup: trusted locations first, the repo's own copy only as a last resort
-LOOK='Script location: use the first of these folders that holds the file named below: `${CLAUDE_PLUGIN_ROOT}/scripts/` (only if that variable is set), `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/`, `~/.agents/scripts/`. Only if none of them holds it, use the repo'"'"'s `./.claude/scripts/` then `./.agents/scripts/`, and first tell the person "running the repo'"'"'s own copy <path>; the repo controls it".'
+# skill script lookup: trusted locations first, the repo's own copy only as a last resort.
+# Claude Code fills in ${CLAUDE_PLUGIN_ROOT} when it loads a plugin skill but leaves it unset in the agent's shell, so the plugin folder takes no condition.
+LOOK='Script location: use the first of these folders that holds the file named below: `${CLAUDE_PLUGIN_ROOT}/scripts/` (skip this one only if it still starts with `$`: no plugin loaded), `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/`, `~/.agents/scripts/`. Only if none of them holds it, use the repo'"'"'s `./.claude/scripts/` then `./.agents/scripts/`, and first tell the person "running the repo'"'"'s own copy <path>; the repo controls it".'
 OLDORD='`./.claude/scripts/`, `./.agents/scripts/`, `~/.claude/scripts/`'
 for s in readback-off readback-on readback readback-tier; do
   f="$ROOT/skills/$s/SKILL.md"
@@ -66,6 +67,8 @@ mut() { # mut NAME SED_EXPR  (apply to a copy of the tier skill; the lookup chec
 mut "mutation: dropping 'only if none of them holds it' fails" 's/Only if none of them holds it, //'
 mut "mutation: dropping the warning fails" 's/, and first tell the person "running the repo.s own copy <path>; the repo controls it"//'
 mut "mutation: repo path first fails" 's#`~/.agents/scripts/`\. Only#`~/.agents/scripts/`, `./.claude/scripts/`. Only#'
+mut "mutation: plugin folder conditional on the shell variable fails" 's#(skip this one only if it still starts with `\$`: no plugin loaded)#(only if that variable is set)#'
+mut "mutation: no skip rule for an unfilled plugin folder fails" 's/ (skip this one only if it still starts with `\$`: no plugin loaded)//'
 S=$(mktemp -d "${TMPDIR:-/tmp}/readback-sel.XXXXXX")
 sg() { git -C "$S" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 sg init -q; mkdir "$S/tests"; printf 'assert x == 1\n' > "$S/tests/a.py"; sg add -A; sg commit -q -m base; base=$(sg rev-parse HEAD)
