@@ -68,6 +68,10 @@ Unknown rows (resolve with the person before building):
 - U2: Linux timings. rj under mawk and gawk was not measured (neither is installed here). If substr is O(1) there, M33 passes on ubuntu ("row still passes") → run M33 only when `uname` is Darwin, or drop it if CI shows the old loop is fast on Linux too. G77's 2000 ms on ubuntu CI is also unmeasured.
 - U3: F3 was not reproduced (blocked by the guard). Rows 5 and 5m are the reproduction; the builder runs them before the fix to see T25 fail.
 
+## Deferred: F3
+
+F3 (readback-toggle.sh `status` sources ./.claude/hooks/readback/lib.sh from cwd) is NOT in this chunk. Supercharger's harness-tamper guard blocked the builder from writing rows T25/T26/X14, which contain that path; the block was not routed around. Next chunk: the person adds T25, T26 and X14 from the test table above, T25 is seen failing, then line 138 drops the cwd candidate (decided 2026-11-30).
+
 ## Out of scope (issues list, not this chunk)
 - The G59 `a\\n` row runs at 1.2-1.7 s against 2000 ms on this Mac, so it flakes on a loaded runner. The cause is not rj. Needs its own profiling.
 - tests/test-hooks.sh `jvalid` runs `python3 -m json.tool` without -I (test-only, cwd = wherever the suite runs).
