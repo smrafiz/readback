@@ -280,7 +280,7 @@ mut "staged scan" 's/diff --cached -a /diff -a /' r_s1
 r_inst() { I=$T/inst$NR; NR=$((NR+1)); mkdir -p "$I/h"
   HOME=$I/h CLAUDE_CONFIG_DIR=$I/c "$BASH_BIN" "$ROOT/install.sh" --user --agents >/dev/null 2>&1
   cmp -s "$REAL" "$I/c/scripts/readback-tier.sh" && cmp -s "$REAL" "$I/h/.agents/scripts/readback-tier.sh" &&
-  grep -q '~/.claude/scripts' "$ROOT/skills/readback/SKILL.md" && grep -q '~/.agents/scripts' "$ROOT/skills/readback/SKILL.md" &&
+  grep -qF '.claude}/scripts/' "$ROOT/skills/readback/SKILL.md" && grep -q '~/.agents/scripts' "$ROOT/skills/readback/SKILL.md" &&
   mk && w src/a.js y && SCRIPT=$I/c/scripts/readback-tier.sh && run main && tier_is T1; }
 row "--user install puts the script where the skill looks, and it runs" r_inst
 SCRIPT=$REAL
