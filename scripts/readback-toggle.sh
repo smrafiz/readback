@@ -135,7 +135,7 @@ case $cmd in
     # the hooks' own view: sourced in a subshell, so a lib.sh that does not parse cannot stop this script
     reasons=; hookline="hooks: not found"
     for l in "$(dirname "$0")/lib.sh" "$(dirname "$0")/../hooks/lib.sh" "$(dirname "$0")/../hooks/readback/lib.sh" \
-             "$CFG/hooks/readback/lib.sh" ./.claude/hooks/readback/lib.sh; do
+             "$CFG/hooks/readback/lib.sh"; do
       [ -f "$l" ] && { lib=$l; break; }
     done
     if [ -n "${lib:-}" ]; then
