@@ -207,7 +207,7 @@ install_file() {
   elif [ $FORCE -eq 1 ]; then
     if [ $DRY -eq 1 ]; then say "would back up and replace  $dst"; return 0; fi
     bak=$dst.bak.$STAMP; n=0
-    while [ -e "$bak" ]; do n=$((n+1)); bak=$dst.bak.$STAMP.$n; done
+    while [ -e "$bak" ] || [ -L "$bak" ]; do n=$((n+1)); bak=$dst.bak.$STAMP.$n; done
     if cp "$dst" "$bak" && atomic_copy "$src" "$dst"; then
       say "replaced         $dst (backup: $bak)"
       record "$rn" "$rel"

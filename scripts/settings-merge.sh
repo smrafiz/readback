@@ -17,7 +17,7 @@ esac
 
 ENG=
 # probe by running it: the macOS python3 stub exists on PATH and fails
-if command -v python3 >/dev/null 2>&1 && python3 -c 'import json' >/dev/null 2>&1; then ENG=py
+if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import json' >/dev/null 2>&1; then ENG=py
 elif command -v jq >/dev/null 2>&1 && jq -n . >/dev/null 2>&1; then ENG=jq; fi
 
 if [ -z "$ENG" ]; then
@@ -160,7 +160,7 @@ while :; do
   fi
   if [ $exists -eq 1 ]; then
     bak=$f.bak.$(date +%Y%m%d%H%M%S); n=0
-    while [ -e "$bak" ]; do n=$((n+1)); bak=$f.bak.$(date +%Y%m%d%H%M%S).$n; done
+    while [ -e "$bak" ] || [ -L "$bak" ]; do n=$((n+1)); bak=$f.bak.$(date +%Y%m%d%H%M%S).$n; done
     cp -p "$f" "$bak" || { echo "settings-merge: cannot back up $f" >&2; exit 1; }
   fi
   mv -f "$TMP" "$f" || exit 1
