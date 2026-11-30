@@ -81,8 +81,8 @@ case $(printf '%s' "$fp" | tr 'A-Z' 'a-z') in
   *.rs|*.java|*.kt|*.kts|*.swift|*.c|*.cc|*.cpp|*.cxx|*.h|*.hpp|*.scala) SE="s/$Q2|$QC/\"\"/g; $CC" ;;
   *) SE= ;;
 esac
-# rj : undo the JSON "\\n" split (a line ending in an odd backslash run was cut at a source \n escape); no regex, linear
-rj() { awk '{ i = length($0); n = 0; while (i > 0 && substr($0, i, 1) == "\\") { n++; i-- } if (n % 2) printf "%s\\n", $0; else print }' "$1"; }
+# rj : undo the JSON "\\n" split (a line ending in an odd backslash run was cut at a source \n escape); BSD awk substr is O(length), so the run is read in 4096-char chunks
+rj() { awk '{ i = length($0); n = 0; while (i > 0) { k = (i > 4096) ? 4096 : i; t = substr($0, i - k + 1, k); j = k; while (j > 0 && substr(t, j, 1) == "\\") j--; n += k - j; i -= k; if (j > 0) break } if (n % 2) printf "%s\\n", $0; else print }' "$1"; }
 HV='s/\\\\/\\/g'
 w=; if [ -n "$SE" ]; then
   { sed -E -e "$SE" "$d/W" && rj "$d/O.u" | sed -E -e "$HV; $SE"; } > "$d/D.s" 2>/dev/null &&

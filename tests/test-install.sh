@@ -509,6 +509,26 @@ nocheck "I41 no python3 and no jq: nothing written" sh -c "test -e '$PP/.claude/
 nj=$(grep -c '"command"' "$ROOT/hooks/hooks.json"); ne=$(grep -c ' #readback"' "$T/expected-project.json")
 if [ "$nj" = "$ne" ] && [ "$nj" = 5 ]; then ok "I42 hooks.json and the fixture agree: five commands"; else bad "I42 hooks.json has $nj commands, fixture $ne"; fi
 
+# security-hardening: python probe isolated from the cwd, backups never written through dangling links
+stamp_at() { date -r "$1" +%Y%m%d%H%M%S 2>/dev/null || date -d "@$1" +%Y%m%d%H%M%S; }
+f_pyiso() { fresh; mkdir -p "$B/cwd"; printf 'open("%s/MARK","w")\n' "$B" > "$B/cwd/json.py"; printf '{}' > "$B/s.json"
+  out=$(cd "$B/cwd" && "$BASH_BIN" "$MS" check "$B/s.json" 2>/dev/null); rc=$?; [ $rc -eq 0 ] && [ "$out" = checked ] && [ ! -e "$B/MARK" ]; }
+nreg() { n=0; for f in "$@"; do [ -f "$f" ] && [ ! -L "$f" ] && n=$((n+1)); done; echo $n; }
+f_mbakln() { fresh; mkdir -p "$B/out"; printf '{"model":"x"}' > "$B/s.json"; t=$(date +%s)
+  for k in 0 1 2; do ln -s "$B/out/pwn$k" "$B/s.json.bak.$(stamp_at $((t+k)))"; done
+  out=$("$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' 2>/dev/null); rc=$?
+  [ $rc -eq 0 ] && [ "$out" = changed ] && [ -z "$(ls "$B/out")" ] && [ "$(nreg "$B"/s.json.bak.*)" = 1 ] || return 1
+  for f in "$B"/s.json.bak.*; do [ -f "$f" ] && [ ! -L "$f" ] && [ "$(cat "$f")" = '{"model":"x"}' ] && return 0; done; return 1; }
+f_ibakln() { fresh; mkdir -p "$B/out"; runi --project "$PP" >/dev/null 2>&1; r=$PP/.claude/rules/readback.md
+  echo edit >> "$r"; t=$(date +%s)
+  for k in 0 1 2; do ln -s "$B/out/pwn$k" "$r.bak.$(stamp_at $((t+k)))"; done
+  runi --project "$PP" --force >/dev/null 2>&1; [ -z "$(ls "$B/out")" ] && cmp -s "$r" "$ROOT/rules/readback.md" && [ "$(nreg "$r".bak.*)" = 1 ] || return 1
+  for f in "$r".bak.*; do [ -f "$f" ] && [ ! -L "$f" ] && grep -qx edit "$f" && return 0; done; return 1; }
+check "I66 settings-merge probe does not import json.py from the cwd" f_pyiso
+check "I67 settings-merge backup skips dangling .bak links" f_mbakln
+check "I68 --force backup skips dangling .bak links" f_ibakln
+check "docs: test-guard input cap in known limits" grep -qF 'Hook input over 512 KB (524288 bytes), such as a very large Write, is let through with no ask.' "$ROOT/docs/enforcement.md"
+
 # each rule must fail with its line cut out: install.sh and settings-merge.sh copied with one edit
 MR=$T/mutroot; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/hooks" "$ROOT/rules" "$ROOT/skills" "$ROOT/scripts" "$ROOT/templates" "$MR/"; cp "$ROOT/install.sh" "$MR/install.sh"
 imut() { # imut NAME FILE SED_EXPR ROW_FN
@@ -647,6 +667,9 @@ imut "X28 mut: toggle script not installed" install.sh 's|^    install_file clau
 imut "X29 mut: --agents gets the off and on skills" install.sh 's|^    case $1:$f in agents:.*$||' f_i64
 imut "X30 mut: uninstall lists no flags" install.sh 's|^  list_flags$||' f_i65
 imut "X31 mut: toggle script left 644" install.sh 's|chmod 755 "$tg"|chmod 644 "$tg"|' f_i60
+imut "X32 mut: probe without -I" scripts/settings-merge.sh 's/python3 -I -c/python3 -c/' f_pyiso
+imut "X33 mut: settings backup writes through a dangling link" scripts/settings-merge.sh 's/while \[ -e "$bak" \] || \[ -L "$bak" \]; do/while [ -e "$bak" ]; do/' f_mbakln
+imut "X34 mut: --force backup writes through a dangling link" install.sh 's/while \[ -e "$bak" \] || \[ -L "$bak" \]; do/while [ -e "$bak" ]; do/' f_ibakln
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

@@ -211,6 +211,29 @@ test_a.py|250000|#
 a_test.go|170000|'\\
 FooTest.php|500000|#
 G59EOF
+# G77: a 300 KB trailing backslash run in new_string must not make rj quadratic
+gr_G77() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x == 1","new_string":"' "$tp" > "$T/big.json"
+  yes '\\' | head -n 150000 | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
+  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+  gchk 'removes 1 assertion(s)' && under "$el" 2000; }
+if gr_G77; then ok "G77 300 KB trailing backslash run asks in under 2 s (${el}ms)"; else bad "G77 300 KB trailing backslash run asks in under 2 s (${el}ms rc=$RC out=${OUT:0:100})"; fi
+# G78: rj parity at the 4096-char chunk edges (N backslashes on one line: odd gets a literal \n appended, even a newline)
+eval "$(grep '^rj()' "$HD/test-guard.sh")"
+g78=1; for g78n in 4095 4096 4097 8192 8193; do
+  head -c "$g78n" /dev/zero | tr '\0' '\\' > "$T/g78"; printf '\n' >> "$T/g78"
+  g78e=$(( g78n % 2 ? g78n + 2 : g78n + 1 )); g78g=$(rj "$T/g78" | wc -c | tr -d ' ')
+  [ "$g78g" = "$g78e" ] || { g78=0; echo "  G78 N=$g78n got $g78g want $g78e"; }
+done; rm -f "$T/g78"
+if [ "$g78" = 1 ]; then ok "G78 rj parity at 4096-char chunk edges"; else bad "G78 rj parity at 4096-char chunk edges"; fi
+# G78b: a line longer than one chunk whose last chunk is not all backslashes: only the trailing run counts (1, odd: one more char than even)
+{ printf 'x\\'; head -c 4095 /dev/zero | tr '\0' a; printf '\\\n'; } > "$T/g78b"
+g78b=$(rj "$T/g78b" | wc -c | tr -d ' ')
+if [ "$g78b" = 4100 ]; then ok "G78b rj stops at the first chunk that is not all backslashes"; else bad "G78b rj stops at the first chunk that is not all backslashes (got $g78b want 4100)"; fi
+# M34: without that stop, G78b must fail (the earlier chunk's backslash would be counted too)
+m34=$(grep '^rj()' "$HD/test-guard.sh" | sed 's/; if (j > 0) break//; s/^rj()/rjm()/')
+if [ "$m34" = "$(grep '^rj()' "$HD/test-guard.sh" | sed 's/^rj()/rjm()/')" ]; then bad "M34 mut: rj without the chunk stop (sed changed nothing)"
+else eval "$m34"; [ "$(rjm "$T/g78b" | wc -c | tr -d ' ')" != 4100 ] && ok "M34 mut: rj without the chunk stop fails G78b" || bad "M34 mut: rj without the chunk stop still passes G78b"; fi
+rm -f "$T/g78b"
 grow G60 "limit: multi-line block comment not stripped" grr a.test.js 'expect(a).toBe(1);' '/*\nexpect(a).toBe(1);\n*/' ''
 grow G61 "limit: docstring not stripped" grr test_a.py 'assert x == 1' '\"\"\"\nassert removed\n\"\"\"' ''
 grow G62 "limit: .sh not stripped" grr check.sh 'assert_ok x' '# assert_ok x' ''
@@ -728,6 +751,7 @@ gmut "M29 mut: rj is cat" 's|^rj() { awk .* "\$1"; }$|rj() { cat "$1"; }|' "G65 
 gmut "M30 mut: strings removed, not emptied" 's|\\"\\"/g|/g|g' "G71"
 gmut "M31 mut: block comment rule without g" 's|s:\$BL::g|s:$BL::|' "G69"
 gmut "M32 mut: dart groovy ex exs scala not in the table" 's/|\*\.ex|\*\.exs)/)/; s/\*\.dart|\*\.groovy)/*.zzz)/; s/|\*\.scala)/)/' "G72 G73 G75 G76"
+[ "$(uname)" = Darwin ] && gmut "M33 mut: rj reads the run in one chunk" 's/k = (i > 4096) ? 4096 : i/k = i/' "G77" || echo "skip M33 (macOS only: BSD awk substr is O(n))"
 HD=$HP; reset
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled
