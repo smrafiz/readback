@@ -194,10 +194,11 @@ printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert 
 head -c 600000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
 OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
 if gchk ''; then ok "G58 payload over 512 KB gives none"; else bad "G58 payload over 512 KB gives none"; fi
-# G59: one 512 KB line per strip rule (unclosed strings, comments, backslash runs) must stay fast
+# G59: one 512 KB line per strip rule (unclosed strings, comments, backslash runs) must stay fast: under 3000 ms,
+# well inside the 5 s hook timeout (2000 ms flaked on macOS CI runners at 2.2-2.4 s; the cause is not rj)
 while IFS='|' read -r g59f g59c g59u; do
   tp0=$tp; tp=$T/p/tests/$g59f; bigline "$g59u" "$g59c"; tp=$tp0
-  if gchk '' && [ "$BL_SIZE" -lt 524288 ] && under "$el" 2000; then ok "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms"; else bad "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms (out=${OUT:0:100})"; fi
+  if gchk '' && [ "$BL_SIZE" -lt 524288 ] && under "$el" 3000; then ok "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms"; else bad "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms (out=${OUT:0:100})"; fi
 done <<'G59EOF'
 a.test.js|170000|/*
 a.test.js|128000|\"\\

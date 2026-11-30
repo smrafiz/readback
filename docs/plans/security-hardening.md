@@ -73,7 +73,7 @@ Unknown rows (resolve with the person before building):
 Merged as a3c6ac0 (PR #32): T25, T26 and X14 added, line 138 dropped the cwd candidate.
 
 ## Out of scope (issues list, not this chunk)
-- The G59 `a\\n` row runs at 1.2-1.7 s against 2000 ms on this Mac, so it flakes on a loaded runner. The cause is not rj. Needs its own profiling.
+- (Done 2026-11-30: G59's limit raised to 3000 ms after it failed CI twice at 2.2-2.4 s.) The G59 `a\\n` row runs at 1.2-1.7 s against 2000 ms on this Mac, so it flakes on a loaded runner. The cause is not rj. Needs its own profiling.
 - tests/test-hooks.sh `jvalid` runs `python3 -m json.tool` without -I (test-only, cwd = wherever the suite runs).
 - F2 residual: check-then-cp still has a race window against a process running at the same moment (a static hostile repo cannot race). `mktemp "$f.bak.XXXXXX"` would close it but changes the backup names users see (the timestamp is gone).
 - The review's optional doc gaps (sc_covers marker trust and the others) are not planned here.
