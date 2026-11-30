@@ -94,6 +94,16 @@ r_s1b() { fresh; tg off; tg off --global; tg on --global; [ $RC = 0 ] && [ "$OUT
 r_s2a() { fresh; mkproj "$P/pkg"; pk=$(phys "$P/pkg"); CWD=$pk; tg off; r=$RC; o=$OUT; rm -rf "$P/pkg"
   [ $r = 0 ] && case $o in *"project: $pk"*"warning: $P also has READBACK.md. If Claude Code was started there, run /readback-off from $P."*) true ;; *) false ;; esac; }
 r_s2b() { fresh; tg off; [ $RC = 0 ] && has "project: $P" && ! has "warning:"; }
+# T25: a copy of the toggle with no hooks beside it (plugin / --no-hooks layout); the project ships its own lib.sh
+r_t25() { fresh; mkdir -p "$CF/scripts"; cp "$TG" "$CF/scripts/readback-toggle.sh"; rm -f "$T/mark25"
+  p25=$T/p25; rm -rf "$p25"; mkproj "$p25"; mkdir -p "$p25/.claude/hooks/readback"; printf ': > "%s/mark25"\n' "$T" > "$p25/.claude/hooks/readback/lib.sh"
+  OUT=$(cd "$p25" && env -u CLAUDE_PROJECT_DIR HOME="$HM" CLAUDE_CONFIG_DIR="$CF" "$BASH_BIN" "$CF/scripts/readback-toggle.sh" status 2>&1); RC=$?
+  [ $RC = 0 ] && [ ! -e "$T/mark25" ] && has "hooks: not found"; }
+# T26: project install, toggle in .claude/scripts and hooks in .claude/hooks/readback: status still finds them
+r_t26() { fresh; p26=$T/p26; rm -rf "$p26"; mkproj "$p26"; p26=$(phys "$p26"); mkdir -p "$p26/.claude/scripts" "$p26/.claude/hooks/readback"
+  cp "$TG" "$p26/.claude/scripts/readback-toggle.sh"; cp "$ROOT/hooks/lib.sh" "$p26/.claude/hooks/readback/lib.sh"
+  OUT=$(cd "$p26" && env -u CLAUDE_PROJECT_DIR HOME="$HM" CLAUDE_CONFIG_DIR="$CF" "$BASH_BIN" "$p26/.claude/scripts/readback-toggle.sh" status 2>&1); RC=$?
+  [ $RC = 0 ] && has "hooks: $p26/.claude/scripts/../hooks/readback/lib.sh"; }
 
 yr "T1 off: one flag file with the project path, nothing created in the project" r_t1
 yr "T2 off twice: already OFF, one file" r_t2
@@ -130,6 +140,8 @@ yr "S1a global off, project on: still OFF (all projects) line, status still OFF,
 yr "S1b project off + global off, on --global: still OFF (this project) line, project flag kept" r_s1b
 yr "S2a nested READBACK.md: off prints project: and warns naming the parent" r_s2a
 yr "S2b off without a parent READBACK.md: project line, no warning" r_s2b
+yr "T25 status does not source lib.sh from the cwd" r_t25
+yr "T26 project install: status still finds its hooks" r_t26
 
 # each rule must fail with its line cut out: a copy of scripts/ and hooks/ with one edit
 MR=$T/mut; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/scripts" "$ROOT/hooks" "$MR/"
@@ -154,6 +166,7 @@ tmut "X10 mut: on ignores the global flag" 's/^    if plain "$G"; then echo "rea
 tmut "X11 mut: on --global ignores the project flag" 's/^      if \[ -n "$KEY" \] && plain "$F" && .*$/      if false; then/' r_s1b
 tmut "X12 mut: no parent warning" 's/^    if \[ -f "$pp\/READBACK.md" \]; then$/    if false; then/' r_s2a
 tmut "X13 mut: no project line" 's/^  echo "project: $ROOT"$/  :/' r_s2b
+tmut "X14 mut: cwd lib.sh candidate back" 's|"$CFG/hooks/readback/lib.sh"; do|"$CFG/hooks/readback/lib.sh" ./.claude/hooks/readback/lib.sh; do|' r_t25
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
