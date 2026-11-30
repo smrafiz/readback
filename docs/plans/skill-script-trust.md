@@ -5,7 +5,7 @@ Tier: T2 (which script decides the tier and the off switch; untrusted repo conte
 skills/readback-off/SKILL.md:11, skills/readback-on/SKILL.md:11, skills/readback/SKILL.md:12 and skills/readback-tier/SKILL.md:10 say "first that exists" from a list with `./.claude/scripts/` and `./.agents/scripts/` before `~/.claude/scripts/`. A cloned repo can ship `.claude/scripts/readback-tier.sh` that always prints T0, or a `readback-toggle.sh` that does anything; with no plugin it runs instead of the person's user copy.
 
 ## Decisions
-- Order: trusted first: `${CLAUDE_PLUGIN_ROOT}/scripts/` (only if set), `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/`, `~/.agents/scripts/`. The repo's `./.claude/scripts/` then `./.agents/scripts/` only when none of those exists.
+- Order: trusted first: `${CLAUDE_PLUGIN_ROOT}/scripts/` (filled in by Claude Code for a plugin; skipped when it still starts with `$`), `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/`, `~/.agents/scripts/`. The repo's `./.claude/scripts/` then `./.agents/scripts/` only when none of those exists.
 - The repo copy stays as a fallback: docs/install.md:51 tells teams to commit the `--project` install. In that setup the repo already supplies skills, hooks and settings.json, so it is the trust root anyway.
 - Rejected: a marker check. `.claude/hooks/readback/.installed` and `.claude/.readback-installed` live in the repo and can be forged; no trusted copy exists to compare against in the fallback case.
 - Behaviour change: with both a user and a project install, the user copy runs (same map, maybe another version). Documented.
@@ -14,7 +14,7 @@ skills/readback-off/SKILL.md:11, skills/readback-on/SKILL.md:11, skills/readback
 
 S:
 ```
-Script location: use the first of these folders that holds the file named below: `${CLAUDE_PLUGIN_ROOT}/scripts/` (only if that variable is set), `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/`, `~/.agents/scripts/`. Only if none of them holds it, use the repo's `./.claude/scripts/` then `./.agents/scripts/`, and first tell the person "running the repo's own copy <path>; the repo controls it".
+Script location: use the first of these folders that holds the file named below: `${CLAUDE_PLUGIN_ROOT}/scripts/` (skip this one only if it still starts with `$`: no plugin loaded), `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/`, `~/.agents/scripts/`. Only if none of them holds it, use the repo's `./.claude/scripts/` then `./.agents/scripts/`, and first tell the person "running the repo's own copy <path>; the repo controls it".
 ```
 
 ## Test table (tests/test-install.sh; `LOOK` holds S literally)
@@ -55,3 +55,6 @@ tests/test-tier.sh:283 (`r_inst`) greps `~/.claude/scripts`: change it to `-F '.
 - Q1: `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`, S says `~/.claude/scripts/`. Recommend `${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/` in S (r_inst grep changes in the same commit).
 - Q2: docs say repo-shipped skills of the same name are outside this fix? Recommend yes, after checking precedence live.
 - Q3: refuse the repo copy of readback-toggle.sh instead of warning? Recommend warn only (the `--project` team route needs it).
+
+## Follow-up (2026-11-30, after #33)
+Live probe: Claude Code fills in `${CLAUDE_PLUGIN_ROOT}` in plugin skill text at load, but the variable is empty in the agent's shell (`PR=[]`). "(only if that variable is set)" made the agent skip the plugin folder, so plugin-only users fell through to the repo copy or to nothing. The condition is removed. Outside a plugin the agent sees the literal text, which a shell would expand to `/scripts/` (a root-run container could hold that), so the sentence says, right after that folder, to skip it only when it still starts with `$` (placed there so the next `${CLAUDE_CONFIG_DIR...}` entry is not read as "the first one"). The rule names no variable, since Claude Code would fill that in too.
