@@ -158,36 +158,174 @@ rb_gates() {
     }'
 }
 
-# rb_segs CMD : sets RB_SEGS (one segment per command; leading env assignments dropped, then a copy with the launcher dropped too)
-# and RB_W (the text after the first " -- " of a segment led by an absolute path, plus a launcher-stripped copy). CMD is unescaped text, never run.
-rb_segs() {
-  rb_la='((npx|bunx|pnpm( exec)?|yarn|uv run|poetry run|python3? -m|bundle exec|time|env|timeout [0-9]+[smhd]?) )?'
-  RB_SEGS=$(printf '%s' "$1" | awk '{ gsub(/&&|;|\||\\n/, "\n"); print }' | sed -E 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//')
-  RB_SEGS=$(printf '%s\n%s\n' "$RB_SEGS" "$(printf '%s\n' "$RB_SEGS" | sed -E "s/^$rb_la//")")
-  # Hooks see commands rewritten by other hooks (e.g. `wrapper shrink -- npm test`): also try the text after the first " -- ".
-  # Only a segment whose first word is an absolute path (how rewriting hooks emit wrappers): `grep -- pytest f` is not one.
-  RB_W=$(printf '%s\n' "$RB_SEGS" | awk '/^["\047]?\// { i = index($0, " -- "); if (i) print substr($0, i + 4) }' | sed -E 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//')
-  RB_W=$(printf '%s\n%s\n' "$RB_W" "$(printf '%s\n' "$RB_W" | sed -E "s/^$rb_la//")") # kept apart: needs a word end (`-- jest.config.js` is not jest)
+# rb_scan CMD : one word on stdout for the still JSON-escaped command text CMD (never run): no (no gate command), ok (the gate's exit code is the command's),
+# unk (code unknown: pipe, trailing &, unbalanced quote...) or a mask label (`|| true`, `; echo`, `& wait`...). Gate rows come from RB_GT (cached).
+rb_scan() {
+  [ -n "${RB_GT+x}" ] || RB_GT=$(rb_gates)
+  C=$1 G=$RB_GT awk '
+function ex(t) { return t ~ /^exit( +([1-9][0-9]*|\$\?|"\$\?"))?$/ }
+function trim(t) { gsub(/^[ \t({]+/, "", t); gsub(/[ \t)}]+$/, "", t); return t }
+function lead(p) {
+  while (match(p, VA)) p = substr(p, RLENGTH + 1)
+  if (match(p, SD)) p = substr(p, RLENGTH + 1)
+  return p
+}
+function strip(p,   r) {
+  if (match(p, /^time( -p)? /)) return lead(substr(p, RLENGTH + 1))
+  if (match(p, /^env /)) { r = substr(p, 5); while (match(r, EO) || match(r, VA)) r = substr(r, RLENGTH + 1); return lead(r) }
+  if (match(p, TO)) return lead(substr(p, RLENGTH + 1))
+  if (match(p, LA)) return lead(substr(p, RLENGTH + 1))
+  return p
+}
+function mrow(p, wr,   f, j) {
+  f = p; gsub(/["\047]/, "", f)
+  if (!nr) return wr ? (f ~ FW) : (f ~ FB)
+  for (j = 1; j <= nr; j++) if (index(f " ", R[j] " ") == 1 || (R[j] !~ /[A-Za-z0-9_]$/ && index(f, R[j]) == 1)) return 1
+  return 0
+}
+function g1(p, wr,   r, y) {
+  gsub(/[ \t\n]+/, " ", p); p = lead(p)
+  for (r = 0; r < 4; r++) { if (mrow(p, wr)) return 1; y = strip(p); if (y == p) return 0; p = y }
+  return 0
+}
+function isg(p,   w, i) {
+  p = trim(p)
+  if (g1(p, 0)) return 1
+  if (p ~ /^["\047]?\//) { i = index(p, " -- "); if (i) w = substr(p, i + 4) }
+  return w != "" && g1(w, 1)
+}
+function push(sep,   t) {
+  t = cur; gsub(/[ \t\n(){}]+/, "", t)
+  if (t != "") { t = cur; gsub(/^[ \t\n]+|[ \t\n]+$/, "", t); np++; P[np] = t; SP[np] = lsep; A0[np] = d0; SB[np] = sb; lsep = sep }
+  else if (sep != "" && cur ~ /[)}]/) lsep = sep # a closing ) or } carries the separator after it
+  cur = ""; st = 0; ws = 1
+}
+function orv(j,   x, grp, t) {
+  grp = (P[j] ~ /^[({]/)
+  x = j
+  if (grp) while (x < np && A0[x + 1] > A0[j]) x++
+  t = trim(P[x])
+  if (ex(t)) return "ok"
+  if (grp) return "|| ..."
+  if (t == "true") return "|| true"
+  if (t == ":") return "|| :"
+  if (t == "exit 0") return "|| exit 0"
+  if (t ~ /^(echo|printf)( |$)/) return "|| echo"
+  return "|| ..."
+}
+function semi(   t) {
+  t = trim(P[np])
+  if (t ~ /^exit( +(\$\?|"\$\?"))?$/) return "ok"
+  if (t == "true") return "; true"
+  if (t == ":") return "; :"
+  if (t == "exit 0") return "; exit 0"
+  if (t ~ /^(echo|printf)( |$)/) return "; echo"
+  return "unk"
+}
+BEGIN {
+  VA = "^[A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|\047[^\047]*\047|[^ ]*) +"
+  SD = "^(/bin/|/sbin/|/usr/bin/|/usr/sbin/|/usr/local/bin/|/opt/homebrew/bin/)"
+  EO = "^(-i|--ignore-environment|-|--|-u [^ ]+|--unset=[^ ]+) +"
+  TO = "^timeout +((--foreground|--preserve-status|-v|-s [^ ]+|--signal=[^ ]+|-k [^ ]+|--kill-after=[^ ]+) +)*[0-9]+([.][0-9]+)?[smhd]? +"
+  LA = "^(npx|bunx|pnpm exec|pnpm|yarn|uv run|poetry run|python3? -m|bundle exec) "
+  FB = "^(\\./)?(vendor/bin/|node_modules/\\.bin/)?((npm|pnpm|yarn|bun) (run )?test|pytest|cargo test|go test|jest|vitest|phpunit|rspec|mvn test|gradle test|make test)"
+  FW = FB "( |$)"
+  n = split(ENVIRON["G"], RW, "\n")
+  for (j = 1; j <= n; j++) if (RW[j] != "") { f = trim(RW[j]); gsub(/[ \t]+/, " ", f); f = lead(f); gsub(/["\047]/, "", f); if (f != "") R[++nr] = f }
+  C = ENVIRON["C"]; m = length(C); s = ""
+  for (i = 1; i <= m; i++) {
+    ch = substr(C, i, 1)
+    if (ch == "\\" && i < m) {
+      i++; e = substr(C, i, 1)
+      if (e == "n") ch = "\n"
+      else if (e == "t") ch = "\t"
+      else if (e == "r") ch = ""
+      else if (e == "u") { ch = "?"; i += 4 } # shortcut: Node emits \u only for control chars
+      else ch = e
+    }
+    s = s ch
+  }
+  m = length(s); q = ""; lsep = ""; ws = 1
+  for (i = 1; i <= m; i++) {
+    ch = substr(s, i, 1); nx = substr(s, i + 1, 1)
+    if (q == "s") { cur = cur ch; if (ch == "\047") q = ""; continue }
+    if (q == "e") { if (ch == "\\") { cur = cur ch nx; i++ } else { cur = cur ch; if (ch == qc) q = "" }; continue }
+    if (!st && ch !~ /[ \t\n;&|]/) { st = 1; d0 = depth; sb = (nd > 0) }
+    if (ch == "\\") {
+      if (nx == "\n") { i++; continue }
+      cur = cur ch nx; i++; ws = 0; continue
+    }
+    if (ch == "\047") { q = "s"; cur = cur ch; ws = 0; continue }
+    if (ch == "\"") { q = "e"; qc = "\""; cur = cur ch; ws = 0; continue }
+    if (ch == "`") { q = "e"; qc = "`"; cur = cur ch; ws = 0; continue }
+    if (ch == "$" && nx == "\047") { q = "e"; qc = "\047"; cur = cur "$\047"; i++; ws = 0; continue }
+    if (ch == "$" && nx == "(" && substr(s, i + 2, 1) == "(") { depth += 2; nd++; kd[depth - 1] = "$"; kd[depth] = "A"; cur = cur "$(("; i += 2; ws = 0; continue }
+    if (ch == "$" && nx == "(") { depth++; nd++; kd[depth] = "$"; cur = cur "$("; i++; ws = 0; continue }
+    if (ws && ch == "#") { while (i < m && substr(s, i + 1, 1) != "\n") i++; continue }
+    if (ch == "<" && nx == "<" && substr(s, i + 2, 1) == "<") { cur = cur "<<<"; i += 2; ws = 0; continue }
+    if (ch == "<" && nx == "<") {
+      ar = 0; for (x = 1; x <= depth; x++) if (kd[x] == "A") ar = 1
+      if (ar) { cur = cur "<<"; i++; ws = 0; continue } # shift inside $(( )), not a heredoc
+      j = i + 2; dh = 0
+      if (substr(s, j, 1) == "-") { dh = 1; j++ }
+      while (substr(s, j, 1) == " " || substr(s, j, 1) == "\t") j++
+      hw = ""
+      while (j <= m && substr(s, j, 1) !~ /[ \t\n;&|<>()]/) { c1 = substr(s, j, 1); if (c1 !~ /["\047\\]/) hw = hw c1; j++ }
+      if (hw != "") { nh++; HD[nh] = hw; HDD[nh] = dh; cur = cur substr(s, i, j - i); i = j - 1; ws = 0; continue }
+    }
+    if (ch == "\n") {
+      push("n")
+      if (nh > 0) {
+        j = i + 1
+        for (h = 1; h <= nh; h++) {
+          while (j <= m) {
+            e2 = index(substr(s, j), "\n")
+            if (e2) { ln = substr(s, j, e2 - 1); j += e2 } else { ln = substr(s, j); j = m + 1 }
+            if (HDD[h]) sub(/^\t+/, "", ln)
+            if (ln == HD[h]) break
+          }
+        }
+        i = j - 1; nh = 0
+      }
+      continue
+    }
+    if (ch == " " || ch == "\t") { cur = cur ch; ws = 1; continue }
+    if (ch == "&") {
+      if (nx == "&") { push("b"); i++ } else if (nx == ">") { cur = cur "&>"; i++; ws = 0 } else push("g")
+      continue
+    }
+    if (ch == "|") {
+      if (nx == "|") { push("o"); i++ } else if (nx == "&") { push("p"); i++ } else push("p")
+      continue
+    }
+    if (ch == ";") { push("s"); if (nx == ";") i++; continue }
+    if (ch == ">" || ch == "<") { cur = cur ch; if (nx == "&" || (ch == ">" && nx == "|")) { cur = cur nx; i++ }; ws = 0; continue }
+    if (ch == "(" && ws) { depth++; kd[depth] = (substr(cur, length(cur)) == "(") ? "A" : "("; cur = cur ch; continue }
+    if (ch == "{" && ws && (nx == " " || nx == "\t" || nx == "\n")) { depth++; kd[depth] = "{"; cur = cur ch; continue }
+    if (ch == ")" || (ch == "}" && ws)) { if (depth > 0) { if (kd[depth] == "$") nd--; depth-- }; cur = cur ch; ws = 0; continue }
+    cur = cur ch; ws = 0
+  }
+  if (q != "") {
+    gsub(/&&|\|\||;|\||&|\n/, "\n", s); n = split(s, FB2, "\n")
+    for (j = 1; j <= n; j++) if (isg(FB2[j])) { print "unk"; exit }
+    print "no"; exit
+  }
+  push("")
+  for (j = 1; j <= np; j++) if (!SB[j] && isg(P[j])) kg = j
+  if (!kg) { print "no"; exit }
+  v = ""
+  for (j = kg + 1; j <= np && v == ""; j++) {
+    k = SP[j]
+    if (k == "b") continue
+    if (k == "p") v = "unk"
+    else if (k == "g") v = (P[j] == "wait") ? "& wait" : "unk"
+    else if (k == "o") v = orv(j)
+    else v = semi()
+  }
+  if (v == "") v = (lsep == "g") ? "unk" : "ok"
+  print v
+}'
 }
 
-# rb_norm : stdin to stdout, so a gate row and a command compare alike: no quotes, no leading VAR=val, no leading absolute directory
-rb_norm() { sed -E -e "s/[\"']//g" -e 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//' -e 's#^/([^ /]*/)*([^ /])#\2#'; }
-
-# rb_is_gate CMD : 0 when a segment of CMD starts with an rb_gates prefix, or with a known test runner when READBACK.md has no gate rows
-rb_is_gate() {
-  rb_segs "$1"
-  rb_gt=$(rb_gates)
-  if [ -n "$rb_gt" ]; then
-    RB_SEGS=$(printf '%s\n' "$RB_SEGS" | rb_norm); RB_W=$(printf '%s\n' "$RB_W" | rb_norm)
-    while IFS= read -r rb_p; do
-      rb_p=$(printf '%s' "$rb_p" | rb_norm)
-      { printf '%s\n' "$RB_SEGS" | P=$rb_p awk 'index($0, ENVIRON["P"]) == 1 { f = 1 } END { exit !f }' ||
-        printf '%s\n' "$RB_W" | P=$rb_p awk 'index($0 " ", ENVIRON["P"] " ") == 1 { f = 1 } END { exit !f }'; } && return 0
-    done <<EOG
-$rb_gt
-EOG
-    return 1
-  fi
-  rb_rx='^(\./)?(vendor/bin/|node_modules/\.bin/)?((npm|pnpm|yarn|bun) (run )?test|pytest|cargo test|go test|jest|vitest|phpunit|rspec|mvn test|gradle test|make test)'
-  printf '%s\n' "$RB_SEGS" | grep -qE "$rb_rx" || printf '%s\n' "$RB_W" | grep -qE "$rb_rx( |\$)"
-}
+# rb_is_gate CMD : 0 when CMD (JSON-escaped text) holds a gate command: an rb_gates row, or a known test runner when READBACK.md has no rows
+rb_is_gate() { case $(rb_scan "$1") in no|'') return 1 ;; esac; }

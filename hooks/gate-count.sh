@@ -7,8 +7,8 @@ rb_read || exit 0
 sc_covers failure-tracker && exit 0
 [ "$(rb_field tool_name)" = Bash ] || exit 0
 cmd=$(rb_field command); [ -n "$cmd" ] && [ "${#cmd}" -le 4096 ] || exit 0 # the segment split is quadratic on huge commands
-cmd=$(printf '%s' "$cmd" | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g') # undo JSON escaping (text only, never run)
 rb_is_gate "$cmd" || exit 0
+cmd=$(printf '%s' "$cmd" | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g') # undo JSON escaping (text only, never run), only for the cksum key
 ev=$(rb_field hook_event_name | tr -cd 'A-Za-z'); [ -n "$ev" ] || ev=PostToolUse
 fail=
 [ "$ev" = PostToolUseFailure ] && fail=1
