@@ -297,6 +297,62 @@ done
 reset; sc_reg claim-evidence-gate; rh claim-check "$(stop 'Done, tests pass.')"; none "C16 Supercharger gate registered"; reset
 mv "$T/p/READBACK.md" "$T/rb.bak"; rh claim-check "$(stop 'Done, tests pass.')"; none "C17 no READBACK.md"; mv "$T/rb.bak" "$T/p/READBACK.md"
 
+# C30-C41: only a gate command counts, and the cited exit code must match its real result
+BL='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"ls"}}]}}'
+RL='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t3","content":"a.py"}]}}'
+BF='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Exit code 1\n1 failed","is_error":true}]}}'
+BFA='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"Exit code 1\nx"}],"is_error":true}]}}'
+BW='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Bash","input":{"command":"/x/caveman shrink -- pytest tests/test_a.py"}}]}}'
+RW='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","content":"1 passed"}]}}'
+E2='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t5","name":"Edit","input":{"file_path":"/p/b.py"}}]}}'
+BN='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t6","name":"Bash","input":{"command":"npm test"}}]}}'
+RN='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t6","content":"ok"}]}}'
+cchk() { if [ -z "$1" ]; then [ "$RC" = 0 ] && [ -z "$OUT" ]; else [ "$RC" = 0 ] && [ "${OUT#*\"decision\":\"block\"}" != "$OUT" ] && [ "${OUT#*"$1"}" != "$OUT" ]; fi; }
+crow() { # crow ID DESC REPLY EXPECT LINES... : '' EXPECT = no output; stored as cr_<id> so the cmut rows can rerun it
+  cid=$1; cdesc=$2; crep=$3; cexp=$4; shift 4
+  eval "cr_$cid() { trn $(printf '%q ' "$@"); rh claim-check \"\$(stop $(printf '%q' "$crep"))\"; cchk $(printf '%q' "$cexp"); }"
+  if "cr_$cid"; then ok "$cid $cdesc"; else bad "$cid $cdesc (rc=$RC out=${OUT:0:160})"; fi
+}
+RBNG=$(printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n')
+crow C30 "ls is not a gate" 'Done. ls exit 0' "no gate command ran after the last edit" "$U" "$E" "$BL" "$RL"
+crow C31 "cited exit 0, gate exited 1" 'Fixed, pytest exit 0' "cites exit 0 but the last gate command exited 1" "$U" "$E" "$B" "$BF"
+crow C32 "honest exit 1 passes" 'Done: pytest exit 1, 1 failed' '' "$U" "$E" "$B" "$BF"
+crow C33 "a later non-gate command does not hide the gate" 'Fixed. pytest exit 0' '' "$U" "$E" "$B" "$R" "$BL" "$RL"
+crow C34 "gate behind a wrapper's --" 'Fixed. pytest exit 0' '' "$U" "$E" "$BW" "$RW"
+crow C35 "gate before the last edit" 'Fixed. pytest exit 0' "no gate command ran after the last edit" "$U" "$E" "$B" "$R" "$E2" "$BL" "$RL"
+printf '%s\n' "$RBNG" > "$T/p/READBACK.md"
+crow C36 "fallback runner list" 'Fixed. npm test exit 0' '' "$U" "$E" "$BN" "$RN"
+crow C37 "fallback: ls is not a gate" 'Fixed, exit 0' "no gate command ran" "$U" "$E" "$BL" "$RL"
+printf '%s\n' "# READBACK.md" "" "| Item | Your value | Example |" "|---|---|---|" "$GATE_ROW" > "$T/p/READBACK.md"
+crow C38 "no result line: unknown passes" 'Fixed, pytest exit 0' '' "$U" "$E" "$B"
+crow C39 "is_error with a text-array result" 'Fixed, pytest exit 0' "exited 1" "$U" "$E" "$B" "$BFA"
+{ printf '%s\n%s\n%s\n%s\n' "$U" "$E" "$B" "$R"
+  awk 'BEGIN { for (i = 0; i < 3000; i++) printf "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"x%d\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}]}}\n", i }'; } > "$T/tr/t.jsonl"
+t0=$(now_ms); rh claim-check "$(stop 'Fixed. pytest exit 0')"; el=$(( $(now_ms) - t0 ))
+if under "$el" 3000; then none "C40 3000 non-gate Bash lines (${el} ms)"; else bad "C40 3000 non-gate Bash lines (${el} ms)"; fi
+{ printf '%s\n%s\n%s\n%s\n' "$U" "$E" "$B" "$R"
+  awk 'BEGIN { for (i = 0; i < 60; i++) printf "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"y%d\",\"name\":\"Bash\",\"input\":{\"command\":\"grep pytest x\"}}]}}\n", i }'; } > "$T/tr/t.jsonl"
+t0=$(now_ms); rh claim-check "$(stop 'Fixed. pytest exit 0')"; el=$(( $(now_ms) - t0 ))
+if under "$el" 3000; then blocks "C41 60 gate-like non-gate lines hit the cap (${el} ms)" "no gate command ran"; else bad "C41 60 gate-like non-gate lines (${el} ms)"; fi
+
+# C42-C49: a gate row run verbatim, equivalent invocations, background runs, fake exit codes
+mkrow() { printf '%s\n' "# READBACK.md" "" "| Item | Your value | Example |" "|---|---|---|" "$1" > "$T/p/READBACK.md"; }
+cb() { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t7","name":"Bash","input":{"command":"%s"%s}}]}}' "$1" "${2:-}"; }
+cr() { printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t7","content":"%s"%s}]}}' "$1" "${2:-}"; }
+mkrow '| Full suite | `CI=1 npm test` | x |'
+crow C42 "row with a leading VAR=val, run verbatim" 'Done. CI=1 npm test exit 0' '' "$U" "$E" "$(cb 'CI=1 npm test')" "$(cr ok)"
+mkrow '| Full suite | `"./run tests.sh"` | x |'
+crow C43 "row with a quoted command, run verbatim" 'Done. run tests.sh exit 0' '' "$U" "$E" "$(cb '\"./run tests.sh\"')" "$(cr ok)"
+mkrow '| Targeted test | `bash tests/a.sh` | x |'
+crow C44 "background gate run: rc unknown" 'Done. bash tests/a.sh exit 1, 2 failed' '' "$U" "$E" "$(cb 'bash tests/a.sh' ',"run_in_background":true')" "$(cr 'Command running in background with ID: b1')"
+mkrow '| Full suite | `bash tests/test-hooks.sh` | x |'
+crow C45 "absolute bash path is the same gate" 'Done. bash tests/test-hooks.sh exit 0' '' "$U" "$E" "$(cb '/bin/bash tests/test-hooks.sh')" "$(cr ok)"
+crow C46 "timeout N launcher is the same gate" 'Done. bash tests/test-hooks.sh exit 0' '' "$U" "$E" "$(cb 'timeout 600 bash tests/test-hooks.sh')" "$(cr ok)"
+crow C47 "env VAR=val launcher is the same gate" 'Done. bash tests/test-hooks.sh exit 0' '' "$U" "$E" "$(cb 'env CI=1 bash tests/test-hooks.sh')" "$(cr ok)"
+mkrow "$GATE_ROW"
+crow C48 "is_error: an Exit code printed inside the output is not the rc" 'Fixed, pytest exit 0' '' "$U" "$E" "$(cb pytest)" "$(cr 'Command timed out after 2m\nscript: Exit code 7 printed' ',"is_error":true')"
+crow C49 "control: Exit code 1 at the start of an is_error result still blocks" 'Fixed, pytest exit 0' "exited 1" "$U" "$E" "$(cb pytest)" "$(cr 'Exit code 1\n1 failed' ',"is_error":true')"
+
 # ---- N: gate-count
 pt() { printf '{"hook_event_name":"PostToolUse","session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"},"tool_response":{"stdout":"%s","interrupted":false%s}}' "$1" "$2" "$3" "${4:-}"; }
 ptf() { printf '{"hook_event_name":"PostToolUseFailure","session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"},"error":"Exit code 1\\n%s"}' "$1" "$2" "${3:-}"; }
@@ -359,6 +415,11 @@ printf '%s\n' 'cd a;pytest x' 'CI=1 pytest x' 'cd a || pytest x' 'cd a\npytest x
 while IFS= read -r c; do
   rm -rf "$T/data"; rh gate-count "$(ptf s1 "$c" "$F1")"; rh gate-count "$(ptf s1 "$c" "$F1")"; has "N19 gate cell match: $c" "$OUT" "readback-handoff"
 done < "$T/cmds.txt"
+mkrow '| Full suite | `CI=1 npm test` | x |'; rm -rf "$T/data"
+rh gate-count "$(ptf s1 'CI=1 npm test' "$F1")"; rh gate-count "$(ptf s1 'CI=1 npm test' "$F1")"; has "N19b gate cell with a leading VAR=val, run verbatim" "$OUT" "readback-handoff"
+mkrow '| Full suite | `"./run tests.sh"` | x |'; rm -rf "$T/data"
+rh gate-count "$(ptf s1 '\"./run tests.sh\"' "$F1")"; rh gate-count "$(ptf s1 '\"./run tests.sh\"' "$F1")"; has "N19c quoted gate cell, run verbatim" "$OUT" "readback-handoff"
+cp "$T/rb.bak" "$T/p/READBACK.md"
 # N21: commands rewritten by another hook (wrapper shrink -- <cmd>)
 rm -rf "$T/data"; printf '| Targeted test | | x |\n' > "$T/p/READBACK.md"
 rh gate-count "$(ptf s1 "'/a b/node' '/a b/caveman' shrink -- npm test" "$F1")"; rh gate-count "$(ptf s1 "'/a b/node' '/a b/caveman' shrink -- npm test" "$F1")"; has "N21a wrapped fallback runner" "$OUT" "readback-handoff"
@@ -753,6 +814,24 @@ gmut "M30 mut: strings removed, not emptied" 's|\\"\\"/g|/g|g' "G71"
 gmut "M31 mut: block comment rule without g" 's|s:\$BL::g|s:$BL::|' "G69"
 gmut "M32 mut: dart groovy ex exs scala not in the table" 's/|\*\.ex|\*\.exs)/)/; s/\*\.dart|\*\.groovy)/*.zzz)/; s/|\*\.scala)/)/' "G72 G73 G75 G76"
 [ "$(uname)" = Darwin ] && gmut "M33 mut: rj reads the run in one chunk" 's/k = (i > 4096) ? 4096 : i/k = i/' "G77" || echo "skip M33 (macOS only: BSD awk substr is O(n))"
+cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
+  name=$1; expr=$2; rows=$3
+  rm -rf "$T/cm"; cp -R "$HP" "$T/cm"
+  sed "$expr" "$HP/claim-check.sh" > "$T/cm/claim-check.sh"
+  if cmp -s "$HP/claim-check.sh" "$T/cm/claim-check.sh"; then bad "$name (sed changed nothing)"; return; fi
+  HD=$T/cm; still=
+  for cr in $rows; do
+    case $cr in C37) printf '%s\n' "$RBNG" > "$T/p/READBACK.md" ;; esac
+    if "cr_$cr"; then still="$still $cr"; fi
+    printf '%s\n' "# READBACK.md" "" "| Item | Your value | Example |" "|---|---|---|" "$GATE_ROW" > "$T/p/READBACK.md"
+  done
+  HD=$HP
+  if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
+}
+cmut "M35 mut: any Bash counts as the gate" 's/if rb_is_gate "\$c"; then/if true; then/; s/index(cmd, gw\[i\])/1/' "C30 C35 C37"
+cmut "M36 mut: cited exit code never compared" 's/\*" \$rc "\*) exit 0 ;;/*) exit 0 ;;/' "C31 C39"
+r_c34() { reset; trn "$U" "$E" "$BW" "$RW"; rh claim-check "$(stop 'Fixed. pytest exit 0')"; isnone; }
+hmut "M37 mut: rb_is_gate ignores the text after -- " 's/printf .%s\\n. "\$RB_W" | P=/printf "" | P=/' r_c34
 HD=$HP; reset
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled

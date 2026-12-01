@@ -8,27 +8,7 @@ sc_covers failure-tracker && exit 0
 [ "$(rb_field tool_name)" = Bash ] || exit 0
 cmd=$(rb_field command); [ -n "$cmd" ] && [ "${#cmd}" -le 4096 ] || exit 0 # the segment split is quadratic on huge commands
 cmd=$(printf '%s' "$cmd" | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g') # undo JSON escaping (text only, never run)
-# One segment per command; leading env assignments dropped, then a copy with the launcher dropped too.
-LA='((npx|bunx|pnpm( exec)?|yarn|uv run|poetry run|python3? -m|bundle exec|time) )?'
-segs=$(printf '%s' "$cmd" | awk '{ gsub(/&&|;|\|\||\\n/, "\n"); print }' | sed -E 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//')
-segs=$(printf '%s\n%s\n' "$segs" "$(printf '%s\n' "$segs" | sed -E "s/^$LA//")")
-# Hooks see commands rewritten by other hooks (e.g. `wrapper shrink -- npm test`): also try the text after the first " -- ".
-# Only a segment whose first word is an absolute path (how rewriting hooks emit wrappers): `grep -- pytest f` is not one.
-w=$(printf '%s\n' "$segs" | awk '/^["\047]?\// { i = index($0, " -- "); if (i) print substr($0, i + 4) }' | sed -E 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//')
-w=$(printf '%s\n%s\n' "$w" "$(printf '%s\n' "$w" | sed -E "s/^$LA//")") # kept apart: needs a word end (`-- jest.config.js` is not jest)
-gates=$(rb_gates); hit=
-if [ -n "$gates" ]; then
-  while IFS= read -r p; do
-    { printf '%s\n' "$segs" | P=$p awk 'index($0, ENVIRON["P"]) == 1 { f = 1 } END { exit !f }' ||
-      printf '%s\n' "$w" | P=$p awk 'index($0 " ", ENVIRON["P"] " ") == 1 { f = 1 } END { exit !f }'; } && { hit=1; break; }
-  done <<EOG
-$gates
-EOG
-else
-  RX='^(\./)?(vendor/bin/|node_modules/\.bin/)?((npm|pnpm|yarn|bun) (run )?test|pytest|cargo test|go test|jest|vitest|phpunit|rspec|mvn test|gradle test|make test)'
-  { printf '%s\n' "$segs" | grep -qE "$RX" || printf '%s\n' "$w" | grep -qE "$RX( |\$)"; } && hit=1
-fi
-[ -n "$hit" ] || exit 0
+rb_is_gate "$cmd" || exit 0
 ev=$(rb_field hook_event_name | tr -cd 'A-Za-z'); [ -n "$ev" ] || ev=PostToolUse
 fail=
 [ "$ev" = PostToolUseFailure ] && fail=1

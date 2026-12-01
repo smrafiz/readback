@@ -11,15 +11,50 @@ msg=$(rb_field last_assistant_message | sed 's/\\[nrt]/ /g' | tr 'A-Z' 'a-z' |
 [ -n "$msg" ] || exit 0
 printf '%s' "$msg" | grep -qE '(^|[^a-z])(done|fixed|(tests?|suite|build|checks?|ci|lint|everything)( (is|are))?( now)? (pass(es|ed|ing)?|green)|all (tests )?pass(ed|ing)?)([^a-z-]|$)' || exit 0
 tp=$(rb_field transcript_path); [ -n "$tp" ] && [ -f "$tp" ] && [ -r "$tp" ] || exit 0
-set -- $(tail -c 4194304 "$tp" 2>/dev/null | awk '
+gw=$(rb_gates | awk '{ print $1 }')
+[ -n "$gw" ] || gw=$(printf '%s\n' npm pnpm yarn bun pytest cargo go jest vitest phpunit rspec mvn gradle make)
+# line 1: turn start, last edit, last Bash; then (newest first) the Bash commands after the last edit that name a gate word, with their real exit code
+# shortcut: 20 candidates, raise if real transcripts hit it
+ai=$(tail -c 4194304 "$tp" 2>/dev/null | GW=$gw awk '
+  BEGIN { n = split(ENVIRON["GW"], gw, "\n") }
   /"type":"user"/ && !/"tool_result"/ && !/"isMeta":true/ { t=NR }
-  /"type":"tool_use"/ && /"name":"(Edit|Write|MultiEdit|NotebookEdit)"/ { e=NR }
-  /"type":"tool_use"/ && /"name":"Bash"/ { b=NR }
-  END { print t+0, e+0, b+0 }')
+  /"type":"tool_use"/ && /"name":"(Edit|Write|MultiEdit|NotebookEdit)"/ { e=NR; c=0 }
+  /"type":"tool_use"/ && /"name":"Bash"/ {
+    b=NR
+    if (match($0, /"command":"([^"\\]|\\.)*"/) && RLENGTH <= 4110) {
+      cmd = substr($0, RSTART + 11, RLENGTH - 12)
+      for (i = 1; i <= n; i++) if (gw[i] != "" && index(cmd, gw[i])) {
+        id = ""; if (match($0, /"type":"tool_use","id":"[^"]*"/)) id = substr($0, RSTART + 24, RLENGTH - 25)
+        c++; cid[c % 20] = id; cc[c % 20] = cmd; break }
+    } }
+  /"tool_use_id":"/ && /"type":"tool_result"/ && match($0, /"tool_use_id":"[^"]*"/) {
+    id = substr($0, RSTART + 15, RLENGTH - 16); r = 0
+    if (/"is_error":true/) { r = "?"; if (match($0, /("content":"|"text":")Exit code [0-9]+/)) { r = substr($0, RSTART, RLENGTH); sub(/.*Exit code /, "", r) } } # only the result'"'"'s own leading line, not output text
+    else if (/("content":"|"text":")Command running in background with ID/) r = "?" # a background run has no exit code yet
+    rc[id] = r }
+  END { print t+0, e+0, b+0
+        for (k = c; k > c - 20 && k > 0; k--) print cid[k % 20] "|" ((cid[k % 20] in rc) ? rc[cid[k % 20]] : "") "|" cc[k % 20] }')
+set -- $(printf '%s\n' "$ai" | head -1)
 [ $# -eq 3 ] || exit 0
 [ "$2" -gt "$1" ] || exit 0
 if [ "$3" -le "$2" ]; then w="no command ran after the last edit"
-elif printf '%s' "$msg" | grep -qE 'exit( code| status)?[ :=]*-?[0-9]+|exited [0-9]+'; then exit 0
-else w="the reply cites no exit code"; fi
+else
+  rc=; found=
+  while IFS='|' read -r id r c; do
+    [ -n "$c" ] || continue
+    c=$(printf '%s' "$c" | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g')
+    if rb_is_gate "$c"; then found=1; rc=$r; break; fi
+  done <<EOC
+$(printf '%s\n' "$ai" | sed 1d)
+EOC
+  cited=$(printf '%s' "$msg" | grep -oE 'exit( code| status)?[ :=]*-?[0-9]+|exited [0-9]+' | grep -oE -- '-?[0-9]+$')
+  if [ -z "$found" ]; then w="no gate command ran after the last edit"
+  elif [ -z "$cited" ]; then w="the reply cites no exit code"
+  else
+    case $rc in ''|'?') exit 0 ;; esac # no result line or no number: unknown, fail open
+    case " $(printf '%s' "$cited" | tr '\n' ' ') " in *" $rc "*) exit 0 ;; esac
+    w="the reply cites exit $(printf '%s' "$cited" | head -1) but the last gate command exited $rc"
+  fi
+fi
 printf '{"decision":"block","reason":"readback: you reported done/passes/fixed, but %s. Run the gate, then report the command, its exit code and the environment, or say unknown."}\n' "$w"
 exit 0
