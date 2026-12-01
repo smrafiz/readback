@@ -3,7 +3,7 @@
 The plugin registers four hooks. `install.sh` installs the same four. The hooks are plain bash and need neither python3 nor jq. Only `install.sh` needs one of them, to edit `settings.json`.
 
 - **test-guard** (before Edit/Write/MultiEdit): asks for confirmation when an edit to a test file removes assertions, adds skip markers or loosens assertions. Words in comments and strings do not count, for the languages listed in `docs/enforcement.md`.
-- **claim-check** (on stop): blocks a "done/fixed/passes" reply when no command ran after the last edit, no gate command did (a READBACK.md gate row, else a known test runner), the reply cites no exit code, or the code it cites differs from the last gate command's real result.
+- **claim-check** (on stop): blocks a "done/fixed/passes" reply when no command ran after the last edit, no gate command did (a READBACK.md gate row, else a known test runner), the reply cites no exit code, or the code it cites differs from the last gate command's real result. A gate whose exit code is masked (`|| true`, `|| echo`, `; true`, `; echo`, `& wait`) blocks; after a pipe or `; other command` the code is unknown. A row matches whole words only (`npm test` does not count `npm test:unit`).
 - **gate-count** (after Bash): when the same gate command fails twice, tells the agent to stop patching and write a handoff.
 - **session-start** (at startup, clear, compact): the plugin copy prints the rule, or only a notice when readback is switched off (see [the off switch](#the-off-switch)). Both copies report a bad `Hooks off` row and which Supercharger guards make the others stand down.
 

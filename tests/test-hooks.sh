@@ -353,6 +353,113 @@ mkrow "$GATE_ROW"
 crow C48 "is_error: an Exit code printed inside the output is not the rc" 'Fixed, pytest exit 0' '' "$U" "$E" "$(cb pytest)" "$(cr 'Command timed out after 2m\nscript: Exit code 7 printed' ',"is_error":true')"
 crow C49 "control: Exit code 1 at the start of an is_error result still blocks" 'Fixed, pytest exit 0' "exited 1" "$U" "$E" "$(cb pytest)" "$(cr 'Exit code 1\n1 failed' ',"is_error":true')"
 
+# C50-C120: a masked gate exit code blocks; quotes, comments, heredocs and continuations split right; launchers; row words match whole
+OKR=$(cr ok); F1R=$(cr 'Exit code 1\n1 failed' ',"is_error":true'); R0='Fixed, pytest exit 0'; RH='Done: pytest exit 1, 1 failed'
+crow C50 "|| true masks" "$R0" 'masked (|| true)' "$U" "$E" "$(cb 'pytest || true')" "$OKR"
+crow C51 "|| : masks" "$R0" 'masked (|| :)' "$U" "$E" "$(cb 'pytest || :')" "$OKR"
+crow C52 "|| echo masks" "$R0" 'masked (|| echo)' "$U" "$E" "$(cb 'pytest || echo failed')" "$OKR"
+crow C53 "|| printf masks" "$R0" 'masked (|| echo)' "$U" "$E" "$(cb 'pytest || printf x')" "$OKR"
+crow C54 "|| (exit 0) masks" "$R0" 'masked (|| ...)' "$U" "$E" "$(cb 'pytest || (exit 0)')" "$OKR"
+crow C55 "|| true >/dev/null masks" "$R0" 'masked (|| ...)' "$U" "$E" "$(cb 'pytest || true >/dev/null')" "$OKR"
+crow C56 "|| exit 0 masks" "$R0" 'masked (|| exit 0)' "$U" "$E" "$(cb 'pytest || exit 0')" "$OKR"
+crow C57 "|| { echo; } masks" "$R0" 'masked (|| ...)' "$U" "$E" "$(cb 'pytest || { echo FAILED; }')" "$OKR"
+crow C58 "&& echo || true masks" "$R0" 'masked (|| true)' "$U" "$E" "$(cb 'pytest && echo ok || true')" "$OKR"
+crow C59 "; true masks" "$R0" 'masked (; true)' "$U" "$E" "$(cb 'pytest; true')" "$OKR"
+crow C60 "; exit 0 masks" "$R0" 'masked (; exit 0)' "$U" "$E" "$(cb 'pytest; exit 0')" "$OKR"
+crow C61 "; echo masks (R3-6)" "$R0" 'masked (; echo)' "$U" "$E" "$(cb 'pytest; echo done')" "$OKR"
+crow C62 "newline echo masks" "$R0" 'masked (; echo)' "$U" "$E" "$(cb 'pytest\necho done')" "$OKR"
+crow C63 "& wait masks" "$R0" 'masked (& wait)' "$U" "$E" "$(cb 'pytest & wait')" "$OKR"
+crow C64 "|| exit 1 keeps the code" "$R0" 'exited 1' "$U" "$E" "$(cb 'pytest || exit 1')" "$F1R"
+crow C64b "|| exit 1, honest reply" "$RH" '' "$U" "$E" "$(cb 'pytest || exit 1')" "$F1R"
+crow C65 "|| exit \$? keeps the code (R3-4)" "$R0" 'exited 1' "$U" "$E" "$(cb 'pytest || exit $?')" "$F1R"
+crow C65b "|| exit \$?, honest reply" "$RH" '' "$U" "$E" "$(cb 'pytest || exit $?')" "$F1R"
+crow C66 "|| { echo; exit 1; } keeps the code (R3-4)" "$R0" 'exited 1' "$U" "$E" "$(cb 'pytest || { echo FAILED; exit 1; }')" "$F1R"
+crow C66b "|| { echo; exit 1; }, honest reply" "$RH" '' "$U" "$E" "$(cb 'pytest || { echo FAILED; exit 1; }')" "$F1R"
+crow C67 "|| { echo; exit \$?; } passes on exit 0" "$R0" '' "$U" "$E" "$(cb 'pytest || { echo FAILED; exit $?; }')" "$OKR"
+crow C68 "&& echo done passes on exit 0" "$R0" '' "$U" "$E" "$(cb 'pytest && echo done')" "$OKR"
+crow C68b "&& echo done, gate failed" "$R0" 'exited 1' "$U" "$E" "$(cb 'pytest && echo done')" "$F1R"
+crow C69 "; exit \$? keeps the code" "$R0" 'exited 1' "$U" "$E" "$(cb 'pytest; exit $?')" "$F1R"
+crow C70 "pipe: code unknown" "$R0" '' "$U" "$E" "$(cb 'pytest -q 2>&1 | tail -5')" "$F1R"
+crow C71 "|& pipe: code unknown" "$R0" '' "$U" "$E" "$(cb 'pytest |& tee log')" "$F1R"
+crow C72 "; other command: code unknown" "$R0" '' "$U" "$E" "$(cb 'pytest; ls')" "$F1R"
+crow C73 "newline other command: code unknown" "$R0" '' "$U" "$E" "$(cb 'pytest\nnpm run lint')" "$F1R"
+crow C74 "trailing &: code unknown" "$R0" '' "$U" "$E" "$(cb 'pytest &')" "$F1R"
+crow C75 "& wait \$!: code unknown" "$R0" '' "$U" "$E" "$(cb 'pytest & wait $!')" "$F1R"
+crow C76 "backslash-newline continuation (R3-2)" "$R0" 'exited 1' "$U" "$E" "$(cb 'cd app && \\\npytest')" "$F1R"
+crow C78 "comment with an apostrophe (R3-3)" "$R0" 'exited 1' "$U" "$E" "$(cb '# don'"'"'t skip flaky\npytest')" "$F1R"
+crow C79 "heredoc body with an apostrophe (R3-3)" "$R0" 'exited 1' "$U" "$E" "$(cb "cat > n.txt <<'EOF'\nit's done\nEOF\npytest")" "$F1R"
+crow C80 "<<- heredoc with tabs" "$R0" 'exited 1' "$U" "$E" "$(cb 'cat <<-EOF\n\tit'"'"'s\n\tEOF\npytest')" "$F1R"
+crow C81 "\$'..\\'..' string (R3-5)" "$R0" 'masked (|| true)' "$U" "$E" "$(cb "echo \$'it\\\\'s' ; pytest || true")" "$OKR"
+crow C82 "escaped quote outside quotes" "$R0" 'exited 1' "$U" "$E" "$(cb 'echo \\\"x; pytest')" "$F1R"
+crow C83 "gate inside a double-quoted string" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'echo \"x; pytest\"')" "$OKR"
+crow C84 "gate inside a single-quoted string" "$R0" 'no gate command ran' "$U" "$E" "$(cb "echo 'x && pytest'")" "$OKR"
+crow C85 "unbalanced quote: fallback, unknown" "$R0" '' "$U" "$E" "$(cb "echo don't; pytest")" "$F1R"
+crow C86 "unbalanced quote, no gate" "$R0" 'no gate command ran' "$U" "$E" "$(cb "echo don't")" "$OKR"
+crow C87 "gate in a heredoc body is not counted" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'cat > a.sh <<EOF\npytest\nEOF')" "$OKR"
+crow C88 "newline-separated gate with a trailing newline" 'Fixed. pytest exit 0' '' "$U" "$E" "$(cb 'cd app\npytest\n')" "$OKR"
+crow C89 "newline-separated gate failing" "$R0" 'exited 1' "$U" "$E" "$(cb 'npm run build\npytest')" "$F1R"
+crow C90 "pytestx is not pytest" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'pytestx tests')" "$OKR"
+mkrow '| Targeted test | `run.sh` | x |'
+crow C91 "run.shx is not run.sh" 'Done. run.sh exit 0' 'no gate command ran' "$U" "$E" "$(cb 'run.shx')" "$OKR"
+crow C92 "run.sh a is run.sh" 'Done. run.sh exit 0' '' "$U" "$E" "$(cb 'run.sh a')" "$OKR"
+mkrow '| Full suite | `npm test` | x |'
+crow C93 "npm test:unit is not npm test" 'Done. npm test exit 0' 'no gate command ran' "$U" "$E" "$(cb 'npm test:unit')" "$OKR"
+crow C94 "npm test -- args is npm test" 'Done. npm test exit 0' '' "$U" "$E" "$(cb 'npm test -- --watch=false')" "$OKR"
+mkrow "$GATE_ROW"
+crow C95 "unknown absolute dir is not stripped" "$R0" 'no gate command ran' "$U" "$E" "$(cb '/tmp/evil/pytest')" "$OKR"
+crow C96 "/usr/local/bin is stripped" "$R0" '' "$U" "$E" "$(cb '/usr/local/bin/pytest -q')" "$OKR"
+crow C97 "/opt/homebrew/bin is stripped" "$R0" '' "$U" "$E" "$(cb '/opt/homebrew/bin/pytest')" "$OKR"
+crow C98 "accepted: .venv/bin/pytest is not pytest" "$R0" 'no gate command ran' "$U" "$E" "$(cb '.venv/bin/pytest')" "$OKR"
+crow C100 "time timeout N" "$R0" '' "$U" "$E" "$(cb 'time timeout 600 pytest')" "$OKR"
+crow C101 "timeout -s SIG N" "$R0" '' "$U" "$E" "$(cb 'timeout -s KILL 600 pytest')" "$OKR"
+crow C102 "timeout 1.5m" "$R0" '' "$U" "$E" "$(cb 'timeout 1.5m pytest')" "$OKR"
+crow C103 "timeout -k D --foreground N" "$R0" '' "$U" "$E" "$(cb 'timeout -k 5 --foreground 60 pytest')" "$OKR"
+crow C104 "env -i" "$R0" '' "$U" "$E" "$(cb 'env -i pytest')" "$OKR"
+crow C105 "env -u NAME VAR=val" "$R0" '' "$U" "$E" "$(cb 'env -u FOO CI=1 pytest')" "$OKR"
+crow C106 "VAR=\"a b\" prefix" "$R0" '' "$U" "$E" "$(cb 'CI=\"a b\" pytest')" "$OKR"
+crow C107 "env A='x y' in a quoted command" "$R0" '' "$U" "$E" "$(cb "env A='x y' pytest")" "$OKR"
+crow C108 "/usr/bin/env" "$R0" '' "$U" "$E" "$(cb '/usr/bin/env pytest')" "$OKR"
+crow C109 "/usr/bin/timeout" "$R0" '' "$U" "$E" "$(cb '/usr/bin/timeout 600 pytest')" "$OKR"
+crow C110 "time env VAR timeout N (3 launchers)" "$R0" '' "$U" "$E" "$(cb 'time env CI=1 timeout 60 pytest')" "$OKR"
+crow C111 "4 launchers are too many" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'time time env timeout 5 pytest')" "$OKR"
+crow C112a "bare env is not a gate" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'env')" "$OKR"
+crow C112b "env | grep pytest is not a gate" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'env | grep pytest')" "$OKR"
+crow C112c "timeout 5 cat pytest.ini is not a gate" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'timeout 5 cat pytest.ini')" "$OKR"
+crow C112d "time ls is not a gate" "$R0" 'no gate command ran' "$U" "$E" "$(cb 'time ls')" "$OKR"
+printf '%s\n' "$RBNG" > "$T/p/READBACK.md"
+crow C113 "fallback runners: pipe, code unknown" "$R0" '' "$U" "$E" "$(cb 'pytest -q 2>&1 | tail')" "$F1R"
+crow C114 "fallback runners: npm test -- args" 'Fixed. npm test exit 0' '' "$U" "$E" "$(cb 'npm test -- --watch=false')" "$OKR"
+crow C115 "fallback runners: make test" 'Fixed. make test exit 0' '' "$U" "$E" "$(cb 'make test')" "$OKR"
+crow C116 "fallback runners: & wait masks" 'Fixed. npm test exit 0' 'masked (& wait)' "$U" "$E" "$(cb 'npm test & wait')" "$OKR"
+crow C117 "fallback runners: env | grep pytest is not a gate" 'Fixed, exit 0' 'no gate command ran' "$U" "$E" "$(cb 'env | grep pytest')" "$OKR"
+mkrow "$GATE_ROW"
+# C118-C120, N22h: time and size limits of the one-pass scan
+C118CMD=$(awk 'BEGIN { for (i = 0; i < 399; i++) printf "ls && "; printf "pytest" }')
+trn "$U" "$E" "$(cb "$C118CMD")" "$F1R"
+t0=$(now_ms); rh claim-check "$(stop "$R0")"; el=$(( $(now_ms) - t0 ))
+if under "$el" 1000; then blocks "C118 one 2400-byte line of 400 segments (${el} ms)" "exited 1"; else bad "C118 one 2400-byte line of 400 segments (${el} ms)"; fi
+C118MS=$el
+{ printf '%s\n%s\n' "$U" "$E"
+  awk 'BEGIN { for (j = 0; j < 20; j++) { printf "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"z%d\",\"name\":\"Bash\",\"input\":{\"command\":\"", j; for (i = 0; i < 300; i++) printf "ls pytest && "; printf "true\"}}]}}\n" } }'; } > "$T/tr/t.jsonl"
+t0=$(now_ms); rh claim-check "$(stop "$R0")"; el=$(( $(now_ms) - t0 ))
+if under "$el" 1000; then blocks "C119 20 candidates of 3900 bytes (${el} ms)" "no gate command ran"; else bad "C119 20 candidates of 3900 bytes (${el} ms)"; fi
+C119MS=$el
+C120CMD=$(printf 'pytest '; head -c 4993 /dev/zero | tr '\0' a)
+trn "$U" "$E" "$(cb "$C120CMD")" "$F1R"
+rh claim-check "$(stop "$R0")"; blocks "C120 a 5000-byte command is not checked" "no gate command ran"
+
+C121CMD='echo $((1<<2))\npytest'
+crow C121 "<< inside \$(( )) arithmetic is not a heredoc" "$R0" 'exited 1' "$U" "$E" "$(cb "$C121CMD")" "$F1R"
+crow C123 "{ gate; } && echo ok passes on exit 0" "$R0" '' "$U" "$E" "$(cb '{ pytest; } && echo ok')" "$OKR"
+crow C124 "{ gate; } || exit 1 keeps the code" "$R0" 'exited 1' "$U" "$E" "$(cb '{ pytest; } || exit 1')" "$F1R"
+crow C125 "{ cd; gate; }; true still masks" "$R0" 'masked (; true)' "$U" "$E" "$(cb '{ cd app; pytest; }; true')" "$OKR"
+crow C126 "(( )) glued to ( is arithmetic, << is no heredoc" "$R0" 'exited 1' "$U" "$E" "$(cb '(( x=1<<2 ))\npytest')" "$F1R"
+mkrow '| Targeted test | `pytest tests/<file>` | x |'
+crow C122 "row cut at < still matches a longer argument" 'Fixed, pytest exit 0' '' "$U" "$E" "$(cb 'pytest tests/test_x.py')" "$OKR"
+crow C122b "row cut at <, gate failed" 'Fixed, pytest exit 0' 'exited 1' "$U" "$E" "$(cb 'pytest tests/test_x.py')" "$F1R"
+mkrow '| Targeted test | `pytest tests/<file>` | x |'
+crow C130 "row cut at < with a program name still matches" 'Fixed, pytest exit 0' '' "$U" "$E" "$(cb 'pytest tests/test_x.py')" "$OKR"
+mkrow "$GATE_ROW"
 # ---- N: gate-count
 pt() { printf '{"hook_event_name":"PostToolUse","session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"},"tool_response":{"stdout":"%s","interrupted":false%s}}' "$1" "$2" "$3" "${4:-}"; }
 ptf() { printf '{"hook_event_name":"PostToolUseFailure","session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"},"error":"Exit code 1\\n%s"}' "$1" "$2" "${3:-}"; }
@@ -441,6 +548,24 @@ rh gate-count "$(ptf s1 'echo a -- npm test' "$F1")"; rh gate-count "$(ptf s1 'e
 rh gate-count "$(ptf s1 'git commit -m \"x -- npm test later\"' "$F1")"; rh gate-count "$(ptf s1 'git commit -m \"x -- npm test later\"' "$F1")"; none "N21j fallback: -- inside a quoted argument"
 rm -rf "$T/data"
 cp "$T/rb.bak" "$T/p/READBACK.md"
+# N22: the one-pass scan sees quotes, comments, continuations and launchers (READBACK.md = GATE_ROW)
+n22() { rm -rf "$T/data"; rh gate-count "$(ptf s1 "$2" "$F1")"; rh gate-count "$(ptf s1 "$2" "$F1")"; if [ "$3" = none ]; then none "$1"; else has "$1" "$OUT" "readback-handoff"; fi; }
+n22 "N22a continuation line" 'cd app && \\\npytest x' handoff
+n22 "N22b comment with an apostrophe" '# don'"'"'t\npytest x' handoff
+n22 "N22c gate inside a double-quoted string" 'echo \"x; pytest\"' none
+n22 "N22d unknown absolute dir" '/tmp/evil/pytest x' none
+n22 "N22e timeout 1.5m launcher" 'timeout 1.5m pytest x' handoff
+n22 "N22f pytestx is not pytest" 'pytestx' none
+n22 "N22g unbalanced quote falls back, still a gate" "echo don't; pytest x" handoff
+n22 "N22i << inside \$(( )) is not a heredoc" 'echo $((1<<2))\npytest x' handoff
+mkrow '| Targeted test | `pytest tests/<file>` | x |'
+n22 "N22j row cut at < matches a longer argument" 'pytest tests/test_x.py' handoff
+cp "$T/rb.bak" "$T/p/READBACK.md"
+rm -rf "$T/data"
+t0=$(now_ms); rh gate-count "$(ptf s1 "$C118CMD" "$F1")"; e1=$(( $(now_ms) - t0 ))
+t0=$(now_ms); rh gate-count "$(ptf s1 "$C118CMD" "$F1")"; e2=$(( $(now_ms) - t0 ))
+if under "$e1" 1000 && under "$e2" 1000; then has "N22h 400-segment command twice is fast and hands off (${e1}/${e2} ms)" "$OUT" "readback-handoff"; else bad "N22h 400-segment command twice (${e1}/${e2} ms)"; fi
+rm -rf "$T/data"
 if [ "$(id -u)" != 0 ]; then
   rm -rf "$T/data"; mkdir -p "$T/ro"; chmod 500 "$T/ro"
   rh gate-count "$(ptf s1 'pytest x' "$F1")" CLAUDE_PLUGIN_DATA="$T/ro"; rh gate-count "$(ptf s1 'pytest x' "$F1")" CLAUDE_PLUGIN_DATA="$T/ro"; none "N14 unwritable state dir"
@@ -690,7 +815,6 @@ hmut "M9 mut: duplicate row not ambiguous" 's/rows > 1 || bad/0/' r_ambig
 hmut "M10 mut: fence ignored" 's/if (fence || inc) bad = 1;//' r_fence
 hmut "M11 mut: unknown names not reported" 's/\*) RB_OFFWARN=/*) rb_zz=/' r_unknown
 hmut "M12 mut: ambiguity not reported" 's/RB_OFFWARN="the Hooks off row/rb_zz="the Hooks off row/' r_ambigmsg
-HD=$IH; hmut "M19 mut: stand-down not per hook" 's|hooks/readback/${1:-}\.sh|hooks/readback/|' r_dup_d
 
 # review R1: stderr stays empty; project copy and user copy together give one actor
 UC=$T/ucfg; mkdir -p "$UC"; (cd "$T" && HOME=$T/home CLAUDE_CONFIG_DIR=$UC "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1)
@@ -714,6 +838,7 @@ yes_ "H35 user sentinel without user entries: the project copy acts" r_dup_a
 yes_ "H36 user entries without user hook files: the project copy acts" r_dup_b
 yes_ "H37 project-shaped entries in the user dir do not make the project copy stand down" r_dup_c
 yes_ "H38 user entry for this hook deleted by hand: the project copy of it acts" r_dup_d
+hmut "M19 mut: stand-down not per hook" 's|hooks/readback/${1:-}\.sh|hooks/readback/|' r_dup_d
 HD=$HP
 HD=$IH; yes_ "H29 installed copy: nothing on stderr when no settings file exists" r_stderr
 yes_ "H30 project copy stands down while the user scope has hooks" r_dup
@@ -828,10 +953,40 @@ cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row
   HD=$HP
   if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
 }
-cmut "M35 mut: any Bash counts as the gate" 's/if rb_is_gate "\$c"; then/if true; then/; s/index(cmd, gw\[i\])/1/' "C30 C35 C37"
+cmut "M35 mut: any Bash counts as the gate" 's/v=$(rb_scan "\$c")/v=ok/; s/index(cmd, gw\[i\])/1/' "C30 C35 C37"
 cmut "M36 mut: cited exit code never compared" 's/\*" \$rc "\*) exit 0 ;;/*) exit 0 ;;/' "C31 C39"
 r_c34() { reset; trn "$U" "$E" "$BW" "$RW"; rh claim-check "$(stop 'Fixed. pytest exit 0')"; isnone; }
-hmut "M37 mut: rb_is_gate ignores the text after -- " 's/printf .%s\\n. "\$RB_W" | P=/printf "" | P=/' r_c34
+hmut "M37 mut: rb_scan ignores the text after -- " 's/if (i) w =/if (0) w =/' r_c34
+lmut() { # lmut NAME SED_EXPR "ROWS" [ROW] : lib.sh edited; every listed C row must stop passing (READBACK.md = ROW, default GATE_ROW, while they run)
+  name=$1; expr=$2; rows=$3
+  rm -rf "$T/lm"; cp -R "$HP" "$T/lm"
+  sed "$expr" "$HP/lib.sh" > "$T/lm/lib.sh"
+  if cmp -s "$HP/lib.sh" "$T/lm/lib.sh"; then bad "$name (sed changed nothing)"; return; fi
+  HD=$T/lm; still=
+  mkrow "${4:-$GATE_ROW}"
+  for cr in $rows; do if "cr_$cr"; then still="$still $cr"; fi; done
+  mkrow "$GATE_ROW"; HD=$HP
+  if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
+}
+lmut "M38 mut: continuation newline kept" 's/if (nx == "\\n") { i++; continue }/if (0) { i++; continue }/' "C76"
+lmut "M39 mut: # comment rule removed" 's/if (ws && ch == "#")/if (0)/' "C78"
+lmut "M40 mut: heredoc skip removed" 's/if (ch == "<" && nx == "<") {/if (0) {/' "C79 C80"
+lmut "M41 mut: \$' rule removed" 's/if (ch == "\$" && nx == "\\047")/if (0)/' "C81"
+lmut "M42 mut: outside-quote backslash escape dropped" 's/cur = cur ch nx; i++; ws = 0; continue/cur = cur ch; ws = 0; continue/' "C82"
+lmut "M43 mut: gate row matches as a prefix, not a word" 's/index(f " ", R\[j\] " ")/index(f, R[j])/' "C90"
+lmut "M44 mut: any absolute dir is stripped" 's#SD = "^(/bin.*#SD = "^/([^ /]*/)*"#' "C95"
+lmut "M45 mut: two launchers at most" 's/r < 4/r < 3/' "C110"
+lmut "M46 mut: the exit exception is never true" 's#return t ~ /^exit#return 0 \&\& t ~ /^exit#' "C64 C65 C66"
+lmut "M47 mut: a pipe after the gate continues" 's/k == "b"/k == "b" || k == "p"/' "C70"
+lmut "M48 mut: no group after ||" 's#grp = (P.*#grp = 0#' "C66 C67"
+lmut "M49 mut: unbalanced-quote fallback off" 's/if (q != "") {/if (0) {/' "C85"
+lmut "M50 mut: backslash-n not decoded" 's/if (e == "n") ch/if (e == "N") ch/' "C88 C89"
+lmut "M53 mut: << in arithmetic is a heredoc" 's/if (ar) { cur = cur "<<"/if (0) { cur = cur "<<"/' "C121"
+lmut "M54 mut: no prefix match for a row cut at <" 's/R\[j\] !~ \/\[A-Za-z0-9_\]\$\//0/' "C122" '| Targeted test | `pytest tests/<file>` | x |'
+lmut "M55 mut: closing brace drops the separator after it" 's/^  else if (sep != "" .*$//' "C123 C124"
+lmut "M56 mut: (( glued to ( is not arithmetic" 's/? "A" : "("/? "(" : "("/' "C126"
+cmut "M51 mut: masked verdict never blocks" 's/elif \[ "\$v" != ok \] && \[ "\$v" != unk \]; then/elif false; then/' "C50 C59 C61 C63"
+cmut "M52 mut: unknown verdict does not pass" 's/\[ "\$v" = unk \] && exit 0//' "C70 C72 C75"
 HD=$HP; reset
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled

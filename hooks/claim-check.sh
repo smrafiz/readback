@@ -11,7 +11,8 @@ msg=$(rb_field last_assistant_message | sed 's/\\[nrt]/ /g' | tr 'A-Z' 'a-z' |
 [ -n "$msg" ] || exit 0
 printf '%s' "$msg" | grep -qE '(^|[^a-z])(done|fixed|(tests?|suite|build|checks?|ci|lint|everything)( (is|are))?( now)? (pass(es|ed|ing)?|green)|all (tests )?pass(ed|ing)?)([^a-z-]|$)' || exit 0
 tp=$(rb_field transcript_path); [ -n "$tp" ] && [ -f "$tp" ] && [ -r "$tp" ] || exit 0
-gw=$(rb_gates | awk '{ print $1 }')
+RB_GT=$(rb_gates) # cached for rb_scan
+gw=$(printf '%s\n' "$RB_GT" | awk '{ print $1 }')
 [ -n "$gw" ] || gw=$(printf '%s\n' npm pnpm yarn bun pytest cargo go jest vitest phpunit rspec mvn gradle make)
 # line 1: turn start, last edit, last Bash; then (newest first) the Bash commands after the last edit that name a gate word, with their real exit code
 # shortcut: 20 candidates, raise if real transcripts hit it
@@ -42,15 +43,16 @@ else
   rc=; found=
   while IFS='|' read -r id r c; do
     [ -n "$c" ] || continue
-    c=$(printf '%s' "$c" | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g')
-    if rb_is_gate "$c"; then found=1; rc=$r; break; fi
+    v=$(rb_scan "$c"); case $v in no) continue ;; '') exit 0 ;; esac; found=1; rc=$r; break
   done <<EOC
 $(printf '%s\n' "$ai" | sed 1d)
 EOC
   cited=$(printf '%s' "$msg" | grep -oE 'exit( code| status)?[ :=]*-?[0-9]+|exited [0-9]+' | grep -oE -- '-?[0-9]+$')
   if [ -z "$found" ]; then w="no gate command ran after the last edit"
   elif [ -z "$cited" ]; then w="the reply cites no exit code"
+  elif [ "$v" != ok ] && [ "$v" != unk ]; then w="the gate command's exit code was masked ($v)"
   else
+    [ "$v" = unk ] && exit 0
     case $rc in ''|'?') exit 0 ;; esac # no result line or no number: unknown, fail open
     case " $(printf '%s' "$cited" | tr '\n' ' ') " in *" $rc "*) exit 0 ;; esac
     w="the reply cites exit $(printf '%s' "$cited" | head -1) but the last gate command exited $rc"
