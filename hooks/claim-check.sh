@@ -52,10 +52,11 @@ EOC
   elif [ -z "$cited" ]; then w="the reply cites no exit code"
   elif [ "$v" != ok ] && [ "$v" != unk ]; then w="the gate command's exit code was masked ($v)"
   else
-    [ "$v" = unk ] && exit 0
     case $rc in ''|'?') exit 0 ;; esac # no result line or no number: unknown, fail open
     case " $(printf '%s' "$cited" | tr '\n' ' ') " in *" $rc "*) exit 0 ;; esac
-    w="the reply cites exit $(printf '%s' "$cited" | head -1) but the last gate command exited $rc"
+    if [ "$v" != unk ]; then w="the reply cites exit $(printf '%s' "$cited" | head -1) but the last gate command exited $rc"
+    else case " $(printf '%s' "$cited" | tr '\n' ' ') " in *" 0 "*) ;; *) exit 0 ;; esac # unknown gate code: block only a cited 0
+      w="the reply cites exit 0 but the command's exit code was $rc and the gate's own exit code is unknown (pipe, later command or &): restate the claim"; fi
   fi
 fi
 printf '{"decision":"block","reason":"readback: you reported done/passes/fixed, but %s. Run the gate, then report the command, its exit code and the environment, or say unknown."}\n' "$w"
