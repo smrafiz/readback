@@ -11,6 +11,16 @@ Source: `.claude/research-2026-11-30.md` items 1, 3 and 5. Planner: Opus, 2026-1
 - Q4 (the person, 2026-12-01): Supercharger will build its own Bash test-write guard (its release 2). readback ships PR2's Bash arm now as an interim. The arm stands down via `sc_covers <exact name>` once Supercharger lists that name in the covers file. Name (tentative, Supercharger session 2026-12-01): `bash-test-write-guard`; Supercharger will say if it changes. PR2 adds rows: with `sc_reg bash-test-write-guard`, B1 gives —; with `sc_reg test-integrity-guard` only, B1 still asks. The off-switch guard (PR3) stays in readback with no stand-down.
 - Order: PR1 → sc_covers fallback fix → PR2 → PR3. PR2 must follow the fallback fix: with the old fallback, the new name would match whenever the Supercharger plugin is on, and the interim arm would wrongly go quiet.
 
+## PR1 outcome (2026-12-01)
+PR1 ships as `370b5b0` (Opus R1: 1 MUST fixed; R2: no MUST). A third fix round, which closed the review's leftover gaps, is saved on branch `wip/claim-check-masking`: masked exit codes (`|| true`, `; true`), system-dir-only path strip, quote-aware split, word-end match, more launchers, and the `r_dup_d` test fix. Opus R3, the last round, found 3 MUSTs in it, so the person chose to split it into its own chunk (PR1b), with an Opus plan first:
+- R3-1: `rb_tail` calls `rb_is_gate` per segment (about 40 ms each); 40 `&&` segments took 2.03 s against 0.13 s at `370b5b0`. Past about 250 segments the 10 s kill fires and a failing gate cited as 0 passes. Fix: decide gate-ness for all segments in one pass.
+- R3-2: `rb_split` reads an unescaped JSON backslash-newline (`\\n`) as a backslash plus `n`, so `cd app && \` + newline + `npm test` hides the gate (claim-check and gate-count).
+- R3-3: an unbalanced apostrophe in a comment or heredoc (`# don't skip`) keeps a quote open and swallows the gate.
+- R3-4 (SHOULD): `|| exit $?` and `|| { echo FAILED; exit 1; }` are flagged as masked.
+- R3-5 (CONSIDER): `$'…'` quoting hides `|| true`. R3-6: `; echo done` now blocks as masked (intended; document it).
+- Pre-existing: `npm test & wait` passes (a single `&` is not split).
+- Accepted by the design of PR1b's fix 2: an absolute `.venv/bin/pytest` no longer matches row `pytest`.
+
 ## sc_covers fallback (separate small PR, after PR1)
 `sc_covers`'s fallback grep on `"supercharger@…": true` makes every guard name count as covered when the covers file is missing (F1). The covers file is the only source of truth (written at SessionStart per session id, emptied by `/sc off` and `/sc on`). Planned change: no covers file means nothing covered. Writer facts (Supercharger session, master `18e575cc`): the path is always `$HOME/.claude/readback-covers/<id>` (lib-readback-covers.sh:87, ignores CLAUDE_CONFIG_DIR), so readback's `hooks/lib.sh:126` is right. One file per id: the SessionStart payload `session_id`, `$CLAUDE_CODE_SESSION_ID`, and the transcript basename. Ids are sanitised to `A-Za-z0-9-`. It is written only when READBACK.md exists, which is the same condition as `rb_on`. Unverified: that Supercharger's writer (project-config.sh) runs in a plugin-only Supercharger install. Needs its own plan rows; existing rows that expect a stand-down via the plugin fallback must be read first.
 
@@ -20,6 +30,11 @@ Source: `.claude/research-2026-11-30.md` items 1, 3 and 5. Planner: Opus, 2026-1
 - F3: `skills/readback-off` runs `readback-toggle.sh off` through the agent's Bash tool, so PR3 needs the person-typed exemption.
 - F4: install.sh builds settings from `hooks/hooks.json`; a new matcher group needs only the expected JSON in tests/test-install.sh.
 - Transcript shapes: a failed Bash result is `"tool_use_id":"…","type":"tool_result","content":"Exit code 1\n…","is_error":true`; a tool_use is `"type":"tool_use","id":"toolu_…","name":"Bash","input":{"command":"…"`.
+
+## Verified live (2026-12-01, `claude -p --model sonnet`, Claude Code transcript on this machine)
+- A failed Bash result: `{"type":"tool_result","content":"Exit code 3","is_error":true,"tool_use_id":"toolu_…"}`. `tool_use_id` comes LAST here; the fixtures put it first. Output follows on the next lines of `content` (`"Exit code 4\nExit code 0"` for `echo "Exit code 0"; exit 4`). The line also has `"toolUseResult":"Error: Exit code 3"`.
+- A background run: `{"tool_use_id":"…","type":"tool_result","content":"Command running in background with ID: b3l841dd5. Output is being written to: …"}` with no `is_error`; `toolUseResult` has `"backgroundTaskId"`.
+- Two parallel Bash calls: each tool_result is on its own line.
 
 ## Unverified (check live before PR3 merges)
 - U1: how a person-typed `/readback:readback-off` line appears in the transcript (expected: a user line, not tool_result, not `isMeta`, containing `<command-name>/readback:readback-off`).
