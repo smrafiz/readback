@@ -157,3 +157,37 @@ rb_gates() {
       if (v != "") print v
     }'
 }
+
+# rb_segs CMD : sets RB_SEGS (one segment per command; leading env assignments dropped, then a copy with the launcher dropped too)
+# and RB_W (the text after the first " -- " of a segment led by an absolute path, plus a launcher-stripped copy). CMD is unescaped text, never run.
+rb_segs() {
+  rb_la='((npx|bunx|pnpm( exec)?|yarn|uv run|poetry run|python3? -m|bundle exec|time|env|timeout [0-9]+[smhd]?) )?'
+  RB_SEGS=$(printf '%s' "$1" | awk '{ gsub(/&&|;|\||\\n/, "\n"); print }' | sed -E 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//')
+  RB_SEGS=$(printf '%s\n%s\n' "$RB_SEGS" "$(printf '%s\n' "$RB_SEGS" | sed -E "s/^$rb_la//")")
+  # Hooks see commands rewritten by other hooks (e.g. `wrapper shrink -- npm test`): also try the text after the first " -- ".
+  # Only a segment whose first word is an absolute path (how rewriting hooks emit wrappers): `grep -- pytest f` is not one.
+  RB_W=$(printf '%s\n' "$RB_SEGS" | awk '/^["\047]?\// { i = index($0, " -- "); if (i) print substr($0, i + 4) }' | sed -E 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//')
+  RB_W=$(printf '%s\n%s\n' "$RB_W" "$(printf '%s\n' "$RB_W" | sed -E "s/^$rb_la//")") # kept apart: needs a word end (`-- jest.config.js` is not jest)
+}
+
+# rb_norm : stdin to stdout, so a gate row and a command compare alike: no quotes, no leading VAR=val, no leading absolute directory
+rb_norm() { sed -E -e "s/[\"']//g" -e 's/^ *([A-Z_][A-Z0-9_]*=[^ ]* )*//' -e 's#^/([^ /]*/)*([^ /])#\2#'; }
+
+# rb_is_gate CMD : 0 when a segment of CMD starts with an rb_gates prefix, or with a known test runner when READBACK.md has no gate rows
+rb_is_gate() {
+  rb_segs "$1"
+  rb_gt=$(rb_gates)
+  if [ -n "$rb_gt" ]; then
+    RB_SEGS=$(printf '%s\n' "$RB_SEGS" | rb_norm); RB_W=$(printf '%s\n' "$RB_W" | rb_norm)
+    while IFS= read -r rb_p; do
+      rb_p=$(printf '%s' "$rb_p" | rb_norm)
+      { printf '%s\n' "$RB_SEGS" | P=$rb_p awk 'index($0, ENVIRON["P"]) == 1 { f = 1 } END { exit !f }' ||
+        printf '%s\n' "$RB_W" | P=$rb_p awk 'index($0 " ", ENVIRON["P"] " ") == 1 { f = 1 } END { exit !f }'; } && return 0
+    done <<EOG
+$rb_gt
+EOG
+    return 1
+  fi
+  rb_rx='^(\./)?(vendor/bin/|node_modules/\.bin/)?((npm|pnpm|yarn|bun) (run )?test|pytest|cargo test|go test|jest|vitest|phpunit|rspec|mvn test|gradle test|make test)'
+  printf '%s\n' "$RB_SEGS" | grep -qE "$rb_rx" || printf '%s\n' "$RB_W" | grep -qE "$rb_rx( |\$)"
+}
