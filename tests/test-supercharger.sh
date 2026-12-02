@@ -96,7 +96,7 @@ if ! grep -q '#supercharger' "$P/.claude/settings.json" && grep -q ' #readback"'
 
 # the covers lookup is what makes failure-tracker stand down: cut it out and SC1 must fail
 mkdir -p "$T/mut"; cp -R "$ROOT/hooks/." "$T/mut/"
-sed 's/if \[ -n "$rb_sid" \] && \[ -f "$rb_cf" \]; then/if false; then/' "$ROOT/hooks/lib.sh" > "$T/mut/lib.sh"
+sed 's/grep -qxF "\$1"/false \&\& grep -qxF "$1"/' "$ROOT/hooks/lib.sh" > "$T/mut/lib.sh"
 if cmp -s "$ROOT/hooks/lib.sh" "$T/mut/lib.sh"; then bad "SC9 mut (sed changed nothing)"
 else HD=$T/mut; if r_cov; then bad "SC9 mut: covers file ignored (row still passes)"; else ok "SC9 mut: covers file ignored, SC1 fails"; fi; HD=$ROOT/hooks; fi
 

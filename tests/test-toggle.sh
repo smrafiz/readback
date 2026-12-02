@@ -118,6 +118,8 @@ yr "T6e status, no READBACK.md: ON (acts only if READBACK.md exists: missing)" r
 yr "T7a status with READBACK_HOOKS=0 names the env var" r_t7a
 yr "T7b status with a Hooks off row names the row" r_t7b
 yr "T7c env var and row are separate reasons" r_t7c
+r_v22() { fresh; printf '{"hooks":{"x":"/x/hooks/test-integrity-guard.sh #supercharger"}}' > "$CF/settings.json"; tg status; [ $RC = 0 ] && has "readback: ON" && ! has "Supercharger covers:"; }
+yr "V22 status prints no Supercharger covers line, even with a registered guard" r_v22
 yr "T8 no arg, a bad command, a bad option: exit 2 with usage, nothing written" r_t8
 yr "T9 read-only config dir: exit 1, message names it, no flag" r_t9
 yr "T10 project paths with a space and a double quote" r_t10

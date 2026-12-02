@@ -156,8 +156,6 @@ case $cmd in
             rb_plugin_on && echo "installed copy stands down: the readback plugin is enabled and installed"
             rb_plugin_on || { rb_dup_user session-start && echo "installed copy stands down: the user scope has its own copy"; }
           fi
-          s=; for g in test-integrity-guard claim-evidence-gate failure-tracker; do sc_covers $g && s="$s${s:+, }$g"; done
-          [ -n "$s" ] && echo "Supercharger covers: $s"
           exit 0
         )
       fi
