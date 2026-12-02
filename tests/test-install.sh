@@ -379,7 +379,7 @@ cat > "$T/expected-project.json" <<'EOF'
     ],
     "PreToolUse": [
       {
-        "matcher": "Edit|MultiEdit|Write",
+        "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash",
         "hooks": [
           {
             "type": "command",
@@ -551,6 +551,7 @@ check "I66 settings-merge probe does not import json.py from the cwd" f_pyiso
 check "I67 settings-merge backup skips dangling .bak links" f_mbakln
 check "I68 --force backup skips dangling .bak links" f_ibakln
 check "docs: test-guard input cap in known limits" grep -qF 'Hook input over 512 KB (524288 bytes), such as a very large Write, is let through with no ask.' "$ROOT/docs/enforcement.md"
+check "P77 docs: rerun install.sh after updating" grep -qF 'After updating readback, rerun install.sh: until then an install.sh copy keeps the old matcher and does not check Bash or NotebookEdit.' "$ROOT/docs/enforcement.md"
 
 # each rule must fail with its line cut out: install.sh and settings-merge.sh copied with one edit
 MR=$T/mutroot; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/hooks" "$ROOT/rules" "$ROOT/skills" "$ROOT/scripts" "$ROOT/templates" "$MR/"; cp "$ROOT/install.sh" "$MR/install.sh"

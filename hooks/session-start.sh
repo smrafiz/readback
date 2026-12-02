@@ -27,7 +27,7 @@ cat "$D/../rules/readback.md" 2>/dev/null
   c=""; sc_covers failure-tracker && c=failure-tracker
   [ -n "$RB_OFFWARN" ] && echo "readback: $RB_OFFWARN"
   [ -n "$a$b$c" ] || exit 0
-  echo; echo "Supercharger enforces parts of this rule here; readback's own hooks stand down:"
+  echo; echo "Parts of this rule may be covered by Supercharger here; readback's own hooks stand down for these:"
   [ -n "$a" ] && echo "- tests not weakened: $a"
   [ -n "$b" ] && echo "- evidence for done/passes: $b"
   [ -n "$c" ] && echo "- two failures at one gate: $c"

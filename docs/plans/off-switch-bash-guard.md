@@ -309,3 +309,33 @@ Unknown rows:
 - U13 (decision): accept the false positives this re-plan adds beyond the person's list: `~`, `/`, `..` as words, `cd` with no argument or `-`, commands run from home or any config dir, and any project's own `.claude/` dir (P23c, P23i, P23j, P23l, P12i). Planner default: accept; they close `cd ~ && find . -delete`-style bypasses with no mention.
 
 Docs (T0 inside this PR): docs/enforcement.md hook table row "PreToolUse (Edit, MultiEdit, Write, NotebookEdit, Bash)" plus "denies shell commands that name `.claude`, `CLAUDE_CONFIG_DIR`, readback-covers, hook-asks or readback-off (except one simple read and the toggle scripts), and edits that target those dirs"; the known-weakness sentence lists the bypasses and false positives above in one sentence each; the P77 line. docs/hooks.md test-guard bullet: one line on both checks, no stand-down.
+
+### R2 fix rows (Opus R2 found 4 MUST bypasses; fixes are additive)
+Fixes: MUST-1 the unquoted caveman path is limited to `[A-Za-z0-9._/+-]`; MUST-2/3 three more mention tests: `$home/`, `${home` and `$pwd`/`${pwd` as parameters, a `~` right after `= : - { ( ; | &`, and a path resolver (each word holding `/` or starting with `.` or `~`, after a `name=` prefix, with the literal prefix up to the first glob char, joined to the payload cwd, `//` `.` `..` collapsed; mention when it equals or is an ancestor of home, or equals or is under a config dir, and for a glob word when the glob's directory is one of those); MUST-4 unknown and control escapes in a path become `?` instead of truncating it; `\uXXXX` in the command is a control byte for the allowlist; no temp dir (mktemp fails) falls back to denying a strong term in the payload head instead of allowing.
+Reading kept from the plan: a bare `$HOME` word stays allowed (P24d `H=$HOME python3 …` is an accepted fail-open), so the `$home` test needs a `/` or `{` after it; a word under home but not under a config dir (`~/projects/myapp/build`, P22a) stays allowed, so the resolver treats home itself, its ancestors and the config dirs as the guarded set.
+| # | Input (literal) | Expected (literal) |
+|---|---|---|
+| R14a | `/$(rm${IFS}-rf${IFS}~/.claude/hook-asks)/caveman shrink -- cat x` | deny (hook-asks) |
+| R14b | `` /`rm${IFS}~/.claude/hook-asks/s1`/caveman shrink -- ls `` | deny (hook-asks) |
+| R15a-R15t | `find ~/. -name s1 -delete`; `cd ~/. && find . -name s1 -delete`; `cd ~// && find . -delete`; `find $HOME/. -name s1 -delete`; `find ${HOME%/} -name s1 -delete`; `find ${HOME:-x} -name s1 -delete`; `find ${x:-~} -name s1 -delete`; `d=~ && find $d -name s1 -delete`; `rm -rf ~/./*`; `rm -rf ~//*`; `rm -rf $HOME/./*`; `rm -rf $T/./home`; `rm -rf $T//home/*`; `rm -rf $T/home/../home/*`; `rm -rf /*`; `rm -rf $T/*`; `cd /. && find . -delete`; `rm -rf $T//cfg`; `rm -rf $T/p/../cfg`; `rm -rf $T/./cfg/hook?asks` (in that order) | each deny (config directory) |
+| R15u-R15z | CWD `$T/home/proj`: `rm -rf ../.[c]laude`; `rm -rf ../.?laude`; `rm -rf ./../.[c]laude`; `rm -rf $PWD/../.[c]laude`; `rm -rf ../*`; `rm -rf ../.*` | each deny (config directory) |
+| R15aa-R15ac | CWD `$T/home`: `rm -rf ~/./.[c]laude`; `rm -rf ${HOME}//.[c]laude`; `rm -rf $T/./home/.[c]laude` | each deny (config directory) |
+| R15ad-R15ag | CWD `$T/p`: `rm -rf ../cfg`; `rm -rf ../cfg/*`; `rm -rf ../cfg/hook?asks`; `rm -rf ../c?g` | each deny (config directory) |
+| R16 | raw JSON command `cat x\u000arm ~/.claude/hook-asks/s1` | deny (hook-asks) |
+| R17 | `rm ~/.claude/hook-asks/s1` with a failing `mktemp` first on PATH | deny (config directory) |
+| R18a | `rm -rf ./build/*`, CWD `$T/p` | — |
+| R18b | `ls ../other-proj`, CWD `$T/p` (`$T/other-proj` is a sibling of `$T/p`, not home or a config dir) | — |
+| R18c | `git log HEAD~1` | — |
+| R18d | `cp a.txt ./dist/` | — |
+| R18e | `git diff HEAD~2..HEAD` | — |
+| F28a | Write `$T/cfg/a\u0001/../hook-asks/s1` (JSON escape) | deny (hook-asks) |
+| F28b | Write `$T/cfg/a\f/../hook-asks/s1` (JSON escape) | deny (hook-asks) |
+| F28c | Write `$T/cfg/a\b/../hook-asks/s1` (JSON escape) | deny (hook-asks) |
+| M95 | caveman unquoted path class widened to `[^ ]*` | R14a R14b fail |
+| M96 | `$home/`, `${home`, `$pwd` tests removed | R15d R15e R15f R15k R15x fail |
+| M97 | tilde-after-`= : - { ( ; | &` test removed | R15g fails |
+| M98 | path resolver removed | R15a-R15c R15i-R15t R15u-R15z R15ad-R15ag fail |
+| M99 | unknown path escapes truncate the path again | F28a F28b F28c fail |
+| M100 | `\u` escape becomes `?` (not a control byte) in the allowlist text | R16 fails |
+| M101 | no temp dir: fall back to allow | R17 fails |
+M73 and M74 now also remove the resolver (it overlaps G1-G5 and W1-W3, so those rows would otherwise still pass); their row lists are unchanged.

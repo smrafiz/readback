@@ -1,10 +1,138 @@
 #!/usr/bin/env bash
-# PreToolUse on Edit|MultiEdit|Write: ask before a test file loses assertions, gains skips, or is loosened.
+# PreToolUse on Edit|MultiEdit|Write|NotebookEdit|Bash: (1) deny a Bash command that names readback's records, its off switch or the config dir, and an edit
+# that targets them; (2) ask before a test file loses assertions, gains skips, or is loosened. (1) never stands down for Supercharger (no sc_covers)
+# and is a coarse text match, not a parser (docs/plans/off-switch-bash-guard.md).
 set -u
 . "$(dirname "$0")/lib.sh" || exit 0
 rb_on test-guard || exit 0
-rb_read 524288 || exit 0
-tn=$(rb_field tool_name)
+bdeny() { # bdeny KIND : print the Bash deny and stop
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command names readback'"'"'s records, its off switch or the config directory (%s), so it is denied. Agents may not change them; the person can, outside the agent (the off switch is the readback-off command). To read them, run one simple cat, ls, head, tail, grep, wc or stat with no pipe, redirect, ; & $ or backquote. If the command only names the path in text, put that text in a file (git commit -F <file>)."}}\n' "$1"
+  exit 0
+}
+d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d /tmp/readback-tg.XXXXXX 2>/dev/null) || {
+  # no temp dir: judge the head of the payload by the strong terms alone, so the guard does not fail open
+  IN=$(head -c 524289 2>/dev/null); printf '%s' "$IN" | tr 'A-Z' 'a-z' | tr -d "\"'\\\\" | grep -qF -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off && bdeny "config directory"; exit 0; }
+trap 'rm -rf "$d"' EXIT
+cat > "$d/in" 2>/dev/null
+PS=$(wc -c < "$d/in" | tr -d ' ')
+IN=$(head -c 524289 "$d/in" 2>/dev/null); [ -n "$IN" ] || exit 0 # IN: the head of the payload; the guard scans use the file
+HD=${IN:0:262144}
+fld() { IN=$HD rb_field "$@"; }
+tn=$(fld tool_name)
+# awk mode P: judge the "file_path"/"notebook_path" key lines on stdin; mode B: print C1 (cwd in/above the config dirs) and the literal home/parent words
+RB_AWK='function dec(s, strict,   i) {
+  gsub(/\\\\/, "\001", s)
+  gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\n/, "\n", s); gsub(/\\t/, "\t", s); gsub(/\\r/, "", s)
+  gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", s); gsub(/\\./, "?", s)
+  gsub(/\001/, "\\", s)
+  return s
+}
+function norm(p,   n, a, i, k, st, q) {
+  n = split(p, a, "/"); k = 0
+  for (i = 1; i <= n; i++) { if (a[i] == "" || a[i] == ".") continue; if (a[i] == "..") { if (k > 0) k--; continue } k++; st[k] = a[i] }
+  q = ""; for (i = 1; i <= k; i++) q = q "/" st[i]
+  return q
+}
+function par(p, A,   n, a, i, q) { n = split(p, a, "/"); q = ""; for (i = 2; i < n; i++) { q = q "/" a[i]; A[q] = 1 } }
+BEGIN {
+  NM[1] = "readback-covers"; NM[2] = "hook-asks"; NM[3] = "readback-off"
+  h0 = ENVIRON["HOME"]; hl = tolower(h0); c0 = tolower(ENVIRON["CLAUDE_CONFIG_DIR"]); nC = 0; hn = ""
+  if (substr(c0, 1, 1) == "/") C[++nC] = norm(c0)
+  if (substr(hl, 1, 1) == "/") { hn = norm(hl); if (hn != "") C[++nC] = hn "/.claude" }
+  w = tolower(dec(ENVIRON["RB_W"], 1)); proj = tolower(ENVIRON["RB_PROJ"])
+  for (j = 1; j <= nC; j++) par(C[j], PL)
+  par(hn "/x", HP); if (hn != "") HP[hn] = 1
+  if (ENVIRON["RB_MODE"] == "B") {
+    if (w != "") { cw = norm(w); if (cw == "" || cw in HP) print "C1"; for (j = 1; j <= nC; j++) if (cw == C[j] || index(cw, C[j] "/") == 1) print "C1" }
+    for (p in PL) print p
+    if (hl != "") print hl; if (hn != "") print hn
+    exit
+  }
+}
+ENVIRON["RB_MODE"] == "R" { # a word naming (or, with a glob, listing) home, a parent of it or a config dir, however spelled: ~/. ../* $T//cfg
+  x = $0; sub(/^[a-z_][a-z0-9_]*=/, "", x)
+  if (x !~ /\// && x !~ /^[.~]/) next
+  if ((x == "~" || substr(x, 1, 2) == "~/") && hn != "") x = hl substr(x, 2)
+  g = match(x, /[*?[{]/)
+  if (g) { x = substr(x, 1, g - 1); i = length(x); while (i > 0 && substr(x, i, 1) != "/") i--; x = i ? substr(x, 1, i) : "./" }
+  if (substr(x, 1, 1) != "/") x = ((substr(w, 1, 1) == "/") ? w : proj) "/" x
+  x = norm(x)
+  if (x == "" || x in PL || x in HP) { print 1; exit }
+  for (j = 1; j <= nC; j++) if (x == C[j] || index(x, C[j] "/") == 1) { print 1; exit }
+  next
+}
+{
+  s = $0; sub(/^"[a-z_]+":[ \t]*"/, "", s); sub(/"$/, "", s)
+  p = tolower(dec(s, 1)); if (p == "") next
+  if ((p == "~" || substr(p, 1, 2) == "~/") && hn != "") p = hl substr(p, 2)
+  else if (substr(p, 1, 1) != "/") p = ((substr(w, 1, 1) == "/") ? w : proj) "/" p
+  p = norm(p)
+  for (j = 1; j <= nC; j++) {
+    for (k = 1; k <= 3; k++) if (p == C[j] "/" NM[k] || index(p, C[j] "/" NM[k] "/") == 1) { print NM[k]; exit }
+    if (index(p, C[j] "/") == 1 && substr(p, length(C[j]) + 2) ~ "[^\001-\177]") { print "non-ASCII path"; exit }
+  }
+}'
+# bash_allowed : 0 when the whole command (JSON-unescaped, case kept) is a toggle call (A1), one simple read (A2) or a Supercharger tool call (A3)
+bash_allowed() {
+  [ "$PS" -le 65536 ] || return 1
+  grep -aoE '"command":[[:space:]]*"([^"\\]|\\.)*"' "$d/in" | head -1 | sed -E 's/^"command":[[:space:]]*"//; s/"$//' > "$d/raw"
+  M=$(printf '\001')
+  B2=$(printf '\002')
+  S=$(sed -e "s/\\\\\\\\/$B2/g" -e 's/\\"/"/g' -e 's,\\/,/,g' -e "s/\\\\[ntrfb]/$M/g" -e "s/\\\\u[0-9a-fA-F]\{4\}/$M/g" -e "s/$B2/\\\\/g" "$d/raw" |
+    sed -E "s,^('/[^']*/node' '/[^']*/caveman'|/[A-Za-z0-9._/+-]*/caveman) shrink -- ,,")
+  [ "$S" = "$(printf '%s' "$S" | tr -d '\001-\037\177')" ] || return 1
+  hq=$(printf '%s' "${HOME:-}" | sed 's,[][\.*^$+?(){}|/],\\&,g')
+  printf '%s' "$S" | grep -aqE '^(bash|sh) +("[^"`\\();|&<>]*/readback-toggle\.sh"|[^ "'"'"'`\\();|&<>]*/readback-toggle\.sh) +(off|on|status)( +--global)? *$' && return 0
+  printf '%s' "$S" | grep -aqE '[<>|;&$`()\\]' || { printf '%s' "$S" | grep -aqE '^(cat|ls|head|tail|grep|wc|stat)( |$)' && return 0; }
+  printf '%s' "$S" | grep -aqE '^bash +(~'"${hq:+|$hq}"')/\.claude/supercharger/tools/[a-z0-9_-]+\.sh( +[a-z0-9_.=-]+)* *$'
+}
+bashcheck() {
+  [ "$PS" -le 8388608 ] || bdeny "command too large to check"
+  # (a regex grep -o of a 7 MB command is slow on BSD grep: cut the value out with sed instead; the first unescaped quote ends it)
+  off=$(grep -aob '"command":' "$d/in" | head -1); off=${off%%:*}; [ -n "$off" ] || return 0
+  tail -c +$((off + 11)) "$d/in" | head -1 | sed -e 's/^[[:space:]]*"//' -e 's/\\\\//g' -e 's/\\"//g' -e 's/".*$//' -e 's,\\/,/,g' -e 's/\\u[0-9a-fA-F]\{4\}/?/g' \
+    -e "s/\\\\[ntrfb]/$(printf '\001')/g" -e "s/'//g" -e 's/\\//g' -e 'y/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/' > "$d/U"
+  [ -s "$d/U" ] || return 0
+  # T: control bytes deleted (".cl<TAB>aude"); T3: control bytes turned into ";" (word breaks). Both equal U when it holds none (the fast path for big commands)
+  if grep -aq '[[:cntrl:]]' "$d/U"; then
+    sed -e 's/[[:cntrl:]]//g' "$d/U" > "$d/T"
+    sed -e "y/$(printf '\001\002\003\004\005\006\007\010\011\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177')/$(printf '%31s' | tr ' ' ';')/" "$d/U" > "$d/T3"
+  else ln "$d/U" "$d/T" 2>/dev/null || cp "$d/U" "$d/T"; ln "$d/U" "$d/T3" 2>/dev/null || cp "$d/U" "$d/T3"; fi
+  hl=$(printf '%s' "${HOME:-}" | sed 'y/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/'); hq=$(printf '%s' "$hl" | sed 's,[][\.*^$+?(){}|/],\\&,g')
+  hg=; [ -z "$hq" ] || hg="|$hq"
+  RB_MODE=B RB_W=$(fld cwd) HOME=${HOME:-} awk "$RB_AWK" > "$d/wl" 2>/dev/null
+  lit=$(grep -av '^C1$' "$d/wl" | sed 's,[][\.*^$+?(){}|/],\\&,g' | sed -e :a -e '$!N;s/\n/|/;ta')
+  set -- -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off
+  case ${CLAUDE_CONFIG_DIR:-} in /*) set -- "$@" -e "$(printf '%s' "$CLAUDE_CONFIG_DIR" | sed 'y/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/')" ;; esac
+  DL='[ ;&|()<>]'
+  # L1/L2 fixed strings and G1-G5 globs on T; W1 home/root words, W2 .. words, W3 bare cd on T3; C1 the cwd; W4 (non-ASCII word with a slash) only picks the kind
+  # (the cheap greps gate the heavy patterns: a long literal alternation is slow on BSD grep over MBs)
+  if grep -aqF "$@" "$d/T" ||
+     { grep -aq '[]*?[{}]' "$d/T" && grep -aqE -e '(^|[ =;&|(]|~/|\$home/|\$\{home\}/'"${hg:+$hg/}"')\.[*?[]' -e '\.c(l(a(u(d)?)?)?)?[*?[{]' -e '\.\{[^}]*c' -e '(~|\$home|\$\{home\}'"$hg"')/[^/ ]*[*?[{]' -e '[]*?}]claude' "$d/T"; } ||
+     { grep -aq '[~/$.]' "$d/T3" && grep -aqE -e "(^|$DL)(~/?|~[^/ ;&|()<>][^ ;&|()<>]*|\\\$home/?|\\\$\\{home\\}/?|/${lit:+|($lit)/?})(\$|$DL)" -e "(^|$DL)(\\.\\./?)+(\$|$DL)" -e "/\\.\\./?(\$|$DL)" "$d/T3"; } ||
+     grep -aqE '(^|[;&|(])[ ]*(cd|pushd)[ ]*(-[ ]*)?([;&|)]|$)' "$d/T3" ||
+     { grep -aq '[$~]' "$d/T3" && grep -aqE '\$home/|\$\{home|\$\{?pwd|[=:{(;|&-]~' "$d/T3"; } ||
+     { [ "$PS" -le 262144 ] && grep -aq '[/.~]' "$d/T3" && tr ' ;&|()<>' '\n\n\n\n\n\n\n\n' < "$d/T3" | RB_MODE=R RB_W=$(fld cwd) RB_PROJ=$PROJ HOME=${HOME:-} awk "$RB_AWK" 2>/dev/null | grep -aq 1; } ||
+     grep -aqx C1 "$d/wl"; then k="config directory"
+    for n in readback-covers hook-asks readback-off; do grep -aqE "(^|[^a-z0-9_.-])$n([^a-z0-9_.-]|\$)" "$d/T3" && { k=$n; break; }; done
+  elif grep -aqE '/[^ ;&|()<>]*[^[:print:]]|[^[:print:]][^ ;&|()<>]*/' "$d/T3"; then k="non-ASCII path"
+  else return 0
+  fi
+  bash_allowed || bdeny "$k"
+}
+offcheck() {
+  ok=$(grep -aoE '"(file_path|notebook_path)":[[:space:]]*"([^"\\]|\\.)*"' "$d/in" | RB_MODE=P RB_W=$(fld cwd) RB_PROJ=$PROJ awk "$RB_AWK" 2>/dev/null)
+  [ -n "$ok" ] || return 0
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this edit targets readback'"'"'s records or off switch (%s). Agents may not change them; the person can, outside the agent (the off switch is the readback-off command)."}}\n' "$ok"
+  exit 0
+}
+case $tn in
+  Bash) bashcheck; exit 0 ;;
+  Edit|MultiEdit|Write|NotebookEdit) ;;
+  *) exit 0 ;;
+esac
+offcheck
+[ "${#IN}" -le 524288 ] || exit 0 # test-guard's own size cap
 case $tn in Edit|MultiEdit|Write) ;; *) exit 0 ;; esac
 fp=$(rb_field file_path); [ -n "$fp" ] || exit 0
 case /$fp in *.md|*.txt|*.rst) exit 0 ;; esac
@@ -44,8 +172,6 @@ case $(printf '%s' "$fp" | tr 'A-Z' 'a-z') in *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|
 L='toBeTruthy\(\)|toBeDefined\(\)|assertTrue\(true\)|assert True|expect\(true\)|assertNotNull\('
 X='toBe\(|toEqual\(|toStrictEqual\(|assertEqual|assertSame|assert_eq|=='
 # awk (BSD and mawk) is quadratic per line in gsub/match; grep -o is linear, so split the stream into sections and count with it
-d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d /tmp/readback-tg.XXXXXX 2>/dev/null) || exit 0
-trap 'rm -rf "$d"' EXIT
 : > "$d/D"; : > "$d/O"; : > "$d/N"
 stream | RB_D="$d" awk '/^@@RB-[DON]@@$/ { f = ENVIRON["RB_D"] "/" substr($0, 6, 1); next } f != "" { print > f }'
 cp "$d/D" "$d/W" 2>/dev/null # W = disk text only (raw source, not JSON-escaped)
