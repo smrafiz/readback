@@ -90,5 +90,6 @@ w=; if [ -n "$SE" ]; then
 fi
 [ -n "$w" ] || judge "$d/D" "$d/N.u"
 [ -n "$w" ] || exit 0
+rb_ask_reg "$tn" >/dev/null 2>&1
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this edit to %s %s. Tests are the contract: confirm only if a person asked for this test change."}}\n' "${fp##*/}" "$w"
 exit 0

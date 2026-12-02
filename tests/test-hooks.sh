@@ -77,8 +77,8 @@ rh test-guard "$(edit "$tp" 'assert x' 'pass')"; none "G13a no READBACK.md"
 mv "$T/rb.bak" "$T/p/READBACK.md"
 rh test-guard "$(edit "$tp" 'assert x' 'pass')" READBACK_HOOKS=0; none "G13b READBACK_HOOKS=0"
 E=$(edit "$tp" 'assert x' 'pass')
-reset; sc_reg test-integrity-guard; rh test-guard "$E"; none "G14 Supercharger guard registered"
-reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; rh test-guard "$E"; none "G15 Supercharger plugin enabled"
+reset; sc_reg test-integrity-guard; rh test-guard "$E"; asks "G14 Supercharger guard registered, no covers file: readback acts" "removes 1"
+reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; rh test-guard "$E"; asks "G15 Supercharger plugin enabled, no covers file: readback acts" "removes 1"
 mkdir -p "$T/p/.claude"; printf '{"enabledPlugins":{"supercharger@claude-supercharger": false}}' > "$T/p/.claude/settings.json"
 rh test-guard "$E"; asks "G16 project disables plugin" "removes 1"
 reset; sc_reg test-integrity-guard; rh test-guard "$E" SUPERCHARGER_TEST_INTEGRITY_GUARD=0; asks "G17 guard env off" "removes 1"
@@ -97,6 +97,7 @@ printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert 
 head -c 3000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
 t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
 none "G21b 3 MB payload is over the cap and passes"; if under "$el" 4000; then ok "G21b 3 MB payload is fast"; else bad "G21b 3 MB payload is fast (${el}ms)"; fi
+if [ ! -e "$T/cfg/hook-asks" ]; then ok "K45 oversize payloads write no registry"; else bad "K45 oversize payloads write no registry"; fi
 # ~512 KB Write, same text on disk and in the payload: count path must run, in time
 gw() { # gw DISK_LINES PAYLOAD_LINES : sets OUT RC el
   yes 'assert x == 1' | head -n "$1" > "$tp"
@@ -294,7 +295,7 @@ done
 for m in 'The test pass-through flag.' 'Once this is done we can ship.' 'Nothing is done yet.' 'Uses a fixed-width font.'; do
   rh claim-check "$(stop "$m")"; none "C22 not a claim: $m"
 done
-reset; sc_reg claim-evidence-gate; rh claim-check "$(stop 'Done, tests pass.')"; none "C16 Supercharger gate registered"; reset
+reset; sc_reg claim-evidence-gate; rh claim-check "$(stop 'Done, tests pass.')"; blocks "C16 Supercharger gate registered, no covers file: claim-check acts" "no command ran after the last edit"; reset
 mv "$T/p/READBACK.md" "$T/rb.bak"; rh claim-check "$(stop 'Done, tests pass.')"; none "C17 no READBACK.md"; mv "$T/rb.bak" "$T/p/READBACK.md"
 
 # C30-C41: only a gate command counts, and the cited exit code must match its real result
@@ -591,6 +592,128 @@ rh gate-count "$(ptf '../x' 'pytest x' "$F1")"; rh gate-count "$(ptf '../x' 'pyt
 reset; cov s1 'claim-evidence-gate
 '
 rh test-guard "$(printf '{"session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"pass"}}' "$tp")"; asks "A2d covers file without the name does not cover" "removes 1"
+
+# ---- K: hook-asks registry (test-guard records its asks for Supercharger's smart-approve), V: covers file only
+TAB=$(printf '\t'); TN=$(printf '%s' "$T" | tr -s /) # TN: $T with doubled slashes collapsed (macOS TMPDIR ends in /), as line 2 of a registry entry is
+KA=$T/cfg/hook-asks; R=$KA/s1
+ep() { # ep SID PATH [TOOL] [CWD] : SID and CWD left out when '-' (CWD also when missing)
+  s=$1; sid=; [ "$s" = - ] || sid="\"session_id\":\"$s\","; cw=; [ "${4:--}" = - ] || cw="\"cwd\":\"$4\","
+  printf '{%s%s"tool_name":"%s","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"pass"}}' "$sid" "$cw" "${3:-Edit}" "$2"
+}
+kq() { f=$1; shift; printf "$@" > "$T/exp"; cmp -s "$T/exp" "$f"; } # kq FILE FMT ARGS : FILE equals the printf output
+kerr() { [ -s "$T/err" ] && bad "$1 (stderr not empty)"; return 0; }
+kask() { asks "$1" "${2:-removes 1}"; kerr "$1"; }
+knone() { none "$1"; kerr "$1"; }
+kyes() { if "$2"; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:100})"; fi; }
+kreg() { n=$1; shift; if kq "$@"; then ok "$n"; else bad "$n (got $(od -c "$1" 2>/dev/null | head -3 | tr '\n' ' '))"; fi; } # kreg NAME FILE FMT ARGS
+kno() { if [ ! -e "$2" ] && [ ! -L "$2" ]; then ok "$1"; else bad "$1 ($2 exists)"; fi; }
+kex() { if [ -e "$2" ]; then ok "$1"; else bad "$1 ($2 missing)"; fi; }
+rhx() { pl=$1; shift; OUT=$(printf '%s' "$pl" | env "$@" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" 2>"$T/err"); RC=$?; } # rhx PAYLOAD ENVARGS : env options first (-u NAME)
+K2P=$(printf '{"session_id":"s1","tool_name":"MultiEdit","tool_input":{"file_path":"%s","edits":[{"old_string":"assert a","new_string":"pass"},{"old_string":"assert b","new_string":"pass"}]}}' "$tp")
+K3P=$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","content":"pass"}}' "$tp")
+K5P=$(printf '{"session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"assert x\\nassert y"}}' "$tp")
+gr_K1() { reset; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$R" 'Edit\t%s\n' "$tp"; }
+gr_K2() { reset; rh test-guard "$K2P"; gchk "removes 2" && kq "$R" 'MultiEdit\t%s\n' "$tp"; }
+gr_K3() { reset; printf 'assert x == 1\nassert y == 2\n' > "$tp"; rh test-guard "$K3P"; gchk "removes 2" && kq "$R" 'Write\t%s\n' "$tp"; }
+gr_K5() { reset; rh test-guard "$K5P"; gchk "" && [ ! -e "$KA" ]; }
+gr_K11() { reset; rh test-guard "$(ep '../../x' "$tp")"; gchk "removes 1" && kq "$KA/x" 'Edit\t%s\n' "$tp" && [ ! -e "$T/x" ] && [ ! -e "$T/cfg/x" ]; }
+gr_K12() { reset; rh test-guard "$(ep 'a/b' "$tp")"; gchk "removes 1" && [ -f "$KA/ab" ] && [ ! -e "$KA/a" ]; }
+gr_K25() { reset; mkdir -p "$KA"; printf 't\n' > "$T/target"; ln -s "$T/target" "$R"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$T/target" 't\n'; }
+gr_K28() { reset; mkdir -p "$KA"; head -c 65536 /dev/zero | tr '\0' x > "$R"; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); gchk "removes 1" && [ "$(wc -c < "$R" | tr -d ' ')" = 65536 ] && under "$el" 1000; }
+gr_K36() { reset; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; gchk "removes 1" && kq "$R" 'Edit\ttests/x\nWrite\t/etc/hosts_test.go\n'; }
+gr_K39() { reset; rh test-guard "$(ep s1 "$tp")"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$R" 'Edit\t%s\n' "$tp"; }
+K44=$(printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this edit to test_a.py removes 1 assertion(s). Tests are the contract: confirm only if a person asked for this test change."}}')
+
+kyes "K1 Edit ask writes the registry line" gr_K1
+kerr K1
+kyes "K2 MultiEdit ask writes the registry line" gr_K2
+kyes "K3 Write ask writes the registry line" gr_K3
+reset; rh test-guard '{"session_id":"s1","tool_name":"NotebookEdit","tool_input":{"notebook_path":"'"$T"'/p/tests/a.ipynb","new_source":"pass"}}'; knone "K4 NotebookEdit: nothing"; kno "K4 no registry dir" "$KA"
+kyes "K5 allowed edit writes nothing" gr_K5
+reset; rh test-guard "$(ep s1 "$T/p/src/contest.py")"; knone "K6 not a test file"; kno "K6 no registry dir" "$KA"
+reset; cov s1 $'test-integrity-guard\n'; rh test-guard "$(ep s1 "$tp")"; knone "K7 stand-down"; kno "K7 no registry dir" "$KA"
+reset; rh test-guard "$(ep s1 "$tp")" READBACK_HOOKS=0; knone "K8 READBACK_HOOKS=0"; kno "K8 no registry dir" "$KA"
+reset; rh test-guard "$(ep - "$tp")"; kask "K9 no session_id: ask"; kno "K9 no registry dir" "$KA"
+reset; rh test-guard "$(ep '' "$tp")"; kask "K10 empty session_id: ask"; kno "K10 no registry dir" "$KA"
+kyes "K11 sid ../../x is cut to x, inside the dir" gr_K11
+kyes "K12 sid a/b is cut to ab" gr_K12
+reset; rh test-guard "$(ep '..' "$tp")"; kask "K13 sid .. is empty: ask"; kno "K13 no registry dir" "$KA"
+reset; rh test-guard "$(ep 's_1-A' "$tp")"; kask "K14 underscore kept in the sid"; kex "K14 file s_1-A" "$KA/s_1-A"
+reset; rh test-guard "$(ep 's1\"x' "$tp")"; kask "K15 escaped quote in the sid"; kex "K15 file s1x" "$KA/s1x"
+reset; mkdir -p "$T/home/.claude"; rh test-guard "$(ep s1 "$tp")" CLAUDE_CONFIG_DIR=; kask "K16 empty CLAUDE_CONFIG_DIR: ask"
+kreg "K16 registry under HOME/.claude" "$T/home/.claude/hook-asks/s1" 'Edit\t%s\n' "$tp"; kno "K16 none under cfg" "$KA"
+reset; mkdir -p "$T/home/.claude"; rhx "$(ep s1 "$tp")" -u CLAUDE_CONFIG_DIR HOME="$T/home"; asks "K17 CLAUDE_CONFIG_DIR unset: ask" "removes 1"
+kreg "K17 registry under HOME/.claude" "$T/home/.claude/hook-asks/s1" 'Edit\t%s\n' "$tp"; kno "K17 none under cfg" "$KA"
+reset; rm -rf "$T/my cfg"; mkdir -p "$T/my cfg"; rh test-guard "$(ep s1 "$tp")" CLAUDE_CONFIG_DIR="$T/my cfg"; kask "K18 config dir with a space"
+kreg "K18 registry there" "$T/my cfg/hook-asks/s1" 'Edit\t%s\n' "$tp"
+reset; rm -rf "$T/nocfg"; rh test-guard "$(ep s1 "$tp")" CLAUDE_CONFIG_DIR="$T/nocfg"; kask "K19 missing config dir: ask"; kno "K19 not created" "$T/nocfg"
+reset; kcwd=$PWD; cd "$T"; rh test-guard "$(ep s1 "$tp")" CLAUDE_CONFIG_DIR=cfg; cd "$kcwd"; kask "K19b relative config dir: ask"; kno "K19b no registry dir" "$KA"
+reset; rhx "$(ep s1 "$tp")" -u HOME -u CLAUDE_CONFIG_DIR; asks "K20 HOME and config dir unset: ask" "removes 1"; kerr "K20"
+reset; rh test-guard "$(ep s1 "$tp")"; kask "K21 ask"
+if [ "$(ls -ld "$KA" | cut -c1-10)" = "drwx------" ] && [ "$(ls -l "$R" | cut -c1-10)" = "-rw-------" ]; then ok "K21 dir drwx------, file -rw-------"; else bad "K21 modes ($(ls -ld "$KA" | cut -c1-10) $(ls -l "$R" | cut -c1-10))"; fi
+reset; mkdir -p "$KA"; chmod 755 "$KA"; printf 'Write\t/a\n' > "$R"; rh test-guard "$(ep s1 "$tp")"; kask "K22 existing 755 dir: ask"
+if [ "$(ls -ld "$KA" | cut -c1-10)" = "drwxr-xr-x" ]; then ok "K22 mode kept"; else bad "K22 mode kept"; fi
+kreg "K22 line appended" "$R" 'Write\t/a\nEdit\t%s\n' "$tp"
+reset; mkdir -p "$KA"; printf 'Write\t/a' > "$R"; rh test-guard "$(ep s1 "$tp")"; kask "K22b no trailing LF: ask"
+kreg "K22b LF added before the line" "$R" 'Write\t/a\nEdit\t%s\n' "$tp"
+if [ "$(id -u)" != 0 ]; then
+  reset; mkdir -p "$KA"; chmod 500 "$KA"; rh test-guard "$(ep s1 "$tp")"; chmod 700 "$KA"
+  if [ "$RC" = 0 ] && [ "$OUT" = "$K44" ] && [ ! -s "$T/err" ] && [ ! -e "$R" ]; then ok "K23 unwritable dir: same ask JSON, no stderr"; else bad "K23 unwritable dir (rc=$RC out=${OUT:0:100})"; fi
+  if jvalid "$OUT"; then ok "K23 JSON valid"; else bad "K23 JSON valid"; fi
+fi
+reset; printf x > "$KA"; rh test-guard "$(ep s1 "$tp")"; kask "K24 registry dir is a file: ask"; kreg "K24 file untouched" "$KA" 'x'
+kyes "K25 registry file is a symlink: not followed" gr_K25
+reset; rm -rf "$T/else"; mkdir -p "$T/else"; ln -s "$T/else" "$KA"; rh test-guard "$(ep s1 "$tp")"; kask "K26 registry dir is a symlink: ask"
+if [ -z "$(ls -A "$T/else")" ]; then ok "K26 target dir empty"; else bad "K26 target dir empty"; fi
+reset; mkdir -p "$KA"; mkfifo "$R"; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); kask "K27 FIFO registry file: ask"; if under "$el" 2000; then ok "K27 not delayed (${el} ms)"; else bad "K27 delayed (${el} ms)"; fi; rm -f "$R"
+kyes "K28 65536-byte registry file: not written, not delayed" gr_K28
+reset; rh test-guard "$(ep s1 'tests/test_a.py' Edit "$T/p")"; kask "K29 relative path with cwd"
+kreg "K29 both spellings" "$R" 'Edit\ttests/test_a.py\nEdit\t%s/tests/test_a.py\n' "$TN/p"
+reset; rh test-guard "$(ep s1 'tests/test_a.py' Edit -)"; kask "K30 relative path, no cwd"; kreg "K30 verbatim only" "$R" 'Edit\ttests/test_a.py\n'
+reset; rh test-guard "$(ep s1 '~/tests/test_a.py' Edit "$T/p")"; kask "K30b ~ path"; kreg "K30b verbatim only" "$R" 'Edit\t~/tests/test_a.py\n'
+reset; rh test-guard "$(ep s1 './sub/../tests/test_a.py' Edit "$T/p/")"; kask "K30c dot segments collapsed in line 2"
+kreg "K30c both spellings" "$R" 'Edit\t./sub/../tests/test_a.py\nEdit\t%s/tests/test_a.py\n' "$TN/p"
+reset; rh test-guard "$(ep s1 "$T/p/src/../tests/./test_a.py")"; kask "K31 absolute path with dots"; kreg "K31 verbatim only" "$R" 'Edit\t%s/p/src/../tests/./test_a.py\n' "$T"
+reset; rm -f "$T/lnk"; ln -s "$T/p" "$T/lnk"; rh test-guard "$(ep s1 "$T/lnk/tests/test_a.py")"; kask "K32 symlinked dir"; kreg "K32 not resolved" "$R" 'Edit\t%s/lnk/tests/test_a.py\n' "$T"
+reset; rh test-guard "$(ep s1 'tests/a\"b_test.go')"; kask "K33 escaped quote in the path"; kreg "K33 decoded" "$R" 'Edit\t%s\n' 'tests/a"b_test.go'
+reset; rh test-guard "$(ep s1 'tests/a\\b_test.go')"; kask "K34 escaped backslash"; kreg "K34 one backslash" "$R" 'Edit\t%s\n' 'tests/a\b_test.go'
+reset; rh test-guard "$(ep s1 'tests/a\tb_test.go')"; kask "K35 JSON tab"; kreg "K35 TAB" "$R" 'Edit\ttests/a\tb_test.go\n'
+kyes "K36 JSON newline and tab in the path stay raw" gr_K36
+reset; mkdir -p "$KA"; printf 'Write\t/etc/hosts_test.go\n' > "$R"; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; kask "K36b ask"
+kreg "K36b whole-line dedup" "$R" 'Write\t/etc/hosts_test.go\nEdit\ttests/x\nWrite\t/etc/hosts_test.go\n'
+reset; rh test-guard "$(ep s1 'tests/a\rb_test.go')"; kask "K37 JSON CR"; kreg "K37 CR dropped" "$R" 'Edit\ttests/ab_test.go\n'
+reset; rh test-guard "$(ep s1 'tests/a\u0007_test.go')"; kask "K38 u escape: ask"; kno "K38 no registry file" "$R"
+kyes "K39 same ask twice: one line" gr_K39
+reset; rh test-guard "$(ep s1 "$tp")"; rh test-guard "$(ep s1 "$T/p/tests/test_b.py")"; kreg "K40 two paths, two lines" "$R" 'Edit\t%s\nEdit\t%s\n' "$tp" "$T/p/tests/test_b.py"
+reset; for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do
+  printf '%s' "$(ep s1 "$T/p/tests/test_$i.py")" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" >/dev/null 2>&1 &
+done; wait
+if [ "$(wc -l < "$R" | tr -d ' ')" = 20 ] && [ "$(grep -c "^Edit${TAB}$T/p/tests/test_[0-9]*\.py\$" "$R")" = 20 ]; then ok "K41 20 parallel asks: 20 whole lines"; else bad "K41 20 parallel asks ($(wc -l < "$R" | tr -d ' ') lines)"; fi
+reset; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); if under "$el" 1000; then ok "K42 ask with registry under 1000 ms (${el} ms)"; else bad "K42 slow (${el} ms)"; fi
+reset; rh test-guard "$(ep s1 "$tp")"; if [ "$RC" = 0 ] && [ "$OUT" = "$K44" ]; then ok "K44 ask JSON byte-exact"; else bad "K44 ask JSON (rc=$RC out=${OUT:0:200})"; fi
+
+# V: no covers file (or an unusable one) covers nothing
+CG=$'test-integrity-guard\n'
+reset; cov s1 "$CG"; rh test-guard "$(ep s1 "$tp")"; knone "V1 covers file lists the guard: stand down"
+gr_V3() { reset; sc_reg test-integrity-guard; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1"; }
+gr_V4() { reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1"; }
+gr_V14() { reset; sc_reg test-integrity-guard; rh test-guard "$(ep - "$tp")"; gchk "removes 1"; }
+kyes "V3 no covers file, settings marker (V23 Supercharger before 4.5.0): readback acts" gr_V3
+kyes "V4 no covers file, plugin enabled (V23): readback acts" gr_V4
+reset; cov s1 "$CG"; rh test-guard "$(ep - "$tp")"; asks "V5 covers file but no sid: ask" "removes 1"
+if [ "$(id -u)" != 0 ]; then reset; cov s1 "$CG"; chmod 000 "$T/home/.claude/readback-covers/s1"; rh test-guard "$(ep s1 "$tp")"; chmod 600 "$T/home/.claude/readback-covers/s1"; asks "V7 unreadable covers file: ask" "removes 1"; fi
+reset; mkdir -p "$T/home/.claude/readback-covers/s1"; rh test-guard "$(ep s1 "$tp")"; asks "V8 covers path is a dir: ask" "removes 1"
+gr_V9() { v9=0; for c in $'test-integrity-guard\r\n' $' test-integrity-guard\n' $'test-integrity-guard-x\n' $'# test-integrity-guard\n' BIN; do
+    reset; if [ "$c" = BIN ]; then mkdir -p "$T/home/.claude/readback-covers"; printf '\000\377\n' > "$T/home/.claude/readback-covers/s1"; else cov s1 "$c"; fi
+    rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" || v9=1
+  done; return $v9; }
+kyes "V9 malformed covers files (CRLF, leading space, longer name, comment, binary) cover nothing" gr_V9
+reset; cov s1 'test-integrity-guard'; rh test-guard "$(ep s1 "$tp")"; none "V10 no final newline still covers"
+reset; mkdir -p "$T/cfg/readback-covers"; printf '%s' "$CG" > "$T/cfg/readback-covers/s1"; rh test-guard "$(ep s1 "$tp")"; asks "V11 covers file only under the config dir: ask" "removes 1"
+reset; cov s1 "$CG"; rh test-guard "$(ep s1 "$tp")" SUPERCHARGER_TEST_INTEGRITY_GUARD=0; none "V12 covers file wins over the env switch"
+reset; cov s1 "$CG"; mkdir -p "$T/home/.claude/supercharger/scope"; : > "$T/home/.claude/supercharger/scope/.supercharger-disabled"; rh test-guard "$(ep s1 "$tp")"; none "V13 covers file wins over the disabled marker"
+reset; cov s1 $'claim-evidence-gate\n'; trn "$U" "$E"; rh claim-check "$(stop 'Done, tests pass.' | sed 's/"session_id":"s"/"session_id":"s1"/')"; none "V18 covers file lists claim-evidence-gate: claim-check stands down"
+reset
 reset
 rm -rf "$T/data"
 big=$(head -c 5000000 /dev/zero | tr '\0' a)
@@ -615,7 +738,7 @@ if { [ -z "$RT" ] || [ "${OUT#"$RT"}" != "$OUT" ]; } && [ "$nl" -le 4 ] && [ "$n
 case $x in *test-integrity-guard*claim-evidence-gate*failure-tracker*) ok "S2b note names all three";; *) bad "S2b note names all three";; esac
 reset; sc_reg safety; ss; if [ "$OUT" = "$RT" ]; then ok "S3 unrelated Supercharger hook: rule only"; else bad "S3 unrelated Supercharger hook: rule only"; fi
 reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; ss
-x=${OUT#"$RT"}; if { [ -z "$RT" ] || [ "${OUT#"$RT"}" != "$OUT" ]; } && [ -n "$x" ]; then ok "S4 plugin enabled: rule plus note"; else bad "S4 plugin enabled: rule plus note"; fi
+if [ "$OUT" = "$RT" ]; then ok "S4 plugin enabled, no covers file: rule only"; else bad "S4 plugin enabled, no covers file: rule only"; fi
 reset; mkdir -p "$T/cfg/settings.json"
 OUT=$(env -u HOME CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); OUT=${OUT%x}
 if [ "$OUT" = "$RT" ]; then ok "S5 HOME unset, settings.json a directory: rule only"; else bad "S5 HOME unset, settings.json a directory: rule only"; fi
@@ -920,6 +1043,24 @@ hmut "H54n mut: a symlinked readback-off counts" 's/ \&\& \[ ! -L "$rb_fd" \]//'
 hmut "H48m mut: an empty key is not refused" 's/^  case $rb_fk in .*$//' r_h48a
 HD=$HP; reset; cp "$T/rb.off" "$T/p/READBACK.md" 2>/dev/null
 
+# K/V mutations: each rule cut out must fail its rows
+r_m60() { gr_K11 || gr_K12; }
+r_m61() { gr_K39; }
+r_m62() { gr_K25; }
+r_m63() { gr_K28; }
+r_m65() { gr_K36; }
+r_m66() { gr_V3 || gr_V4 || gr_V14; }
+r_m67() { gr_V9; }
+r_m68() { reset; mkdir -p "$KA"; printf 'Write\t/a' > "$R"; rh test-guard "$(ep s1 "$tp")"; kq "$R" 'Write\t/a\nEdit\t%s\n' "$tp"; }
+hmut "M60 mut: sid not reduced to A-Za-z0-9_-" 's/rb_ar=$(rb_field session_id | tr -cd .A-Za-z0-9_-.)/rb_ar=$(rb_field session_id)/' r_m60
+hmut "M61 mut: no dedup" 's/^  case .*rb_l1.*$/  rb_new=$rb_l1$rb_nl/' r_m61
+hmut "M62 mut: symlinked registry file followed" 's/^  \[ -L "$rb_af" \] && return 0$//' r_m62
+hmut "M63 mut: no 65536-byte cap" 's/^  \[ -f "$rb_af" \] && { .*$//' r_m63
+hmut "M65 mut: JSON \\n kept literal" 's/(e == "n") r = r "\\n"/(e == "n") r = r "\\\\n"/' r_m65
+hmut "M66 mut: missing covers file or no sid covers" 's/^  \[ -n "$rb_sid" \] || return 1$/  [ -n "$rb_sid" ] || return 0/; s/^  grep -qxF "$1" "$rb_cf" 2>\/dev\/null$/  [ -f "$rb_cf" ] || return 0; grep -qxF "$1" "$rb_cf" 2>\/dev\/null/' r_m66
+hmut "M67 mut: covers match is a substring" 's/grep -qxF "$1"/grep -qF "$1"/' r_m67
+hmut "M68 mut: no LF added to an unterminated registry" '/tail -c1 "$rb_af"/d' r_m68
+
 # each test-guard comment/string rule must fail with the rule cut out of a copy of test-guard.sh (rows rerun against the copy)
 gmut() { # gmut NAME SED_EXPR "ROWS" : every listed row must stop passing
   name=$1; expr=$2; rows=$3
@@ -932,6 +1073,8 @@ gmut() { # gmut NAME SED_EXPR "ROWS" : every listed row must stop passing
   if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
 }
 reset
+gmut "M59 mut: no registry write" 's/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/:/' "K1 K2 K3"
+gmut "M64 mut: registry written before the allow exit" '/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/d; s/^\[ -n "$w" \] || exit 0$/rb_ask_reg "$tn" >\/dev\/null 2>\&1; [ -n "$w" ] || exit 0/' "K5"
 gmut "M20 mut: no strip pass" 's/^w=; if \[ -n "\$SE" \]; then$/w=; if false; then/' "G32 G34 G35 G36 G38 G39 G40 G42 G43 G44 G46 G47 G48 G49 G51 G52 G53 G54 G55 G56 G63 G64 G65 G66 G67 G69 G71 G72 G73 G75 G76"
 gmut "M21 mut: raw pass removed" 's/^\[ -n "\$w" \] || judge "\$d\/D" "\$d\/N.u"$/:/' "G37 G50"
 gmut "M22 mut: string alternation removed" 's/^Q2=[^;]*; Q1=/Q2=zzqq; Q1=/' "G38 G39 G40"

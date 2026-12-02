@@ -52,3 +52,5 @@ They run `scripts/readback-toggle.sh off|on|status [--global]`. You can run it y
 ## Using both with Supercharger
 
 [Claude Supercharger](https://github.com/smrafiz/claude-supercharger) runs guards. readback is the review loop. Install both. Three guards overlap: test-integrity-guard, claim-evidence-gate and failure-tracker. For those, readback's matching hook stands down while Supercharger runs the guard, so you get one nudge, not two. Readback's entries are tagged `#readback` and Supercharger's `#supercharger`, so `/sc off` and Supercharger's strip and restore never touch each other's entries. The rest of readback (tiers, reviewer, triage) has no Supercharger counterpart.
+
+When test-guard asks, it also appends `<tool><TAB><path>` to Supercharger's `<config>/hook-asks/<session id>` so Supercharger's smart-approve does not auto-approve the same edit. Windows (Git Bash) is untested.

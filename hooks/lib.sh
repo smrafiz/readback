@@ -118,23 +118,72 @@ rb_read() {
   [ -n "$IN" ] && [ "${#IN}" -le "$rb_cap" ]
 }
 
-# sc_covers NAME : 0 if Supercharger will run hooks/NAME.sh in this project.
-# A per-session covers file (one guard name per line) wins; without it only the settings grep
-# applies, and failure-tracker never stands down.
+# sc_covers NAME : 0 if Supercharger will run hooks/NAME.sh in this session: the per-session covers file
+# (one guard name per line, written by Supercharger 4.5.0+) lists it. No sid, or a missing, empty, unreadable or malformed file: nothing is covered.
 sc_covers() {
   rb_sid=$(rb_field session_id | tr -cd 'A-Za-z0-9-')
+  [ -n "$rb_sid" ] || return 1
   rb_cf=${HOME:-/nonexistent}/.claude/readback-covers/$rb_sid
-  if [ -n "$rb_sid" ] && [ -f "$rb_cf" ]; then grep -qxF "$1" "$rb_cf" 2>/dev/null; return; fi
-  [ "$1" = failure-tracker ] && return 1
-  case $1 in
-    test-integrity-guard) [ "${SUPERCHARGER_TEST_INTEGRITY_GUARD:-1}" = 0 ] && return 1 ;;
-    claim-evidence-gate)  [ "${SUPERCHARGER_CLAIM_EVIDENCE_GATE:-1}" = 0 ] && return 1 ;;
-  esac
-  [ -f "${HOME:-/nonexistent}/.claude/supercharger/scope/.supercharger-disabled" ] && return 1
-  rb_u=${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}; rb_p=$PROJ/.claude
-  grep -qsE '"supercharger@[^"]*"[[:space:]]*:[[:space:]]*false' "$rb_p/settings.json" "$rb_p/settings.local.json" && return 1
-  grep -qsE "hooks/$1\.sh #supercharger|\"supercharger@[^\"]*\"[[:space:]]*:[[:space:]]*true" \
-    "$rb_u/settings.json" "$rb_u/settings.local.json" "$rb_p/settings.json" "$rb_p/settings.local.json"
+  grep -qxF "$1" "$rb_cf" 2>/dev/null
+}
+
+# rb_ask_reg TOOL : record this ask in Supercharger's hook-asks registry (<config>/hook-asks/<sid>, one "TOOL<TAB>path" line per spelling)
+# so its smart-approve declines to auto-approve the same Write/Edit. Advice only: on any doubt write nothing (callers send output to /dev/null).
+rb_ask_reg() {
+  rb_ar=$(rb_field session_id | tr -cd 'A-Za-z0-9_-'); [ -n "$rb_ar" ] || return 0
+  rb_ac=${CLAUDE_CONFIG_DIR:-}; [ -n "$rb_ac" ] || { [ -n "${HOME:-}" ] && rb_ac=$HOME/.claude; }
+  case $rb_ac in /*) ;; *) return 0 ;; esac
+  [ -d "$rb_ac" ] || return 0
+  rb_ad=$rb_ac/hook-asks
+  [ -L "$rb_ad" ] && return 0
+  [ -d "$rb_ad" ] || mkdir -m 700 "$rb_ad"
+  [ -d "$rb_ad" ] && [ ! -L "$rb_ad" ] || return 0
+  rb_af=$rb_ad/$rb_ar
+  [ -L "$rb_af" ] && return 0
+  if [ -e "$rb_af" ]; then [ -f "$rb_af" ] || return 0; fi
+  [ -f "$rb_af" ] && { [ "$(wc -c < "$rb_af" | tr -d ' ')" -lt 65536 ] || return 0; }
+  # decode the escaped path and cwd like jq -r; \b \f \u and unknown escapes: no line. Line 2 joins a relative path to cwd, collapsing . .. and empty segments.
+  rb_al=$(RB_P=$(rb_field file_path) RB_W=$(rb_field cwd) RB_T=$1 awk '
+    function dec(s,   i, n, c, e, r) {
+      r = ""; n = length(s)
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c != "\\") { r = r c; continue }
+        i++; e = substr(s, i, 1)
+        if (e == "\\" || e == "\"" || e == "/") r = r e
+        else if (e == "t") r = r "\t"
+        else if (e == "n") r = r "\n"
+        else if (e == "r") r = r
+        else { bad = 1; return "" }
+      }
+      return r
+    }
+    BEGIN {
+      p = dec(ENVIRON["RB_P"]); if (bad || p == "") exit
+      t = ENVIRON["RB_T"]; out = t "\t" p
+      bad = 0; w = dec(ENVIRON["RB_W"])
+      if (!bad && substr(p, 1, 1) != "/" && substr(p, 1, 1) != "~" && substr(w, 1, 1) == "/") {
+        n = split(w "/" p, sg, "/"); k = 0
+        for (i = 1; i <= n; i++) { if (sg[i] == "" || sg[i] == ".") continue; if (sg[i] == "..") { if (k > 0) k--; continue }; k++; st[k] = sg[i] }
+        q = ""; for (i = 1; i <= k; i++) q = q "/" st[i]
+        out = out "\034" t "\t" q
+      }
+      printf "%s", out
+    }'; printf x)
+  rb_al=${rb_al%x}; [ -n "$rb_al" ] || return 0
+  rb_nl='
+'
+  rb_ct=$(tr -d '\r' < "$rb_af" 2>/dev/null); rb_new=
+  rb_l1=${rb_al%%$'\034'*}
+  case "$rb_nl$rb_ct$rb_nl" in *"$rb_nl$rb_l1$rb_nl"*) ;; *) rb_new=$rb_l1$rb_nl ;; esac
+  if [ "$rb_al" != "$rb_l1" ]; then
+    rb_l2=${rb_al#*$'\034'}
+    case "$rb_nl$rb_ct$rb_nl" in *"$rb_nl$rb_l2$rb_nl"*) ;; *) rb_new=$rb_new$rb_l2$rb_nl ;; esac
+  fi
+  [ -n "$rb_new" ] || return 0
+  # an unterminated last line (written by another hook) would glue onto ours
+  [ -s "$rb_af" ] && [ -n "$(tail -c1 "$rb_af" 2>/dev/null)" ] && rb_new=$rb_nl$rb_new
+  ( umask 077; printf '%s' "$rb_new" >> "$rb_af" )
 }
 
 # rb_field NAME : first JSON string value of "NAME" in $IN, still escaped

@@ -49,6 +49,7 @@ Closes the two NOT DONE items in `.claude/handoff-57e944f9-…md` and docs/plans
 | K20 | K1 with `env -u HOME -u CLAUDE_CONFIG_DIR` | ask; rc 0; `$T/err` empty | same |
 | K21 | K1, `$T/cfg/hook-asks` missing | `ls -ld $T/cfg/hook-asks \| cut -c1-10` = `drwx------`; `ls -l R \| cut -c1-10` = `-rw-------` | same |
 | K22 | K1, `$T/cfg/hook-asks` pre-made mode 755 with `R` = `Write<TAB>/a<LF>` | ask; mode still `drwxr-xr-x`; `R` = `Write<TAB>/a<LF>Edit<TAB>$T/p/tests/test_a.py<LF>` | same |
+| K22b | K1, `R` = `Write<TAB>/a` with no trailing LF | ask; `R` = `Write<TAB>/a<LF>Edit<TAB>$T/p/tests/test_a.py<LF>` | same |
 | K23 | K1, `$T/cfg/hook-asks` mode 500 (skip when `id -u` = 0) | stdout equals the K44 literal; `jvalid "$OUT"`; `$T/err` empty; no `R` | same |
 | K24 | K1, `$T/cfg/hook-asks` is a regular file containing `x` | ask; `$T/cfg/hook-asks` still = `x` | same |
 | K25 | K1, `R` is a symlink to `$T/target` (holds `t<LF>`) | ask; `$T/target` = `t<LF>` | same |
@@ -110,6 +111,7 @@ Closes the two NOT DONE items in `.claude/handoff-57e944f9-…md` and docs/plans
 | M65 | `hmut`: `\n` decode removed (`\n` kept literal) | K36 fails | hmut block |
 | M66 | `hmut`: sc_covers returns 0 when the file is missing | V3 V4 V14 fail | hmut block |
 | M67 | `hmut`: sc_covers `-x` dropped from grep | V9 (`test-integrity-guard-x`, `# test-…`) fails | hmut block |
+| M68 | `hmut`: the LF written before readback's line removed | K22b fails | hmut block |
 
 Failure path:
 - Registry write (K19-K28, K38, any error): fails open for the registry only, because the write is advice to another tool's auto-approve; on any doubt readback writes nothing, never delays (FIFO, size cap) and never changes its own ask JSON or rc. Worst case: smart-approve auto-approves that one asked Edit/Write when SC's test-integrity-guard is off and smart-approve is on, which is today's behaviour.
@@ -119,13 +121,13 @@ Failure path:
 - Guards that stand down after the change: test-guard only with `test-integrity-guard`, claim-check only with `claim-evidence-gate`, gate-count only with `failure-tracker`, each listed in `$HOME/.claude/readback-covers/<sid>` for this payload's sid. With no file: none stands down. session-start notes only what the file lists.
 
 Unknown rows:
-- U1 (no row): live end-to-end, SC 4.5.0 smart-approve on and test-integrity-guard off, readback asks on an Edit, the PermissionRequest is not auto-approved. Also assumed, not checked: PermissionRequest carries the same `session_id` and `file_path` spelling as PreToolUse (a PreToolUse `updatedInput` rewrite would break the verbatim line; line 2 covers only relative paths).
-- U2 (V23/V24): whether SC's covers writer (project-config.sh) runs in a plugin-only SC install. The only plugin copy here is `~/.claude/plugins/cache/claude-supercharger/…/2.16.2` (pre-4.5.0). If it does not, plugin-only SC users get double prompts (fail-closed).
-- U3 (K41): append atomicity on network filesystems; tested on local disk only.
-- U4: Windows / Git Bash not tested (no CI job).
+- U1 (no row; accepted 2026-12-02: one live check, SC 4.5.0 + readback, headless, done by the person, is a merge condition): live end-to-end, SC 4.5.0 smart-approve on and test-integrity-guard off, readback asks on an Edit, the PermissionRequest is not auto-approved. Also assumed, not checked: PermissionRequest carries the same `session_id` and `file_path` spelling as PreToolUse (a PreToolUse `updatedInput` rewrite would break the verbatim line; line 2 covers only relative paths).
+- U2 (V23/V24; accepted 2026-12-02, one doc line added in docs/enforcement.md: plugin-only SC installs may not write the covers file, readback stays on, double prompts): whether SC's covers writer (project-config.sh) runs in a plugin-only SC install. The only plugin copy here is `~/.claude/plugins/cache/claude-supercharger/…/2.16.2` (pre-4.5.0). If it does not, plugin-only SC users get double prompts (fail-closed).
+- U3 (K41; accepted 2026-12-02, out of scope): append atomicity on network filesystems; tested on local disk only.
+- U4 (accepted 2026-12-02): Windows / Git Bash not tested (no CI job).
 
 Open question for the person:
-- Q1: `scripts/readback-toggle.sh:159-160` (`status`) calls sc_covers with no payload, so after this change it never prints `Supercharger covers:`. Delete those two lines in this PR (V22 then checks the line is gone), or leave them dead? Planner's default: delete.
+- Q1 (decided 2026-12-02: delete, done in this PR; V22 checks): `scripts/readback-toggle.sh:159-160` (`status`) calls sc_covers with no payload, so after this change it never prints `Supercharger covers:`. Delete those two lines in this PR (V22 then checks the line is gone), or leave them dead? Planner's default: delete.
 
 Out of scope (noted, not built):
 - hook-asks files are left behind when SC is not installed (SC session-end.sh:71 is the only cleanup). One small file per session that hit an ask. A 7-day prune in session-start would be a separate T1 change.
