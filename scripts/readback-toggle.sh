@@ -2,6 +2,7 @@
 # readback-toggle.sh off|on|status [--global]
 # Turns the readback hooks off or on by a flag file outside the repo: <config>/readback-off/p-<cksum of the project root>
 # (one project) or <config>/readback-off/global (all projects). <config> is CLAUDE_CONFIG_DIR or $HOME/.claude.
+# `off` writes the flag only when a person typed /readback-off in a session transcript in the last 2 minutes (line 2 of the flag names it).
 # Exit 0 ok, 1 cannot read or write the state, 2 usage. Plain bash, no jq or python.
 set -u
 LC_ALL=C; export LC_ALL
@@ -46,15 +47,57 @@ G=$D/global
 first_line() { fl=; IFS= read -r fl 2>/dev/null < "$1"; printf '%s' "$fl"; }
 # plain FILE : a regular file, not a symlink
 plain() { [ -f "$1" ] && [ ! -L "$1" ]; }
-# write_flag FILE FIRSTLINE : temp file in the same directory, then rename, so a reader never sees a partial file
+# write_flag FILE FIRSTLINE SECONDLINE : temp file in the same directory, then rename, so a reader never sees a partial file
 write_flag() {
   [ ! -d "$D" ] && { mkdir -p "$D" 2>/dev/null || die "cannot write $CFG (cannot create $D)"; }
   tmp=$(mktemp "$D/.tmp.XXXXXX" 2>/dev/null) || die "cannot write $CFG (no temp file in $D)"
-  printf '%s\n' "$2" > "$tmp" 2>/dev/null && mv -f "$tmp" "$1" 2>/dev/null ||
+  printf '%s\n%s\n' "$2" "$3" > "$tmp" 2>/dev/null && mv -f "$tmp" "$1" 2>/dev/null ||
     { rm -f "$tmp" 2>/dev/null; die "cannot write $CFG (cannot write $1)"; }
 }
 # not_through_link : never write or remove through a symlinked flag directory
 not_through_link() { [ ! -L "$D" ] || die "$D is a symlink: refusing to use it"; }
+# hooks/lib.sh: the same candidates for off (needs rb_hcmd) and status
+lib=
+for l in "$(dirname "$0")/lib.sh" "$(dirname "$0")/../hooks/lib.sh" "$(dirname "$0")/../hooks/readback/lib.sh" \
+         "$CFG/hooks/readback/lib.sh"; do
+  [ -f "$l" ] && { lib=$l; break; }
+done
+# find_witness global|project : sets WSID and WUUID from the newest session transcript (<config>/projects/<slug>/<sid>.jsonl, written in the last
+# 2 minutes) whose LAST person-typed /readback-on|off line is an off for this scope: project = cwd at or under the root, global = typed with --global
+find_witness() {
+  WSID=; WUUID=
+  [ -d "$CFG/projects" ] || return 1
+  while IFS= read -r wf; do
+    [ -n "$wf" ] || continue
+    wl=$(rb_hcmd "$wf" | tail -n 1)
+    [ -n "$wl" ] || continue
+    IFS=' ' read -r wu wk wg wc <<EOL
+$wl
+EOL
+    [ "$wk" = off ] || continue
+    if [ "$1" = global ]; then
+      [ "$wg" = g ] || continue
+    else
+      case $wc in /*) ;; *) continue ;; esac
+      wp=$(cd -P "$wc" 2>/dev/null && pwd -P) || continue
+      case $wp/ in "$ROOT"/*) ;; *) continue ;; esac
+    fi
+    wb=${wf##*/}; wb=${wb%.jsonl}
+    case $wb in ''|*[!A-Za-z0-9-]*) continue ;; esac
+    WSID=$wb; WUUID=$wu
+    return 0
+  done <<EOL
+$(find "$CFG/projects" -mindepth 2 -maxdepth 2 -type f -name '*.jsonl' -mmin -2 -exec ls -t {} + 2>/dev/null)
+EOL
+  return 1
+}
+# no_witness global|project : the refusal; nothing was written
+no_witness() {
+  if [ "$1" = global ]; then echo "readback-toggle: no person-typed /readback-off --global in the last 2 minutes; nothing written"
+  else echo "readback-toggle: no person-typed /readback-off in a session running in this project in the last 2 minutes; nothing written"; fi
+  echo "readback stays ON. Type /readback-off yourself to switch it off."
+  exit 1
+}
 # proj_info : the root the flag is keyed to, and the nearest parent that also has READBACK.md (hooks started there check that parent)
 proj_info() {
   echo "project: $ROOT"
@@ -73,17 +116,21 @@ not_odd() { [ ! -e "$1" ] && [ ! -L "$1" ] || plain "$1" || die "flag is not a r
 case $cmd in
   off)
     not_through_link
+    [ -n "${lib:-}" ] && [ -n "${BASH_VERSION:-}" ] && { . "$lib" 2>/dev/null || lib=; } || lib=
+    [ -n "${lib:-}" ] || die "cannot verify the person's /readback-off: hooks/lib.sh not found"
     if [ $glob = 1 ]; then
       not_odd "$G"
-      if plain "$G"; then echo "readback: already OFF (all projects)"; exit 0; fi
-      write_flag "$G" "all projects"
+      if plain "$G" && rb_flag_scope global; then echo "readback: already OFF (all projects)"; exit 0; fi
+      find_witness global || no_witness global
+      write_flag "$G" "all projects" "w $WSID $WUUID"
       echo "readback: OFF (all projects)"
       echo "this also silences sessions that are already running"
     else
       [ -n "$KEY" ] || die "cannot compute the project key: cksum not found or printed nothing; nothing written"
       not_odd "$F"
-      if plain "$F" && [ "$(first_line "$F")" = "$ROOT" ]; then echo "readback: already OFF (this project)"; proj_info; exit 0; fi
-      write_flag "$F" "$ROOT"
+      if plain "$F" && rb_flag_scope project; then echo "readback: already OFF (this project)"; proj_info; exit 0; fi
+      find_witness project || no_witness project
+      write_flag "$F" "$ROOT" "w $WSID $WUUID"
       echo "readback: OFF (this project)"
       proj_info
     fi
@@ -134,10 +181,6 @@ case $cmd in
     fi
     # the hooks' own view: sourced in a subshell, so a lib.sh that does not parse cannot stop this script
     reasons=; hookline="hooks: not found"
-    for l in "$(dirname "$0")/lib.sh" "$(dirname "$0")/../hooks/lib.sh" "$(dirname "$0")/../hooks/readback/lib.sh" \
-             "$CFG/hooks/readback/lib.sh"; do
-      [ -f "$l" ] && { lib=$l; break; }
-    done
     if [ -n "${lib:-}" ]; then
       if [ -z "${BASH_VERSION:-}" ]; then hookline="hooks: $lib (not read: this shell is not bash)"
       else
@@ -161,9 +204,24 @@ case $cmd in
       fi
     fi
     if [ -f "$ROOT/READBACK.md" ]; then rbm=present; else rbm=missing; fi
+    # a flag counts only with a person-typed /readback-off behind it (the hooks' own check); no lib.sh to ask: as before
+    bad_proj=; bad_glob=
+    if [ -n "$st_proj$st_glob" ] && [ -n "${lib:-}" ] && [ -n "${BASH_VERSION:-}" ]; then
+      vt=$(
+        . "$lib" 2>/dev/null || exit 0
+        PROJ=$ROOT
+        [ -z "$st_glob" ] || { rb_flag_scope global && echo g; }
+        [ -z "$st_proj" ] || { rb_flag_scope project && echo p; }
+        exit 0
+      )
+      case $vt in *g*) ;; *) [ -z "$st_glob" ] || { st_glob=; bad_glob=1; } ;; esac
+      case $vt in *p*) ;; *) [ -z "$st_proj" ] || { st_proj=; bad_proj=1; } ;; esac
+    fi
     if [ -n "$st_proj$st_glob" ]; then
       [ -n "$st_proj" ] && echo "readback: OFF (this project)"
       [ -n "$st_glob" ] && echo "readback: OFF (all projects)"
+    elif [ -n "$bad_proj$bad_glob" ]; then
+      echo "readback: ON (an off flag for ${bad_proj:+this project}${bad_proj:+${bad_glob:+ and }}${bad_glob:+all projects} has no person-typed /readback-off record: ignored)"
     elif [ -n "$reasons" ]; then echo "readback: ON (some hooks are quiet, see below)"
     elif [ $rbm = missing ]; then echo "readback: ON (acts only if READBACK.md exists: missing)"
     else echo "readback: ON"; fi

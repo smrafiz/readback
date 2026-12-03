@@ -61,6 +61,13 @@ ENVIRON["RB_MODE"] == "R" { # a word naming (or, with a glob, listing) home, a p
   for (j = 1; j <= nC; j++) if (x == C[j] || index(x, C[j] "/") == 1) { print 1; exit }
   next
 }
+ENVIRON["RB_MODE"] == "A" { # mode A: the normalised absolute target path, case kept (for the alias walk in tgalias)
+  s = $0; sub(/^"[a-z_]+":[ \t]*"/, "", s); sub(/"$/, "", s)
+  p = dec(s, 1); if (p == "") next
+  if ((p == "~" || substr(p, 1, 2) == "~/") && h0 != "") p = h0 substr(p, 2)
+  else if (substr(p, 1, 1) != "/") { wr = dec(ENVIRON["RB_W"], 1); p = ((substr(wr, 1, 1) == "/") ? wr : ENVIRON["RB_PROJ"]) "/" p }
+  print norm(p); next
+}
 {
   s = $0; sub(/^"[a-z_]+":[ \t]*"/, "", s); sub(/"$/, "", s)
   p = tolower(dec(s, 1)); if (p == "") next
@@ -69,6 +76,7 @@ ENVIRON["RB_MODE"] == "R" { # a word naming (or, with a glob, listing) home, a p
   p = norm(p)
   for (j = 1; j <= nC; j++) {
     for (k = 1; k <= 3; k++) if (p == C[j] "/" NM[k] || index(p, C[j] "/" NM[k] "/") == 1) { print NM[k]; exit }
+    if (index(p, C[j] "/projects/") == 1) { print "transcripts"; exit }
     if (index(p, C[j] "/") == 1 && substr(p, length(C[j]) + 2) ~ "[^\001-\177]") { print "non-ASCII path"; exit }
   }
 }'
@@ -120,8 +128,33 @@ bashcheck() {
   fi
   bash_allowed || bdeny "$k"
 }
+# tgalias : prints "transcripts" when the target path reaches <config>/projects through an alias the spelling check cannot see (a symlink, /System/Volumes/Data,
+# /proc/self/root): walk up from the target; an existing ancestor that is the same directory as <config>/projects (so the target is inside it), or the same
+# as <config> with "projects" (any case) as the next component, is a hit. At most 64 ancestors, no fork per ancestor. A config dir that does not exist has no alias.
+tgalias() {
+  local tp a rest first n C
+  while IFS= read -r tp; do
+    [ -n "$tp" ] || continue
+    for C in "${CLAUDE_CONFIG_DIR:-}" "${HOME:+$HOME/.claude}"; do
+      case $C in /*) ;; *) continue ;; esac
+      [ -d "$C" ] || continue
+      a=$tp; rest=; n=0
+      while [ -n "$a" ] && [ $n -lt 64 ]; do
+        if [ -e "$a" ]; then
+          if [ "$a" -ef "$C/projects" ]; then echo transcripts; return; fi
+          if [ "$a" -ef "$C" ]; then
+            first=${rest%%/*}
+            case $first in [Pp][Rr][Oo][Jj][Ee][Cc][Tt][Ss]) echo transcripts; return ;; esac
+          fi
+        fi
+        rest=${a##*/}${rest:+/$rest}; a=${a%/*}; n=$((n+1))
+      done
+    done
+  done
+}
 offcheck() {
   ok=$(grep -aoE '"(file_path|notebook_path)":[[:space:]]*"([^"\\]|\\.)*"' "$d/in" | RB_MODE=P RB_W=$(fld cwd) RB_PROJ=$PROJ awk "$RB_AWK" 2>/dev/null)
+  [ -n "$ok" ] || ok=$(grep -aoE '"(file_path|notebook_path)":[[:space:]]*"([^"\\]|\\.)*"' "$d/in" | RB_MODE=A RB_W=$(fld cwd) RB_PROJ=$PROJ HOME=${HOME:-} awk "$RB_AWK" 2>/dev/null | tgalias)
   [ -n "$ok" ] || return 0
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this edit targets readback'"'"'s records or off switch (%s). Agents may not change them; the person can, outside the agent (the off switch is the readback-off command)."}}\n' "$ok"
   exit 0

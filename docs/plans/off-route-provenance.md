@@ -147,7 +147,8 @@ Row conventions as in the existing suites: "—" = rc 0, empty stdout; "acts" = 
 
 Size: 56 table rows (77 cases with TW10a-i and PV5a-g expanded), over the ~40 target. Rows that could move to a PR-a2 without weakening the witness: PV13, PV41, M109 (size cap + timing; join PR-b's PV40 timing row); PV16, PV17 (same `rb_flag_off` path as PV2 through other hooks); PV14, PV15, M116, TW14 (D7 notices and status wording). That leaves 46 rows; the remaining core is TW1-TW13, TW15-TW20, PV1-PV12, PV70-PV72, PV80 and their M rows.
 
-Decided (person, 2026-12-03): split. PR-a2 takes PV16, PV17, PV14, PV15, M116, TW14. PV13, PV41 and M109 STAY in PR-a: they keep verification under the 5 s hook timeout, and a timeout fails OPEN. PR-a = 49 rows.
+Decided (person, 2026-12-03): split. PR-a2 takes PV16, PV17, PV14, PV15, M116, TW14. PV13, PV41 and M109 STAY in PR-a: they keep verification under the 5 s hook timeout, and a timeout fails OPEN. PR-a = 49 rows. Amended 2026-12-03: D7 code was built in PR-a, so PV14, PV15, M116, TW14 move back into PR-a (53 rows); PR-a2 keeps PV16, PV17.
+Round 2 rows (MUST 1: a fake user line inside a tool_use input): TW21, TW22, PV90, M123. (MUST 2: D6 through path aliases): PV91-PV97, M124.
 
 Failure path: fails CLOSED toward enforcement: any doubt (no lib.sh, missing/unreadable/oversized/symlinked transcript, malformed witness, malformed flag line) means the guards stay ON. Hook crashes and timeouts still fail OPEN (`|| true`, `timeout 5`), so verification must stay well under 5 s: PV13 cap and PV41 timing. The toggle script fails closed (exit 1, nothing written).
 
