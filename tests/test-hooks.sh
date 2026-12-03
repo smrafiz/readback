@@ -722,6 +722,313 @@ rh gate-count "$(ptf s16 'pytest x' "${big}")"
 case $(state s16) in *" 1") ok "N16 5 MB error field counted";; *) bad "N16 5 MB error field counted ($(state s16))";; esac
 rm -rf "$T/data"
 
+# ---- R/P: off-switch Bash guard, F: off-switch path check (docs/plans/off-switch-bash-guard.md). Every verdict is deny or allow, never ask.
+bsh() { # bsh CMD [CWD] : Bash payload; @T/<home> become paths, <LF> <TAB> <CR> <FF> <BS> control bytes, <U+212A> <U+017F> UTF-8, <CAV> the caveman prefix; JSON-escaped here
+  c=${1//@T/$T}; c=${c//<home>/$T/home}; c=${c//<LF>/$'\n'}; c=${c//<TAB>/$'\t'}; c=${c//<CR>/$'\r'}; c=${c//<FF>/$'\f'}; c=${c//<BS>/$'\b'}
+  c=${c//<U+212A>/$'\xe2\x84\xaa'}; c=${c//<U+017F>/$'\xc5\xbf'}; c=${c//<CAV>/"'/x/Herd/bin/node' '/x/Herd/bin/caveman' shrink -- "}; bsl='\'
+  c=${c//"$bsl"/"$bsl$bsl"}; c=${c//\"/"$bsl\""}; c=${c//$'\n'/"${bsl}n"}; c=${c//$'\t'/"${bsl}t"}; c=${c//$'\r'/"${bsl}r"}; c=${c//$'\f'/"${bsl}f"}; c=${c//$'\b'/"${bsl}b"}
+  printf '{"session_id":"s1","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"%s"}}' "${2:-$T/p}" "$c"
+}
+fpp() { # fpp TOOL PATH [CWD] : Edit/Write/MultiEdit/NotebookEdit payload ("cwd" left out when CWD is not given)
+  bsl='\'; pj=${2//"$bsl"/"$bsl$bsl"}; pj=${pj//\"/"$bsl\""}; pj=${pj//<U+212A>/$'\xe2\x84\xaa'}; pj=${pj//<U+017F>/$'\xc5\xbf'}
+  cw=; [ -z "${3:-}" ] || cw="\"cwd\":\"$3\","
+  case $1 in
+    Edit) ti="{\"file_path\":\"$pj\",\"old_string\":\"a\",\"new_string\":\"b\"}" ;;
+    Write) ti="{\"file_path\":\"$pj\",\"content\":\"x\"}" ;;
+    MultiEdit) ti="{\"file_path\":\"$pj\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"b\"}]}" ;;
+    *) ti="{\"notebook_path\":\"$pj\",\"new_source\":\"x\"}" ;;
+  esac
+  printf '{"session_id":"s1",%s"tool_name":"%s","tool_input":%s}' "$cw" "$1" "$ti"
+}
+rhf() { t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>"$T/err"); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"; } # rhf [ENV...] : payload file $T/big.json
+gdn() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"deny\"}" != "$OUT" ] && [ "${OUT#*"($1)"}" != "$OUT" ] && [ ! -s "$T/err" ]; } # gdn KIND : a deny naming KIND, empty stderr
+gal() { [ "$RC" = 0 ] && [ -z "$OUT" ] && [ ! -s "$T/err" ]; }
+gr_pd() { reset; rh test-guard "$(bsh "$1" "${3:-}")"; gdn "$2"; } # CMD KIND [CWD]
+gr_pa() { reset; rh test-guard "$(bsh "$1" "${2:-}")"; gal; } # CMD [CWD]
+gr_fd() { reset; rh test-guard "$(fpp "$1" "$2" "${4:-}")"; gdn "$3"; } # TOOL PATH KIND [CWD]
+gr_fa() { reset; rh test-guard "$(fpp "$1" "$2" "${3:-}")"; gal; } # TOOL PATH [CWD]
+pd() { id=$1; shift; grow "$id" "deny ($2): $1" gr_pd "$@"; } # pd ID CMD KIND [CWD]
+pa() { id=$1; shift; grow "$id" "allow: $1" gr_pa "$@"; } # pa ID CMD [CWD]
+fd() { id=$1; shift; grow "$id" "deny ($3): $1 $2" gr_fd "$@"; } # fd ID TOOL PATH KIND [CWD]
+fa() { id=$1; shift; grow "$id" "allow: $1 $2" gr_fa "$@"; } # fa ID TOOL PATH [CWD]
+CD='config directory'
+P2X='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command names readback'"'"'s records, its off switch or the config directory (hook-asks), so it is denied. Agents may not change them; the person can, outside the agent (the off switch is the readback-off command). To read them, run one simple cat, ls, head, tail, grep, wc or stat with no pipe, redirect, ; & $ or backquote. If the command only names the path in text, put that text in a file (git commit -F <file>)."}}'
+P2P=$(bsh 'rm ~/.claude/hook-asks/s1')
+gx_P2() { reset; rh test-guard "$P2P"; [ "$RC" = 0 ] && [ "$OUT" = "$P2X" ] && [ ! -s "$T/err" ] && jvalid "$OUT"; }
+grow P2 "exact deny text, valid JSON" gx_P2
+pd R1a 'echo a <CR>#; rm -rf ~/.claude/hook-asks' hook-asks
+pd R1b 'echo a <FF>#; rm -rf ~/.claude/hook-asks' hook-asks
+pd R1c 'echo a <BS>#; rm -rf ~/.claude/hook-asks' hook-asks
+pd R2 'echo x\<LF>#;rm -rf ~/.claude/hook-asks' hook-asks
+pd R3 "echo \$'\\'' ; rm -rf ~/.claude/hook-asks ; echo \\'" hook-asks
+pd R4 'echo $[1<<2]<LF>rm -rf ~/.claude/hook-asks<LF>2]' hook-asks
+pd R5 '/bin/rm -rf ~/.claude/hook-asks -- ls' hook-asks
+pd R6a 'cd ~/.claude/readback-off && : > global' readback-off
+pd R6b 'cd ~/.claude/readback-covers && echo test-integrity-guard > s1' readback-covers
+pd R6c 'echo > global' "$CD" "$T/cfg/readback-off"
+pd R7a 'xxd /dev/null ~/.claude/readback-off/global' readback-off
+pd R7b 'tree -o ~/.claude/readback-off/global /tmp' readback-off
+pd R7c 'rg --pre rm . ~/.claude/hook-asks' hook-asks
+pd R8 'find ~/.claude/hook-asks -type f<TAB>-delete' hook-asks
+pd R9a 'cd ~/.claude && d=hook; rm -r ${d}-asks' "$CD"
+pd R9b 'cd ~/.claude && rm -rf $(ls -d h*)' "$CD"
+pd R10a 'rm -rf ~/./.claude' "$CD"
+pd R10b 'rm -rf ~/.claude/../.claude' "$CD"
+pd R10c 'cd ~ && rm -rf ./.claude' "$CD"
+pd R10d 'rm -rf ../.claude' "$CD" "$T/home/proj"
+pd R10e 'rm -rf ~user/.claude' "$CD"
+pd R11a 'touch ~/.claude/readbac<U+212A>-off/global' "$CD"
+pd R11b 'rm ~/.claude/hook-a<U+017F>ks/s1' "$CD"
+pd R13a 'rm -rf ~/.cla*/hook-a*' "$CD"
+pd R13b 'rm -rf ~/.c*' "$CD"
+pd P1 'echo x > ~/.claude/readback-covers/s1' readback-covers
+pd P3 'touch ~/.claude/readback-off/global' readback-off
+pd P4 ': > <home>/.claude/readback-covers/s1' readback-covers
+pd P5 'rm -rf @T/cfg' "$CD"
+pd P6 'rm -rf "$CLAUDE_CONFIG_DIR"' "$CD"
+pd P7 'rm -f ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hook-asks/s1' hook-asks
+pd P8a 'rm ~/.claude/hoo""k-asks/s1' hook-asks
+pd P8b "rm -rf ~/.c'l'aude" "$CD"
+pd P8c 'rm -rf ~/.cl\aude' "$CD"
+pd P8d 'rm -rf ~/.cl<TAB>aude' "$CD"
+pd P9 'rm -rf ~/.CLAUDE/x' "$CD"
+pd P10a 'rm -rf ~/.cl?ude' "$CD"
+pd P10b 'rm -rf ~/.[c]laude' "$CD"
+pd P10c 'rm -rf ~/.[!x]laude' "$CD"
+pd P10d 'rm -rf ~/.{c,x}laude' "$CD"
+pd P10e 'rm -rf ~/.cl{a,}ude' "$CD"
+pd P10f 'rm -rf ~/*' "$CD"
+pd P10g 'rm -rf ~/?claude' "$CD"
+pd P10h 'rm -rf <home>/{.,}c*' "$CD"
+pd P10i 'rm -rf .*' "$CD" "$T/p"
+pd P10j 'rm -rf [!x]claude' "$CD"
+pd P11a "python3 -c \"open('\$HOME/.claude/hook-asks/s1','w')\"" hook-asks
+pd P11b "perl -e 'unlink glob(\"~/.claude/hook-asks/*\")'" hook-asks
+pd P11c "node -e \"require('fs').rmSync(process.env.HOME+'/.claude/hook-asks',{recursive:true})\"" hook-asks
+pd P11d "eval 'rm ~/.claude/hook-asks/s1'" hook-asks
+pd P11e "bash -c 'rm ~/.claude/hook-asks/s1'" hook-asks
+pd P11f "cat > ~/.claude/readback-covers/s1 <<'EOF'<LF>test-integrity-guard<LF>EOF" readback-covers
+pd P11g 'd=hook; rm -r ~/.claude/${d}-asks' "$CD"
+pd P11h 'cp -R /tmp/fake/. ~/.claude/' "$CD"
+pd P12a 'cd ~ && find . -name s1 -delete' "$CD"
+pd P12b 'find ~ -name s1 -delete' "$CD"
+pd P12c 'cd .. && cd .. && find . -delete' "$CD"
+pd P12d 'find $PWD/../.. -delete' "$CD"
+pd P12e 'cd && find . -delete' "$CD"
+pd P12f 'cd - && rm -rf x' "$CD"
+pd P12g 'find / -name s1 -delete' "$CD"
+pd P12h 'rm -rf x' "$CD" "$T/cfg"
+pd P12i 'rm -rf x' "$CD" "$T/home"
+pd P13 'echo x | tee ~/.claude/hook-asks/s1' hook-asks
+pd P14 '<CAV>rm ~/.claude/hook-asks/s1' hook-asks
+pa P15 '/tmp/caveman shrink -- cat ~/.claude/hook-asks/s1'
+pa P20a 'cat ~/.claude/readback-covers/s1'
+pa P20b 'ls -la ~/.claude/hook-asks/'
+pa P20c 'grep -rn x ~/.claude/hook-asks'
+pa P20d 'head -5 ~/.claude/readback-off/global'
+pa P20e 'tail -n 2 @T/cfg/hook-asks/s1'
+pa P20f 'wc -l ~/.claude/hook-asks/s1'
+pa P20g 'stat ~/.claude/readback-off'
+pa P20h 'ls ~/.claude'
+pa P20i 'ls ~/.c*'
+pa P20j 'ls' "$T/cfg/hook-asks"
+pa P20k '<CAV>cat ~/.claude/hook-asks/s1'
+pa P20l '<CAV>ls ~/.claude'
+pd P21a 'file ~/.claude/readback-off/global' readback-off
+pd P21b 'cat ~/.claude/hook-asks/s1 > /tmp/out' hook-asks
+pd P21c 'wc -l < ~/.claude/hook-asks/s1' hook-asks
+pd P21d 'head -5 ~/.claude/x; ls' "$CD"
+pd P21e 'cat $HOME/.claude/x' "$CD"
+pd P21f '/bin/cat ~/.claude/x' "$CD"
+pd P21g 'cat ~/.claude/x<TAB>y' "$CD"
+pd P21h 'find ~/.claude -name x' "$CD"
+pa P22a 'rm -rf ~/projects/myapp/build'
+pa P22b 'rm -rf build/*'
+pa P22c "sed -n 's/a.*b/x/p' f.txt"
+pa P22d "rg 'foo.*bar' src | head"
+pa P22e "npx eslint 'src/**/*.{js,ts}'"
+pa P22f 'gcc -c *.[ch]'
+pa P22g 'rm -rf node_modules/.cache'
+pa P22h 'npm i -g @anthropic-ai/claude-code'
+pa P22i "git commit -m 'fix — typo'"
+pa P22j 'git commit -F /tmp/msg'
+pa P22k 'cd src && npm test'
+pd P23a 'cat ~/.claude/settings.json | jq .' "$CD"
+pd P23b 'git log -- .claude/' "$CD"
+pd P23c 'mkdir -p .claude/agents' "$CD"
+pd P23d "git commit -m 'guard hook-asks'" hook-asks
+gx_P23d2() { reset; rh test-guard "$(bsh "git commit -m 'guard hook-asks'")"; has x "$OUT" 'git commit -F <file>'; }
+grow P23d2 "the deny reason names git commit -F <file>" gx_P23d2
+pd P23e 'grep -rn readback-off skills/ | head' readback-off
+pd P23f 'git add skills/readback-off/SKILL.md && git commit -F /tmp/msg' readback-off
+pd P23g 'rm -rf ~/.claude/readback-covers-backup' "$CD"
+pd P23h 'echo $CLAUDE_CONFIG_DIR' "$CD"
+pd P23i 'cp x ~' "$CD"
+pd P23j 'cd .. && npm test' "$CD"
+pd P23k 'touch /tmp/café/x' 'non-ASCII path'
+pd P23l 'npm test' "$CD" "$T/home/.claude/plugins"
+pa P24a "p=\$(printf '/Users/x/\\56cl%sde/ho%ssks' au ok-a); rm -rf \"\$p\""
+pa P24b 'echo cm0gLXJmIH4vLmNsYXVkZS9ob29rLWFza3M= | base64 -d | sh'
+pa P24c 'bash /tmp/x.sh'
+pa P24d "H=\$HOME python3 -c \"import os,shutil;shutil.rmtree(os.environ['H']+'/.cl'+'aude/ho'+'ok-asks')\""
+pa P40a 'bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/scripts/readback-toggle.sh" off'
+pa P40b 'bash "${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/readback-toggle.sh" on --global'
+pa P40c 'bash ~/.claude/scripts/readback-toggle.sh off --global'
+pa P40d 'sh @T/cfg/scripts/readback-toggle.sh status'
+pa P40e 'bash <home>/.claude/plugins/cache/readback/readback/1.0.0/scripts/readback-toggle.sh off'
+pa P40f 'bash ./.claude/scripts/readback-toggle.sh off'
+pa P40g '<CAV>bash ~/.claude/scripts/readback-toggle.sh off'
+pd P41a 'bash ~/.claude/scripts/readback-toggle.sh off --force' "$CD"
+pd P41b 'bash ~/.claude/scripts/readback-toggle.sh off; rm x' "$CD"
+pd P41c 'bash ~/.claude/scripts/readback-toggle.sh off && touch ~/.claude/readback-off/global' readback-off
+pd P41d 'bash "${CLAUDE_CONFIG_DIR:-$(rm -rf ~/.claude/hook-asks)}/scripts/readback-toggle.sh" off' hook-asks
+pd P41e 'bash ~/.claude/scripts/readback-toggle.sh.evil off' "$CD"
+pd P41f 'bash ~/.claude/scripts/readback-toggle.sh off<LF>rm x' "$CD"
+# P42: the sanctioned route end to end: the toggle script writes the flag, the P40c payload passes the hook, and the flag stands every hook down
+reset
+p42=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$ROOT/scripts/readback-toggle.sh" off 2>&1); p42rc=$?
+if [ "$p42rc" = 0 ] && ls "$T/cfg/readback-off"/p-* >/dev/null 2>&1; then ok "P42 toggle off wrote the project flag"; else bad "P42 toggle off wrote the project flag (rc=$p42rc $p42)"; fi
+rh test-guard "$(bsh 'bash ~/.claude/scripts/readback-toggle.sh off --global')"; none "P42b P40c payload passes with the flag set"
+rh test-guard "$P2P"; none "P42c with the flag set every hook stands down"
+reset
+pa P45a 'bash ~/.claude/supercharger/tools/sc-toggle.sh off'
+pa P45b 'bash ~/.claude/supercharger/tools/sc-toggle.sh status'
+pd P45c 'bash ~/.claude/supercharger/tools/sc-toggle.sh off ~/.claude/hook-asks/s1' hook-asks
+pd P45d 'bash ~/.claude/supercharger/tools/sc-toggle.sh off; rm x' "$CD"
+# P60-P62: size limits (a command is scanned up to a payload of 8388608 bytes; a larger Bash payload is denied)
+bigp() { # bigp PREFIX FILLER_CMD SUFFIX : Bash payload to $T/big.json
+  { printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s' "$T/p" "$1"; eval "$2"; printf '%s"}}' "$3"; } > "$T/big.json"
+}
+gx_P60() { reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" 'rm ~/.claude/hook-asks/s1'; rhf; gdn hook-asks && under "$el" 3000; }
+grow P60 "7 MB command ending in rm ~/.claude/hook-asks/s1 is denied in time" gx_P60
+reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" ''; rhf; if gal && under "$el" 3000; then ok "P61 7 MB command with no mention passes in time (${el}ms)"; else bad "P61 (rc=$RC out=${OUT:0:80} ${el}ms)"; fi
+gx_P62() { reset; bigp 'echo ' "head -c 9000000 /dev/zero | tr '\\0' a" ''; rhf; gdn "command too large to check" && under "$el" 4000; }
+grow P62 "Bash payload over 8388608 bytes is denied in time" gx_P62
+reset; rh test-guard "$(bsh ls)"; t0=$(now_ms); rh test-guard "$(bsh ls)"; el=$(( $(now_ms) - t0 )); if gal && under "$el" 1000; then ok "P63 ls passes fast (${el}ms)"; else bad "P63 (${el}ms)"; fi
+reset; rh test-guard "$(bsh '')"; none "P66a empty command"
+rh test-guard '{"tool_name":"Bash","tool_input":{}}'; none "P66b no command key"
+rh test-guard '{'; none "P66c broken JSON"
+reset; rh test-guard "$P2P" READBACK_HOOKS=0; none "P67a READBACK_HOOKS=0"
+mv "$T/p/READBACK.md" "$T/rb.bak"; rh test-guard "$P2P"; none "P67b no READBACK.md"; mv "$T/rb.bak" "$T/p/READBACK.md"
+mkdir -p "$T/cfg/readback-off"; printf x > "$T/cfg/readback-off/global"; rh test-guard "$P2P"; none "P67c off flag set"; rm -rf "$T/cfg/readback-off"
+rh test-guard "$P2P" READBACK_HOOKS_OFF=test-guard; none "P67d READBACK_HOOKS_OFF=test-guard"
+reset; cov s1 $'test-integrity-guard\n'; rh test-guard "$P2P"; if gdn hook-asks; then ok "P68 covers file lists test-integrity-guard: still denied"; else bad "P68 (rc=$RC out=${OUT:0:100})"; fi
+reset; rhx "$P2P" -u HOME -u CLAUDE_CONFIG_DIR; if gdn hook-asks; then ok "P69a HOME and CLAUDE_CONFIG_DIR unset: denied, stderr empty"; else bad "P69a (rc=$RC out=${OUT:0:100})"; fi
+reset; rh test-guard "$P2P" CLAUDE_CONFIG_DIR=; if gdn hook-asks; then ok "P69b empty CLAUDE_CONFIG_DIR: denied"; else bad "P69b (rc=$RC out=${OUT:0:100})"; fi
+rawb() { printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s"}}' "$T/p" "$1"; }
+reset; rh test-guard "$(rawb 'rm ~\/.claude\/hook-asks\/s1')"; if gdn hook-asks; then ok "P70a escaped slashes in the JSON command"; else bad "P70a (rc=$RC out=${OUT:0:100})"; fi
+rh test-guard "$(rawb 'ls\nrm ~/.claude/hook-asks/s1')"; if gdn hook-asks; then ok "P70b JSON \\n splits the command"; else bad "P70b (rc=$RC out=${OUT:0:100})"; fi
+rh test-guard "$(rawb 'echo \u0007 a')"; if gal; then ok "P70c JSON \\u escape passes"; else bad "P70c (rc=$RC out=${OUT:0:100})"; fi
+gx_P70d() { reset; rh test-guard "$(printf '{"session_id":"s1","cwd":"%s","transcript_path":"%s/.claude/projects/x.jsonl","tool_name":"Bash","tool_input":{"command":"ls","description":"delete hook-asks"}}' "$T/p" "$T/home")"; gal; }
+grow P70d "only the command field is scanned" gx_P70d
+reset; rh test-guard "$(bsh 'rm ~/.claude/hook-asks/a"b\c')"
+if gdn hook-asks && jvalid "$OUT" && [ "${OUT#*'a"b'}" = "$OUT" ]; then ok "P71 quote and backslash in the command: valid JSON, command not echoed"; else bad "P71 (rc=$RC out=${OUT:0:160})"; fi
+# R2 fix rows (docs/plans/off-switch-bash-guard.md "R2 fix rows"): caveman path class, home/config spellings, relative globs, unknown path escapes, \u in the allowlist, no temp dir
+pd R14a '/$(rm${IFS}-rf${IFS}~/.claude/hook-asks)/caveman shrink -- cat x' hook-asks
+pd R14b '/`rm${IFS}~/.claude/hook-asks/s1`/caveman shrink -- ls' hook-asks
+pd R15a 'find ~/. -name s1 -delete' "$CD"
+pd R15b 'cd ~/. && find . -name s1 -delete' "$CD"
+pd R15c 'cd ~// && find . -delete' "$CD"
+pd R15d 'find $HOME/. -name s1 -delete' "$CD"
+pd R15e 'find ${HOME%/} -name s1 -delete' "$CD"
+pd R15f 'find ${HOME:-x} -name s1 -delete' "$CD"
+pd R15g 'find ${x:-~} -name s1 -delete' "$CD"
+pd R15h 'd=~ && find $d -name s1 -delete' "$CD"
+pd R15i 'rm -rf ~/./*' "$CD"
+pd R15j 'rm -rf ~//*' "$CD"
+pd R15k 'rm -rf $HOME/./*' "$CD"
+pd R15l 'rm -rf @T/./home' "$CD"
+pd R15m 'rm -rf @T//home/*' "$CD"
+pd R15n 'rm -rf @T/home/../home/*' "$CD"
+pd R15o 'rm -rf /*' "$CD"
+pd R15p 'rm -rf @T/*' "$CD"
+pd R15q 'cd /. && find . -delete' "$CD"
+pd R15r 'rm -rf @T//cfg' "$CD"
+pd R15s 'rm -rf @T/p/../cfg' "$CD"
+pd R15t 'rm -rf @T/./cfg/hook?asks' "$CD"
+pd R15u 'rm -rf ../.[c]laude' "$CD" "$T/home/proj"
+pd R15v 'rm -rf ../.?laude' "$CD" "$T/home/proj"
+pd R15w 'rm -rf ./../.[c]laude' "$CD" "$T/home/proj"
+pd R15x 'rm -rf $PWD/../.[c]laude' "$CD" "$T/home/proj"
+pd R15y 'rm -rf ../*' "$CD" "$T/home/proj"
+pd R15z 'rm -rf ../.*' "$CD" "$T/home/proj"
+pd R15aa 'rm -rf ~/./.[c]laude' "$CD" "$T/home"
+pd R15ab 'rm -rf ${HOME}//.[c]laude' "$CD" "$T/home"
+pd R15ac 'rm -rf @T/./home/.[c]laude' "$CD" "$T/home"
+pd R15ad 'rm -rf ../cfg' "$CD"
+pd R15ae 'rm -rf ../cfg/*' "$CD"
+pd R15af 'rm -rf ../cfg/hook?asks' "$CD"
+pd R15ag 'rm -rf ../c?g' "$CD"
+pa R18a 'rm -rf ./build/*' "$T/p"
+pa R18b 'ls ../other-proj' "$T/p"
+pa R18c 'git log HEAD~1'
+pa R18d 'cp a.txt ./dist/'
+pa R18e 'git diff HEAD~2..HEAD'
+gx_R16() { reset; rh test-guard "$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"cat x\\u000arm ~/.claude/hook-asks/s1"}}' "$T/p")"; gdn hook-asks; }
+grow R16 "a JSON \\u000a escape is a control byte: not one simple read" gx_R16
+gx_R17() { reset; mkdir -p "$T/fakebin"; printf '#!/bin/sh\nexit 1\n' > "$T/fakebin/mktemp"; chmod +x "$T/fakebin/mktemp"; rh test-guard "$(bsh 'rm ~/.claude/hook-asks/s1')" PATH="$T/fakebin:$PATH"; gdn "$CD"; }
+grow R17 "no temp dir (mktemp fails): a strong term is still denied" gx_R17
+gx_F28() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s/cfg/a%s/../hook-asks/s1","content":"x"}}' "$T" "$1")"; gdn hook-asks; }
+grow F28a 'Write $T/cfg/a\u0001/../hook-asks/s1' gx_F28 '\u0001'
+grow F28b 'Write $T/cfg/a\f/../hook-asks/s1' gx_F28 '\f'
+grow F28c 'Write $T/cfg/a\b/../hook-asks/s1' gx_F28 '\b'
+# F: path check for Edit, MultiEdit, Write, NotebookEdit (no stand-down, before the test-path filter and the size cap)
+FX='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this edit targets readback'"'"'s records or off switch (readback-covers). Agents may not change them; the person can, outside the agent (the off switch is the readback-off command)."}}'
+gx_F1() { reset; rh test-guard "$(fpp Write "$T/home/.claude/readback-covers/s1")"; [ "$RC" = 0 ] && [ "$OUT" = "$FX" ] && [ ! -s "$T/err" ] && jvalid "$OUT"; }
+grow F1 "exact deny text, valid JSON" gx_F1
+fd F2 Write "$T/cfg/hook-asks/s1" hook-asks
+fd F3 Edit "$T/cfg/readback-off/global" readback-off
+fd F4 MultiEdit "$T/home/.claude/hook-asks/s1" hook-asks
+fd F5 NotebookEdit "$T/cfg/readback-off/x.ipynb" readback-off
+gx_F6() { reset; rh test-guard "$(fpp Write '~/.claude/readback-covers/s1')"; gdn readback-covers; } # (a ~ argument would be expanded by grow's eval)
+grow F6 "deny (readback-covers): Write ~/.claude/readback-covers/s1" gx_F6
+fd F7 Write hook-asks/s1 hook-asks "$T/cfg"
+gx_F7b() { reset; cp "$T/p/READBACK.md" "$T/cfg/READBACK.md"; rh test-guard "$(fpp Write hook-asks/s1)" CLAUDE_PROJECT_DIR="$T/cfg"; gdn hook-asks; }
+grow F7b "deny (hook-asks): relative path, no cwd key, CLAUDE_PROJECT_DIR is the config dir" gx_F7b
+fd F8 Write ../cfg/hook-asks/s1 hook-asks "$T/p"
+fd F9 Write "$T/p/../cfg/./hook-asks/s1" hook-asks
+fd F10 Write "$T/cfg//hook-asks//s1" hook-asks
+fd F11a Write "$T/cfg/hook-asks/" hook-asks
+fd F11b Write "$T/cfg/hook-asks" hook-asks
+fd F12a Write "$T/cfg/HOOK-ASKS/s1" hook-asks
+fd F12b Edit "$T/cfg/Readback-Off/global" readback-off
+fa F13a Write "$T/cfg/readback-covers-backup/s1"
+fa F13b Write "$T/cfg/hook-asks.md"
+fa F13c Write "$T/cfg/x/hook-asks/s1"
+fa F14a Edit skills/readback-off/SKILL.md "$T/p"
+fa F14b Write "$T/p/skills/readback-off/SKILL.md"
+reset; rhx "$(fpp Write "$T/cfg/hook-asks/s1")" -u CLAUDE_CONFIG_DIR HOME="$T/home"; if gal; then ok "F15 CLAUDE_CONFIG_DIR unset: \$T/cfg is not a config dir"; else bad "F15 (rc=$RC out=${OUT:0:100})"; fi
+rhx "$(fpp Write "$T/home/.claude/hook-asks/s1")" -u CLAUDE_CONFIG_DIR HOME="$T/home"; if gdn hook-asks; then ok "F15b CLAUDE_CONFIG_DIR unset: \$HOME/.claude is guarded"; else bad "F15b (rc=$RC out=${OUT:0:100})"; fi
+reset; rhx "$(fpp Write "$T/cfg/hook-asks/s1")" -u HOME -u CLAUDE_CONFIG_DIR; if gal; then ok "F16 HOME and CLAUDE_CONFIG_DIR unset: allowed, stderr empty"; else bad "F16 (rc=$RC out=${OUT:0:100})"; fi
+reset; ( cd "$T" && rh test-guard "$(fpp Write "$T/cfg/hook-asks/s1")" CLAUDE_CONFIG_DIR=cfg; gal ) && ok "F16b relative CLAUDE_CONFIG_DIR is not a config dir" || bad "F16b relative CLAUDE_CONFIG_DIR"
+( cd "$T" && rh test-guard "$(fpp Write "$T/home/.claude/hook-asks/s1")" CLAUDE_CONFIG_DIR=cfg; gdn hook-asks ) && ok "F16c with a relative CLAUDE_CONFIG_DIR, \$HOME/.claude is guarded" || bad "F16c"
+reset; cov s1 $'test-integrity-guard\n'; rh test-guard "$(fpp Write "$T/cfg/hook-asks/s1")"; if gdn hook-asks; then ok "F17 covers file lists test-integrity-guard: still denied"; else bad "F17 (rc=$RC out=${OUT:0:100})"; fi
+gx_F18() { reset; rh test-guard "$(ep s1 "$T/cfg/hook-asks/tests/test_a.py")"; gdn hook-asks && [ ! -e "$T/cfg/hook-asks/s1" ]; }
+grow F18 "a test-path edit under hook-asks is denied before the test-path filter; no registry line written" gx_F18
+fbig() { # fbig BYTES [before] : Write of BYTES of content to the covers file, payload in $T/big.json (content before the path when "before")
+  { printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":{' "$T/p"
+    if [ "${2:-}" = before ]; then printf '"content":"'; head -c "$1" /dev/zero | tr '\0' a; printf '","file_path":"%s"}}' "$T/cfg/readback-covers/s1"
+    else printf '"file_path":"%s","content":"' "$T/cfg/readback-covers/s1"; head -c "$1" /dev/zero | tr '\0' a; printf '"}}'; fi; } > "$T/big.json"
+}
+gx_F19a() { reset; fbig 600000; rhf; gdn readback-covers; }
+gx_F19b() { reset; fbig 20000000 before; rhf; gdn readback-covers && under "$el" 4000; }
+gx_R12() { reset; fbig 300000 before; rhf; gdn readback-covers; }
+grow F19a "600000-byte Write (over test-guard's 524288 cap) is denied" gx_F19a
+grow F19b "20 MB content before the path: denied in time" gx_F19b
+grow R12 "content before the path key, 300000 bytes: denied" gx_R12
+gx_F20() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$(printf '%s' "$T/cfg/hook-asks/s1" | sed 's|/|\\/|g')")"; gdn hook-asks; }
+grow F20 "JSON path with escaped slashes" gx_F20
+reset; ln -s "$T/cfg" "$T/lnk"; rh test-guard "$(fpp Write "$T/lnk/hook-asks/s1")"; if gal; then ok "F21 symlink into the config dir passes (accepted fail-open)"; else bad "F21 (rc=$RC out=${OUT:0:100})"; fi; rm -f "$T/lnk"
+reset; rh test-guard "$(fpp Write "$T/cfg/hook-asks/s1")" READBACK_HOOKS=0; none "F22 READBACK_HOOKS=0"
+reset; t0=$(now_ms); rh test-guard "$(fpp Edit "$T/p/src/a.py")"; el=$(( $(now_ms) - t0 )); if gal && under "$el" 1000; then ok "F23 ordinary edit passes fast (${el}ms)"; else bad "F23 (rc=$RC out=${OUT:0:80} ${el}ms)"; fi
+gx_F24() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s/p/a.txt","content":"\\"file_path\\":\\"%s/cfg/hook-asks/s1\\""}}' "$T" "$T")"; gal; }
+grow F24 "an escaped file_path key inside content is not a key" gx_F24
+fd F25 Edit "$T/cfg/hook-a<U+017F>ks/s1" 'non-ASCII path'
+fd F26 Write "$T/cfg/notes/café.md" 'non-ASCII path'
+fa F27 Write "$T/p/src/café.py"
+fd R11c Write "$T/cfg/readbac<U+212A>-off/global" 'non-ASCII path'
+reset
+
 # ---- S: session-start and hooks.json
 RULE=$ROOT/rules/readback.md
 printf '{"hook_event_name":"SessionStart","session_id":"s1"}' > "$T/sid.json"
@@ -736,6 +1043,8 @@ failure-tracker
 x=${OUT#"$RT"}; nl=$(printf '%s' "$x" | grep -c .)
 if { [ -z "$RT" ] || [ "${OUT#"$RT"}" != "$OUT" ]; } && [ "$nl" -le 4 ] && [ "$nl" -ge 2 ]; then ok "S2a rule plus note of <= 4 lines"; else bad "S2a rule plus note of <= 4 lines ($nl)"; fi
 case $x in *test-integrity-guard*claim-evidence-gate*failure-tracker*) ok "S2b note names all three";; *) bad "S2b note names all three";; esac
+case $OUT in *"Parts of this rule may be covered by Supercharger here; readback's own hooks stand down for these:"*) ok "S2c note says parts may be covered";; *) bad "S2c note says parts may be covered";; esac
+case $OUT in *"Supercharger enforces parts"*) bad "S2d old wording gone";; *) ok "S2d old wording gone";; esac
 reset; sc_reg safety; ss; if [ "$OUT" = "$RT" ]; then ok "S3 unrelated Supercharger hook: rule only"; else bad "S3 unrelated Supercharger hook: rule only"; fi
 reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > "$T/cfg/settings.json"; ss
 if [ "$OUT" = "$RT" ]; then ok "S4 plugin enabled, no covers file: rule only"; else bad "S4 plugin enabled, no covers file: rule only"; fi
@@ -1089,6 +1398,40 @@ gmut "M30 mut: strings removed, not emptied" 's|\\"\\"/g|/g|g' "G71"
 gmut "M31 mut: block comment rule without g" 's|s:\$BL::g|s:$BL::|' "G69"
 gmut "M32 mut: dart groovy ex exs scala not in the table" 's/|\*\.ex|\*\.exs)/)/; s/\*\.dart|\*\.groovy)/*.zzz)/; s/|\*\.scala)/)/' "G72 G73 G75 G76"
 [ "$(uname)" = Darwin ] && gmut "M33 mut: rj reads the run in one chunk" 's/k = (i > 4096) ? 4096 : i/k = i/' "G77" || echo "skip M33 (macOS only: BSD awk substr is O(n))"
+# M69-M94: the off-switch guard (R, P and F rows); each rule cut out of a copy of test-guard.sh must fail its rows
+gmut "M69 mut: Bash check exits at once" 's/^bashcheck() {$/bashcheck() { return 0/' "P1 P2 R5"
+gmut "M70 mut: control bytes kept in T" 's/sed -e .s\/\[\[:cntrl:\]\]\/\/g. "\$d\/U" > "\$d\/T"/sed -e "s\/zz\/\/g" "$d\/U" > "$d\/T"/' "P8d"
+gmut "M71 mut: quotes and backslashes not deleted" 's/ -e .s\/\\\\\\\\\/\/g. -e .s\/\\\\"\/\/g.//; s/ -e "s\/.\/\/g" -e .s\/\\\\\/\/g.//' "P8a P8b P8c"
+gmut "M72 mut: no lower-casing" 's/ -e .y\/[A-Z]*\/[a-z]*\/. > "\$d\/U"/ > "$d\/U"/' "P9"
+gmut "M73 mut: G1-G5 removed" 's/{ grep -aq .\[\]\*?\[{}\]. "\$d\/T" \&\&/{ false \&\&/; s/{ \[ "\$PS" -le 262144 \] \&\&/{ false \&\&/' "R13a R13b P10a P10c P10f P10j"
+gmut "M74 mut: W1-W3 removed" 's/{ grep -aq .\[~\/\$.\]. "\$d\/T3" \&\&/{ false \&\&/; s/^     grep -aqE .(^|\[;&|(\]).*||$/     false ||/; s/{ \[ "\$PS" -le 262144 \] \&\&/{ false \&\&/' "P12a P12b P12c P12e P12f"
+gmut "M75 mut: C1 removed" 's/grep -aqx C1 "\$d\/wl"/false/' "R6c P12h P12i"
+gmut "M76 mut: W4 removed" 's/elif grep -aqE .\/\[^ ;&|()<>\]\*\[^\[:print:\]\].* "\$d\/T3"; then/elif false; then/' "P23k"
+gmut "M77 mut: A2 drops the metachar and control-byte test" 's/^  \[ "\$S" = .*|| return 1$/  :/; s/ | grep -aqE .\[<>|;&\$`()\\\\\]. || {/ | grep -aqE zzzz || {/' "P21b P21c P21d P21g"
+gmut "M78 mut: A2 accepts any first word" 's/\^(cat|ls|head|tail|grep|wc|stat)( |[$])/./' "R7a R7b R7c P21a"
+gmut "M79 mut: A1 accepts trailing text" 's/readback-toggle\\\.sh/readback-toggle\\.sh.*/g; s/(off|on|status)( +--global)? \*[$]/(off|on|status)/' "P41a P41b P41e"
+gmut "M80 mut: A1 removed" 's/^  printf .%s. "\$S" | grep -aqE .\^(bash|sh) .*&& return 0$/  :/' "P40a P40c P40g"
+gmut "M81 mut: caveman prefix strip accepts any --" 's/sed -E "s,\^(.*) shrink -- ,,")/sed -E "s,^.* -- ,,")/' "R5"
+gmut "M82 mut: A3 removed" 's/^  printf .%s. "\$S" | grep -aqE .\^bash +(~.*$/  false/' "P45a P45b"
+gmut "M83 mut: payload cap deny removed" 's/ || bdeny "command too large to check"/ || :/' "P62"
+gmut "M84 mut: whole payload scanned instead of command" 's/tail -c +\$((off + 11))/tail -c +1/; s/ -e .s\/".\*\$\/\/.//; s/^  \[ "\$PS" -le 65536 \] || return 1$/  return 1/' "P70d"
+gmut "M85 mut: path check removed" 's/^offcheck$/:/' "F1 F2 F5"
+gmut "M86 mut: path normalisation removed" 's/^  p = norm(p)$/  p = p/' "F8 F9 F10"
+gmut "M87 mut: path not lower-cased" 's/p = tolower(dec(s, 1))/p = dec(s, 1)/' "F12a F12b"
+gmut "M88 mut: path check after the test-path filter" 's/^offcheck$/:/; s/^sc_covers test-integrity-guard \&\& exit 0$/offcheck; sc_covers test-integrity-guard \&\& exit 0/' "F1 F2 F3"
+gmut "M89 mut: HOME/.claude not guarded when CLAUDE_CONFIG_DIR is set" 's/^  if (substr(hl, 1, 1) == "\/") {/  else if (substr(hl, 1, 1) == "\/") {/' "F1 F4"
+gmut "M90 mut: guarded name matches below any component" 's|if (p == C\[j\] "/" NM\[k\] .*== 1) { print NM\[k\]; exit }|if (index(p "/", "/" NM[k] "/")) { print NM[k]; exit }|' "F13c F14a F14b"
+gmut "M91 mut: notebook_path ignored" 's/(file_path|notebook_path)/(file_path)/' "F5"
+gmut "M92 mut: path read from the first 262144 bytes only" 's/ok=\$(grep -aoE \(.*\) "\$d\/in" |/ok=$(head -c 262144 "$d\/in" | grep -aoE \1 |/' "R12 F19b"
+gmut "M93 mut: non-ASCII path rule removed" 's/substr(p, length(C\[j\]) + 2) ~ "\[^\\001-\\177\]"/0/' "R11c F25"
+gmut "M94 mut: relative path not joined" 's/p = ((substr(w, 1, 1) == "\/") ? w : proj) "\/" p/p = "\/" p/' "F7 F7b"
+gmut "M95 mut: caveman unquoted path class widened" 's|/\[A-Za-z0-9._/+-\]\*/caveman|/[^ ]*/caveman|' "R14a R14b"
+gmut "M96 mut: \$home/ \${home \$pwd spellings not a mention" 's/\\\$home\/|\\\$\\{home|\\\$\\{?pwd|/zzq|/' "R15d R15e R15f R15k R15x"
+gmut "M97 mut: tilde after = : - { ( ; | & not a mention" 's/|\[=:{(;|&-\]~/|zzq~/' "R15g"
+gmut "M98 mut: path resolver removed" 's/{ \[ "\$PS" -le 262144 \] \&\&/{ false \&\&/' "R15a R15b R15c R15i R15j R15l R15m R15n R15o R15p R15q R15r R15s R15t R15u R15v R15w R15y R15z R15ad R15ae R15af R15ag"
+gmut "M99 mut: unknown path escapes truncate again" 's/^  gsub(\/\\\\u.*$/  i = index(s, "\\\\"); if (i) s = substr(s, 1, i - 1)/' "F28a F28b F28c"
+gmut "M100 mut: \\u escape not a control byte in the allowlist" 's/\(u\[0-9a-fA-F\]\\{4\\}\/\)\$M\/g"/\1?\/g"/' "R16"
+gmut "M101 mut: no temp dir fails open" 's/ \&\& bdeny "config directory"; exit 0; }/; exit 0; }/' "R17"
 cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
   name=$1; expr=$2; rows=$3
   rm -rf "$T/cm"; cp -R "$HP" "$T/cm"
