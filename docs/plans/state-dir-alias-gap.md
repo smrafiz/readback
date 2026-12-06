@@ -12,7 +12,7 @@ In: `hooks/test-guard.sh` (`tgalias`, `tgphys`, awk default block = mode P); `te
 Out:
 - Bash arm (PR3 #40 mention rule). Every alias spelling still has to name `.claude` or a guarded name in the command text to reach a state folder, and the Bash arm denies both words (pinned by PV133, PV134). A symlink made without naming them (encoded text, script on disk) is already listed as a known gap in docs/enforcement.md. No code change.
 - A dangling symlink to a config dir that does not exist (`tgalias` skips a missing cfg, as today). Readback's state cannot exist there yet; noted under Risks.
-- Hop-exhaustion kind label (stays `transcripts`, as today; no row asserts it).
+- Hop-exhaustion kind label: decided Q3, it is now `symlink chain` (PV136, M133); `readlink` failure keeps `transcripts`.
 
 ### Design decisions
 - D1 **Generalise, don't duplicate.** `tgalias` tests each existing ancestor `a` against a fixed list `projects readback-off readback-covers hook-asks`: `[ "$a" -ef "$C/$nm" ]`, or `[ "$a" -ef "$C" ]` with the next component equal to `$nm` in any case (case-glob patterns, bash 3.2: no `${x,,}`). Kind printed: `transcripts` for `projects` (with the `tgmem` auto-memory exemption, unchanged), else the folder name, the same kinds mode P prints. Rejected: a second walk per name (4x the code, same stats); calling mode P on a `pwd -P` result for every ancestor (a fork per ancestor).
@@ -50,17 +50,19 @@ Out:
 | PV133 | Bash `echo x > '/Volumes/Macintosh HD/Users/u/.claude/readback-off/global'` | deny `(readback-off)` | none (text only) |
 | PV134 | Bash `echo x > /proc/self/root/home/u/.claude/hook-asks/s1` | deny `(hook-asks)` | none (text only) |
 | PV135 | reset; Write `$T/p/` + 60 nested `d/` + `x.py` (nonexistent) | allowed, under 2000 ms | none |
+| PV136 | reset; links `$T/chain/l1 -> l2 -> ... -> l10 -> $T/p`; Write `$T/chain/l1/x.py` | deny `(symlink chain)` | none |
 | F21 (changed) | reset; `ln -s $T/cfg $T/lnk`; Write `$T/lnk/hook-asks/s1` | **was** allowed ("accepted fail-open"); **now** deny `(hook-asks)` | none; needs Q1 |
 Unchanged and must still pass: PV91-PV111 (projects, auto-memory), F1-F27, R11c, PV70-PV72.
 
 ### Mutation rows (gmut; every listed row must stop passing)
 | # | Mutation | Rows that must fail |
 |---|---|---|
-| M128 | tgalias name list cut back to `projects` | PV112 PV113 PV114 PV115 PV119 |
-| M129 | tgphys state-name `case` arms removed | PV116 PV117 PV118 |
+| M128 | tgalias name list cut back to `projects`, and the `tgphys` call disabled (tgphys finds these aliases too) | PV112 PV113 PV114 PV115 PV119 |
+| M129 | tgphys state-name `case` arms removed, and the tgalias list cut (tgalias finds existing folders) | PV116 PV117 PV118 |
 | M130 | control-character check removed from mode P | PV126 PV127 PV128 PV129 |
 | M131 | the `\\` removal before the control check dropped | PV130 |
-| M132 | first-component compare made case-sensitive (lower-case patterns only) | PV115 |
+| M132 | first-component compare made case-sensitive (lower-case patterns only), and the `tgphys` call disabled | PV115 |
+| M133 | hop-exhaustion kind reverted to `transcripts` | PV136 |
 | M125 (setup) | sed target updated to the new caller line `if tgphys "$tp" "$C"; then echo "$TK"; return; fi`; rows unchanged (PV98 PV99 PV100) | |
 
 Failure path: fails closed. `readlink` failure and more than 8 hops deny; a control escape denies; a missing temp dir already denies by strong terms. Fails open only where it does today: config dir missing or relative.
