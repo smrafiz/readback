@@ -916,6 +916,9 @@ if [ "$p42rc" = 0 ] && ls "$T/cfg/readback-off"/p-* >/dev/null 2>&1; then ok "P4
 rh test-guard "$(bsh 'bash ~/.claude/scripts/readback-toggle.sh off --global')"; none "P42b P40c payload passes with the flag set"
 rh test-guard "$P2P"; none "P42c with the flag set every hook stands down"
 reset
+pd P46a 'for d in "${CLAUDE_PLUGIN_ROOT:-}/scripts" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/scripts" "$HOME/.agents/scripts"; do [ -f "$d/readback-toggle.sh" ] && { echo "using $d"; bash "$d/readback-toggle.sh" off; break; }; done' "$CD"
+pa P46b 'bash @T/cfg/scripts/readback-toggle.sh off'
+pa P46c 'bash ~/.claude/scripts/readback-toggle.sh on'
 pa P45a 'bash ~/.claude/supercharger/tools/sc-toggle.sh off'
 pa P45b 'bash ~/.claude/supercharger/tools/sc-toggle.sh status'
 pd P45c 'bash ~/.claude/supercharger/tools/sc-toggle.sh off ~/.claude/hook-asks/s1' hook-asks
