@@ -39,6 +39,7 @@ BEGIN {
   h0 = ENVIRON["HOME"]; hl = tolower(h0); c0 = tolower(ENVIRON["CLAUDE_CONFIG_DIR"]); nC = 0; hn = ""
   if (substr(c0, 1, 1) == "/") C[++nC] = norm(c0)
   if (substr(hl, 1, 1) == "/") { hn = norm(hl); if (hn != "") C[++nC] = hn "/.claude" }
+  tw = ENVIRON["RB_W"]; gsub(/\\\\/, "", tw); ccw = (tw ~ "\\\\[^\"/]")
   w = tolower(dec(ENVIRON["RB_W"], 1)); proj = tolower(ENVIRON["RB_PROJ"])
   for (j = 1; j <= nC; j++) par(C[j], PL)
   par(hn "/x", HP); if (hn != "") HP[hn] = 1
@@ -70,15 +71,20 @@ ENVIRON["RB_MODE"] == "A" { # mode A: the normalised absolute target path, case 
 }
 {
   s = $0; sub(/^"[a-z_]+":[ \t]*"/, "", s); sub(/"$/, "", s)
+  t = s; gsub(/\\\\/, "", t); cc = (t ~ "\\\\[^\"/]")
   p = tolower(dec(s, 1)); if (p == "") next
   if ((p == "~" || substr(p, 1, 2) == "~/") && hn != "") p = hl substr(p, 2)
-  else if (substr(p, 1, 1) != "/") p = ((substr(w, 1, 1) == "/") ? w : proj) "/" p
+  else if (substr(p, 1, 1) != "/") {
+    if (ccw) { print "control character in path"; exit } # a control escape in cwd splits the alias walk
+    p = ((substr(w, 1, 1) == "/") ? w : proj) "/" p
+  }
   p = norm(p)
   for (j = 1; j <= nC; j++) {
     for (k = 1; k <= 3; k++) if (p == C[j] "/" NM[k] || index(p, C[j] "/" NM[k] "/") == 1) { print NM[k]; exit }
     if (index(p, C[j] "/projects/") == 1) { q = substr(p, length(C[j]) + 11); if (!(q ~ /^[^\/]+\/memory\/[^\/]/ && q !~ /\.jsonl$/)) { print "transcripts"; exit } }
     if (index(p, C[j] "/") == 1 && substr(p, length(C[j]) + 2) ~ "[^\001-\177]") { print "non-ASCII path"; exit }
   }
+  if (cc) { print "control character in path"; exit }
 }'
 # bash_allowed : 0 when the whole command (JSON-unescaped, case kept) is a toggle call (A1), one simple read (A2) or a Supercharger tool call (A3)
 bash_allowed() {
@@ -128,9 +134,10 @@ bashcheck() {
   fi
   bash_allowed || bdeny "$k"
 }
-# tgalias : prints "transcripts" when the target path reaches <config>/projects through an alias the spelling check cannot see (a symlink, /System/Volumes/Data,
-# /proc/self/root): walk up from the target; an existing ancestor that is the same directory as <config>/projects (so the target is inside it), or the same
-# as <config> with "projects" (any case) as the next component, is a hit. At most 64 ancestors, no fork per ancestor. A config dir that does not exist has no alias.
+# tgalias : prints the kind ("transcripts" for <config>/projects, else the state folder name) when the target path reaches <config>/projects, readback-off,
+# readback-covers or hook-asks through an alias the spelling check cannot see (a symlink, /System/Volumes/Data, /proc/self/root): walk up from the target; an
+# existing ancestor that is the same directory as <config>/<name> (so the target is inside it), or the same as <config> with <name> (any case) as the next
+# component, is a hit. At most 64 ancestors, no fork per ancestor. A config dir that does not exist has no alias.
 # tgmem REST : 0 when REST (the part under <config>/projects) is <slug>/memory/<anything> and not a .jsonl file: Claude Code's auto-memory, not a transcript
 tgmem() {
   [ -n "${1%%/*}" ] || return 1
@@ -138,10 +145,11 @@ tgmem() {
   case ${1#*/} in [Mm][Ee][Mm][Oo][Rr][Yy]/?*) case $1 in *.[Jj][Ss][Oo][Nn][Ll]) return 1 ;; esac; return 0 ;; esac
   return 1
 }
-# tgphys TARGET CONFIG : returns 0 when the physical path of TARGET (symlinked folders below projects, or a symlink to a transcript, followed; at most 8 hops, fail closed) is
-# under the physical <config>/projects. Two subshells at most; no per-ancestor fork.
+# tgphys TARGET CONFIG : returns 0 and sets TK (kind) when the physical path of TARGET (symlinked folders or files, followed; at most 8 hops, fail closed: kind "symlink chain")
+# is under the physical <config>/projects, readback-off, readback-covers or hook-asks. Two subshells at most; no per-ancestor fork.
 tgphys() {
   local a=$1 rest= n=0 h=0 l P Q
+  TK=transcripts
   P=$(cd -P "$2" 2>/dev/null && pwd -P) || return 1
   while [ -n "$a" ] && [ $n -lt 64 ]; do
     if [ -e "$a" ] || [ -L "$a" ]; then break; fi
@@ -149,7 +157,7 @@ tgphys() {
   done
   [ -n "$a" ] || a=/
   while [ -L "$a" ]; do
-    [ $h -lt 8 ] || return 0
+    [ $h -lt 8 ] || { TK="symlink chain"; return 0; }
     h=$((h+1)); l=$(readlink "$a") || return 0
     case $l in /*) a=$l ;; *) a=${a%/*}/$l ;; esac
   done
@@ -157,11 +165,17 @@ tgphys() {
   else Q=$(cd -P "${a%/*}/" 2>/dev/null && pwd -P) || return 1; Q=${Q%/}/${a##*/}; fi
   Q=${Q%/}${rest:+/$rest}
   l=$(printf '%s\n%s' "$P" "$Q" | tr 'A-Z' 'a-z'); P=${l%%$'\n'*}; Q=${l#*$'\n'}
-  case $Q in "$P"/projects) return 0 ;; "$P"/projects/*) tgmem "${Q#"$P"/projects/}" || return 0 ;; esac
+  case $Q in
+    "$P"/projects) return 0 ;;
+    "$P"/projects/*) tgmem "${Q#"$P"/projects/}" || return 0 ;;
+    "$P"/readback-off|"$P"/readback-off/*) TK=readback-off; return 0 ;;
+    "$P"/readback-covers|"$P"/readback-covers/*) TK=readback-covers; return 0 ;;
+    "$P"/hook-asks|"$P"/hook-asks/*) TK=hook-asks; return 0 ;;
+  esac
   return 1
 }
 tgalias() {
-  local tp a rest first n C
+  local tp a rest first fn nm r n C
   while IFS= read -r tp; do
     [ -n "$tp" ] || continue
     for C in "${CLAUDE_CONFIG_DIR:-}" "${HOME:+$HOME/.claude}"; do
@@ -170,15 +184,25 @@ tgalias() {
       a=$tp; rest=; n=0
       while [ -n "$a" ] && [ $n -lt 64 ]; do
         if [ -e "$a" ]; then
-          if [ "$a" -ef "$C/projects" ]; then tgmem "$rest" || { echo transcripts; return; }; fi
+          fn=
           if [ "$a" -ef "$C" ]; then
             first=${rest%%/*}
-            case $first in [Pp][Rr][Oo][Jj][Ee][Cc][Tt][Ss]) tgmem "${rest#*/}" || { echo transcripts; return; } ;; esac
+            case $first in
+              [Pp][Rr][Oo][Jj][Ee][Cc][Tt][Ss]) fn=projects ;;
+              [Rr][Ee][Aa][Dd][Bb][Aa][Cc][Kk]-[Oo][Ff][Ff]) fn=readback-off ;;
+              [Rr][Ee][Aa][Dd][Bb][Aa][Cc][Kk]-[Cc][Oo][Vv][Ee][Rr][Ss]) fn=readback-covers ;;
+              [Hh][Oo][Oo][Kk]-[Aa][Ss][Kk][Ss]) fn=hook-asks ;;
+            esac
           fi
+          for nm in projects readback-off readback-covers hook-asks; do
+            if [ "$a" -ef "$C/$nm" ]; then r=$rest; elif [ "$fn" = $nm ]; then r=${rest#*/}; else continue; fi
+            [ $nm = projects ] || { echo $nm; return; }
+            tgmem "$r" || { echo transcripts; return; }
+          done
         fi
         rest=${a##*/}${rest:+/$rest}; a=${a%/*}; n=$((n+1))
       done
-      if tgphys "$tp" "$C"; then echo transcripts; return; fi
+      if tgphys "$tp" "$C"; then echo "$TK"; return; fi
     done
   done
 }

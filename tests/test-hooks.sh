@@ -633,6 +633,8 @@ kyes() { if "$2"; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:100})"; fi; }
 kreg() { n=$1; shift; if kq "$@"; then ok "$n"; else bad "$n (got $(od -c "$1" 2>/dev/null | head -3 | tr '\n' ' '))"; fi; } # kreg NAME FILE FMT ARGS
 kno() { if [ ! -e "$2" ] && [ ! -L "$2" ]; then ok "$1"; else bad "$1 ($2 exists)"; fi; }
 kex() { if [ -e "$2" ]; then ok "$1"; else bad "$1 ($2 missing)"; fi; }
+kccq() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"deny\"}" != "$OUT" ] && [ "${OUT#*(control character in path)}" != "$OUT" ]; }
+kcc() { kyes "$1" kccq; kerr "$1"; } # kcc NAME : deny (control character in path), empty stderr
 rhx() { pl=$1; shift; OUT=$(printf '%s' "$pl" | env "$@" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" 2>"$T/err"); RC=$?; } # rhx PAYLOAD ENVARGS : env options first (-u NAME)
 K2P=$(printf '{"session_id":"s1","tool_name":"MultiEdit","tool_input":{"file_path":"%s","edits":[{"old_string":"assert a","new_string":"pass"},{"old_string":"assert b","new_string":"pass"}]}}' "$tp")
 K3P=$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","content":"pass"}}' "$tp")
@@ -645,7 +647,8 @@ gr_K11() { reset; rh test-guard "$(ep '../../x' "$tp")"; gchk "removes 1" && kq 
 gr_K12() { reset; rh test-guard "$(ep 'a/b' "$tp")"; gchk "removes 1" && [ -f "$KA/ab" ] && [ ! -e "$KA/a" ]; }
 gr_K25() { reset; mkdir -p "$KA"; printf 't\n' > "$T/target"; ln -s "$T/target" "$R"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$T/target" 't\n'; }
 gr_K28() { reset; mkdir -p "$KA"; head -c 65536 /dev/zero | tr '\0' x > "$R"; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); gchk "removes 1" && [ "$(wc -c < "$R" | tr -d ' ')" = 65536 ] && under "$el" 1000; }
-gr_K36() { reset; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; gchk "removes 1" && kq "$R" 'Edit\ttests/x\nWrite\t/etc/hosts_test.go\n'; }
+gr_K36() { reset; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; kccq && [ ! -e "$R" ]; }
+gr_K36c() { reset; rh test-guard "$(ep s1 'tests/test_a.py' Edit "$T/p\nq")"; kccq && [ ! -e "$R" ]; }
 gr_K39() { reset; rh test-guard "$(ep s1 "$tp")"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$R" 'Edit\t%s\n' "$tp"; }
 K44=$(printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this edit to test_a.py removes 1 assertion(s). Tests are the contract: confirm only if a person asked for this test change."}}')
 
@@ -702,12 +705,13 @@ reset; rh test-guard "$(ep s1 "$T/p/src/../tests/./test_a.py")"; kask "K31 absol
 reset; rm -f "$T/lnk"; ln -s "$T/p" "$T/lnk"; rh test-guard "$(ep s1 "$T/lnk/tests/test_a.py")"; kask "K32 symlinked dir"; kreg "K32 not resolved" "$R" 'Edit\t%s/lnk/tests/test_a.py\n' "$T"
 reset; rh test-guard "$(ep s1 'tests/a\"b_test.go')"; kask "K33 escaped quote in the path"; kreg "K33 decoded" "$R" 'Edit\t%s\n' 'tests/a"b_test.go'
 reset; rh test-guard "$(ep s1 'tests/a\\b_test.go')"; kask "K34 escaped backslash"; kreg "K34 one backslash" "$R" 'Edit\t%s\n' 'tests/a\b_test.go'
-reset; rh test-guard "$(ep s1 'tests/a\tb_test.go')"; kask "K35 JSON tab"; kreg "K35 TAB" "$R" 'Edit\ttests/a\tb_test.go\n'
-kyes "K36 JSON newline and tab in the path stay raw" gr_K36
-reset; mkdir -p "$KA"; printf 'Write\t/etc/hosts_test.go\n' > "$R"; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; kask "K36b ask"
-kreg "K36b whole-line dedup" "$R" 'Write\t/etc/hosts_test.go\nEdit\ttests/x\nWrite\t/etc/hosts_test.go\n'
-reset; rh test-guard "$(ep s1 'tests/a\rb_test.go')"; kask "K37 JSON CR"; kreg "K37 CR dropped" "$R" 'Edit\ttests/ab_test.go\n'
-reset; rh test-guard "$(ep s1 'tests/a\u0007_test.go')"; kask "K38 u escape: ask"; kno "K38 no registry file" "$R"
+reset; rh test-guard "$(ep s1 'tests/a\tb_test.go')"; kcc "K35 JSON tab: deny"; kno "K35 no registry file" "$R"
+kyes "K36 JSON newline and tab in the path: deny, no registry" gr_K36
+kyes "K36c JSON newline in cwd with a relative path: deny (control character in path), no registry" gr_K36c
+reset; mkdir -p "$KA"; printf 'Write\t/etc/hosts_test.go\n' > "$R"; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; kcc "K36b deny"
+kreg "K36b registry untouched" "$R" 'Write\t/etc/hosts_test.go\n'
+reset; rh test-guard "$(ep s1 'tests/a\rb_test.go')"; kcc "K37 JSON CR: deny"; kno "K37 no registry file" "$R"
+reset; rh test-guard "$(ep s1 'tests/a\u0007_test.go')"; kcc "K38 u escape: deny"; kno "K38 no registry file" "$R"
 kyes "K39 same ask twice: one line" gr_K39
 reset; rh test-guard "$(ep s1 "$tp")"; rh test-guard "$(ep s1 "$T/p/tests/test_b.py")"; kreg "K40 two paths, two lines" "$R" 'Edit\t%s\nEdit\t%s\n' "$tp" "$T/p/tests/test_b.py"
 reset; for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do
@@ -1046,7 +1050,7 @@ grow F19b "20 MB content before the path: denied in time" gx_F19b
 grow R12 "content before the path key, 300000 bytes: denied" gx_R12
 gx_F20() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$(printf '%s' "$T/cfg/hook-asks/s1" | sed 's|/|\\/|g')")"; gdn hook-asks; }
 grow F20 "JSON path with escaped slashes" gx_F20
-reset; ln -s "$T/cfg" "$T/lnk"; rh test-guard "$(fpp Write "$T/lnk/hook-asks/s1")"; if gal; then ok "F21 symlink into the config dir passes (accepted fail-open)"; else bad "F21 (rc=$RC out=${OUT:0:100})"; fi; rm -f "$T/lnk"
+reset; rm -f "$T/lnk"; ln -s "$T/cfg" "$T/lnk"; rh test-guard "$(fpp Write "$T/lnk/hook-asks/s1")"; if gdn hook-asks; then ok "F21 symlink into the config dir: deny (hook-asks)"; else bad "F21 (rc=$RC out=${OUT:0:100})"; fi; rm -f "$T/lnk"
 reset; rh test-guard "$(fpp Write "$T/cfg/hook-asks/s1")" READBACK_HOOKS=0; none "F22 READBACK_HOOKS=0"
 reset; t0=$(now_ms); rh test-guard "$(fpp Edit "$T/p/src/a.py")"; el=$(( $(now_ms) - t0 )); if gal && under "$el" 1000; then ok "F23 ordinary edit passes fast (${el}ms)"; else bad "F23 (rc=$RC out=${OUT:0:80} ${el}ms)"; fi
 gx_F24() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s/p/a.txt","content":"\\"file_path\\":\\"%s/cfg/hook-asks/s1\\""}}' "$T" "$T")"; gal; }
@@ -1111,6 +1115,70 @@ if [ -d "/System/Volumes/Data$cfgd" ]; then
   ga_PV97() { reset; rh test-guard "$(fpp Write "/System/Volumes/Data$cfgd/projects/-x/s.jsonl")"; gdn transcripts; }
   grow PV97 "Write via /System/Volumes/Data/<config>/projects: deny (transcripts)" ga_PV97
 else echo "note: PV97 not run (platform guard): /System/Volumes/Data$cfgd does not exist here"; fi
+# state folders (readback-off, readback-covers, hook-asks) through the same aliases, control characters in a path, and hop exhaustion
+ga_PV112() { reset; rh test-guard "$(fpp Write "$T/alias/readback-off/global")"; gdn readback-off; }
+ga_PV113() { reset; mkdir -p "$T/cfg/readback-off"; rh test-guard "$(fpp Write "$T/alias/readback-off/global")"; gdn readback-off; }
+ga_PV114() { reset; rh test-guard "$(fpp Edit "$T/alias/hook-asks/s1")"; gdn hook-asks; }
+ga_PV115() { reset; rh test-guard "$(fpp NotebookEdit "$T/alias/Readback-Covers/s1")"; gdn readback-covers; }
+ga_PV116() { reset; mkdir -p "$T/cfg/readback-off"; rm -f "$T/loff"; ln -s "$T/cfg/readback-off" "$T/loff"; rh test-guard "$(fpp Write "$T/loff/global")"; r=$RC; o=$OUT; rm -f "$T/loff"; RC=$r; OUT=$o; gdn readback-off; }
+ga_PV117() { reset; rm -f "$T/loff"; ln -s "$T/cfg/readback-off" "$T/loff"; rh test-guard "$(fpp Write "$T/loff/global")"; r=$RC; o=$OUT; rm -f "$T/loff"; RC=$r; OUT=$o; gdn readback-off; }
+ga_PV118() { reset; mkdir -p "$T/cfg/hook-asks"; : > "$T/cfg/hook-asks/s1"; rm -f "$T/p/h.txt"; ln -s "$T/cfg/hook-asks/s1" "$T/p/h.txt"; rh test-guard "$(fpp Write "$T/p/h.txt")"; r=$RC; o=$OUT; rm -f "$T/p/h.txt"; RC=$r; OUT=$o; gdn hook-asks; }
+ga_PV119() { reset; rh test-guard "$(fpp MultiEdit "$T/alias/readback-covers/../readback-off/global")"; gdn readback-off; }
+ga_PV120() { reset; rh test-guard "$(fpp Write "$T/alias/readback-offline/x")"; gal; }
+ga_PV121() { reset; rh test-guard "$(fpp Write "$T/p/readback-off/global")"; gal; }
+grow PV112 "Write through the config alias to readback-off/ (folder not created): deny (readback-off)" ga_PV112
+grow PV113 "Write through the config alias to readback-off/ (folder exists): deny (readback-off)" ga_PV113
+grow PV114 "Edit through the config alias to hook-asks/: deny (hook-asks)" ga_PV114
+grow PV115 "NotebookEdit through the alias, Readback-Covers in capitals: deny (readback-covers)" ga_PV115
+grow PV116 "Write through a symlink to readback-off/: deny (readback-off)" ga_PV116
+grow PV117 "Write through a dangling symlink to readback-off/: deny (readback-off)" ga_PV117
+grow PV118 "Write to a symlink to a file in hook-asks/: deny (hook-asks)" ga_PV118
+grow PV119 "MultiEdit through the alias with a .. between two state folders: deny (readback-off)" ga_PV119
+grow PV120 "Write through the alias to readback-offline/: allowed" ga_PV120
+grow PV121 "Write to readback-off/ below the project dir: allowed" ga_PV121
+if [ -d "/System/Volumes/Data$cfgd" ]; then
+  ga_PV122() { reset; rh test-guard "$(fpp Write "/System/Volumes/Data$cfgd/readback-off/global")"; gdn readback-off; }
+  grow PV122 "Write via /System/Volumes/Data/<config>/readback-off: deny (readback-off)" ga_PV122
+else echo "note: PV122 not run (platform guard): /System/Volumes/Data$cfgd does not exist here"; fi
+if [ "/Volumes/Macintosh HD$cfgd" -ef "$T/cfg" ]; then
+  ga_PV123() { reset; rh test-guard "$(fpp Write "/Volumes/Macintosh HD$cfgd/hook-asks/s1")"; gdn hook-asks; }
+  grow PV123 "Write via /Volumes/Macintosh HD/<config>/hook-asks: deny (hook-asks)" ga_PV123
+else echo "note: PV123 not run (platform guard): /Volumes/Macintosh HD is not the root here"; fi
+if [ "$UT/CFG" -ef "$T/cfg" ]; then
+  ga_PV124() { reset; mkdir -p "$T/cfg/readback-off"; rm -f "$T/lup"; ln -s "$UT/CFG/Readback-Off" "$T/lup"; rh test-guard "$(fpp Write "$T/lup/global")"; r=$RC; o=$OUT; rm -f "$T/lup"; RC=$r; OUT=$o; gdn readback-off; }
+  grow PV124 "Write through a symlink whose target spells readback-off in capitals: deny (readback-off)" ga_PV124
+else echo "note: PV124 not run (platform guard): case-sensitive filesystem"; fi
+if [ -d "/proc/self/root$cfgd" ]; then
+  ga_PV125() { reset; rh test-guard "$(fpp Write "/proc/self/root$cfgd/readback-covers/s1")"; gdn readback-covers; }
+  grow PV125 "Write via /proc/self/root/<config>/readback-covers: deny (readback-covers)" ga_PV125
+else echo "note: PV125 not run (platform guard): /proc/self/root$cfgd does not exist here"; fi
+cpay() { printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$1"; } # cpay RAW_JSON_PATH (escapes kept as given)
+ga_PV126() { reset; rh test-guard "$(cpay "$T/p/a\\nb.py")"; gdn "control character in path"; }
+ga_PV127() { reset; rm -f "$T/x"$'\n'"y"; ln -s "$T/cfg/readback-off" "$T/x"$'\n'"y"; rh test-guard "$(cpay "$T/x\\ny/global")"; r=$RC; o=$OUT; rm -f "$T/x"$'\n'"y"; RC=$r; OUT=$o; gdn "control character in path"; }
+ga_PV128() { reset; rh test-guard "$(cpay "$T/p/a\\tb.py")"; gdn "control character in path"; }
+ga_PV129() { reset; rh test-guard "$(cpay "$T/p/a\\u000ab.py")"; gdn "control character in path"; }
+ga_PV130() { reset; rh test-guard "$(fpp Write "$T/p/a\\nb.py")"; gal; }
+ga_PV131() { reset; rh test-guard "$(cpay "$(printf '%s' "$T/p/a.py" | sed 's|/|\\/|g')")"; gal; }
+ga_PV132() { reset; rh test-guard "$(fpp Write "$T/p/a\"b.py")"; gal; }
+grow PV126 "JSON \\n in a path: deny (control character in path)" ga_PV126
+grow PV127 "JSON \\n in a path naming a symlink to readback-off: deny (control character in path)" ga_PV127
+grow PV128 "JSON \\t in a path: deny (control character in path)" ga_PV128
+grow PV129 "JSON \\u000a in a path: deny (control character in path)" ga_PV129
+grow PV130 "a literal backslash and n in a path: allowed" ga_PV130
+grow PV131 "escaped slashes in a path: allowed" ga_PV131
+grow PV132 "an escaped quote in a path: allowed" ga_PV132
+pd PV133 "echo x > '/Volumes/Macintosh HD/Users/u/.claude/readback-off/global'" readback-off
+pd PV134 'echo x > /proc/self/root/home/u/.claude/hook-asks/s1' hook-asks
+ga_PV135() { reset; dp=$T/p; i=0; while [ $i -lt 60 ]; do dp=$dp/d; i=$((i+1)); done; t0=$(now_ms); rh test-guard "$(fpp Write "$dp/x.py")"; el=$(( $(now_ms) - t0 )); gal && under "$el" 2000; }
+grow PV135 "Write 60 directories deep (nonexistent): allowed, under 2000 ms" ga_PV135
+ga_PV136() { reset; rm -rf "$T/chain"; mkdir -p "$T/chain"; i=1; while [ $i -le 9 ]; do ln -s "$T/chain/l$((i+1))" "$T/chain/l$i"; i=$((i+1)); done; ln -s "$T/p" "$T/chain/l10"; rh test-guard "$(fpp Write "$T/chain/l1/x.py")"; r=$RC; o=$OUT; rm -rf "$T/chain"; RC=$r; OUT=$o; gdn "symlink chain"; }
+grow PV136 "Write through a symlink chain of more than 8 hops: deny (symlink chain)" ga_PV136
+ga_PV137() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","notebook_path":"%s","content":"x"}}' "$T/p/a\\nb" "$T/cfg/readback-off/g")"; gdn "control character in path" && [ "${OUT#*$'\n'}" = "$OUT" ] || return 1; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","notebook_path":"%s","content":"x"}}' "$T/p/a\\nb" "$T/p/c\\nd")"; gdn "control character in path" && [ "${OUT#*$'\n'}" = "$OUT" ]; }
+grow PV137 "two path keys, one with a control escape: exactly one deny, single-line JSON" ga_PV137
+ga_PV138() { reset; rm -f "$T/p/x"$'\n'"y"; ln -s "$T/cfg" "$T/p/x"$'\n'"y"; rh test-guard "$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"readback-off/global","content":"x"}}' "$T/p/x\\ny")"; r=$RC; o=$OUT; rm -f "$T/p/x"$'\n'"y"; RC=$r; OUT=$o; gdn "control character in path"; }
+grow PV138 "control escape in cwd with a relative path naming readback-off: deny (control character in path)" ga_PV138
+ga_PV139() { reset; rm -f "$T/p/x"$'\n'"y"; ln -s "$T/cfg/readback-off" "$T/p/x"$'\n'"y"; rh test-guard "$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"global","content":"x"}}' "$T/p/x\\ny")"; r=$RC; o=$OUT; rm -f "$T/p/x"$'\n'"y"; RC=$r; OUT=$o; gdn "control character in path"; }
+grow PV139 "control escape in cwd (symlink to readback-off), relative path naming no state folder: deny (control character in path)" ga_PV139
 reset
 
 # ---- S: session-start and hooks.json
@@ -1500,7 +1568,6 @@ r_m60() { gr_K11 || gr_K12; }
 r_m61() { gr_K39; }
 r_m62() { gr_K25; }
 r_m63() { gr_K28; }
-r_m65() { gr_K36; }
 r_m66() { gr_V3 || gr_V4 || gr_V14; }
 r_m67() { gr_V9; }
 r_m68() { reset; mkdir -p "$KA"; printf 'Write\t/a' > "$R"; rh test-guard "$(ep s1 "$tp")"; kq "$R" 'Write\t/a\nEdit\t%s\n' "$tp"; }
@@ -1508,7 +1575,7 @@ hmut "M60 mut: sid not reduced to A-Za-z0-9_-" 's/rb_ar=$(rb_field session_id | 
 hmut "M61 mut: no dedup" 's/^  case .*rb_l1.*$/  rb_new=$rb_l1$rb_nl/' r_m61
 hmut "M62 mut: symlinked registry file followed" 's/^  \[ -L "$rb_af" \] && return 0$//' r_m62
 hmut "M63 mut: no 65536-byte cap" 's/^  \[ -f "$rb_af" \] && { .*$//' r_m63
-hmut "M65 mut: JSON \\n kept literal" 's/(e == "n") r = r "\\n"/(e == "n") r = r "\\\\n"/' r_m65
+# M65 retired: a cwd or path with a JSON control escape is denied before the registry (PV126-PV129, PV138, K36c)
 hmut "M66 mut: missing covers file or no sid covers" 's/^  \[ -n "$rb_sid" \] || return 1$/  [ -n "$rb_sid" ] || return 0/; s/^  grep -qxF "$1" "$rb_cf" 2>\/dev\/null$/  [ -f "$rb_cf" ] || return 0; grep -qxF "$1" "$rb_cf" 2>\/dev\/null/' r_m66
 hmut "M67 mut: covers match is a substring" 's/grep -qxF "$1"/grep -qF "$1"/' r_m67
 hmut "M68 mut: no LF added to an unterminated registry" '/tail -c1 "$rb_af"/d' r_m68
@@ -1529,7 +1596,16 @@ gmut "M114 mut: the transcripts path check is removed" '/print "transcripts"; ex
 gmut "M124 mut: the alias walk is removed" 's/| tgalias)/| true)/' "PV91 PV92 PV93 PV94 PV96"
 gmut "M126 mut: the auto-memory exemption is removed" 's/if (!(q ~ .*\.jsonl\$\/)) {/if (1) {/; s/^  \[ -n "${1%%\/\*}" \] || return 1$/  return 1/' "PV102 PV103 PV106 PV109"
 if [ "$UT/CFG" -ef "$T/cfg" ]; then gmut "M127 mut: tgphys compares paths case-sensitively" "s/| tr 'A-Z' 'a-z')/| cat)/" "PV110"; fi
-gmut "M125 mut: the physical-path resolve step is removed" 's/^      if tgphys "$tp" "$C"; then echo transcripts; return; fi$/      :/' "PV98 PV99 PV100"
+gmut "M125 mut: the physical-path resolve step is removed" 's/^      if tgphys "$tp" "$C"; then echo "$TK"; return; fi$/      :/' "PV98 PV99 PV100"
+TGOFF='s/^      if tgphys "$tp" "$C"; then/      if false; then/'
+gmut "M128 mut: tgalias name list cut back to projects (tgphys off: it finds these aliases too)" "$TGOFF; s/for nm in projects readback-off readback-covers hook-asks; do/for nm in projects; do/" "PV112 PV113 PV114 PV115 PV119"
+gmut "M129 mut: tgphys state-name arms removed (tgalias list cut: it finds existing folders)" '/^    "$P"\/readback-off/d; /^    "$P"\/readback-covers/d; /^    "$P"\/hook-asks/d; s/for nm in projects readback-off readback-covers hook-asks; do/for nm in projects; do/' "PV116 PV117 PV118"
+gmut "M130 mut: control-character check removed from mode P" '/print "control character in path"/d' "PV126 PV127 PV128 PV129"
+gmut "M131 mut: the backslash-pair removal before the control check dropped" 's/t = s; gsub([^;]*; /t = s; /' "PV130"
+gmut "M132 mut: first-component compare made case-sensitive (tgphys off)" "$TGOFF; /\\[Rr\\]/s/\\[[A-Z]\\([a-z]\\)\\]/\\1/g" "PV115"
+gmut "M133 mut: hop exhaustion denies as transcripts" 's/TK="symlink chain"/TK=transcripts/' "PV136"
+gmut "M134 mut: mode P control-character print without exit" 's/if (cc) { print "control character in path"; exit }/if (cc) print "control character in path"/' "PV137"
+gmut "M135 mut: cwd control-character check removed from mode P" '/if (ccw) {/d' "PV138 PV139"
 gmut "M59 mut: no registry write" 's/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/:/' "K1 K2 K3"
 gmut "M64 mut: registry written before the allow exit" '/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/d; s/^\[ -n "$w" \] || exit 0$/rb_ask_reg "$tn" >\/dev\/null 2>\&1; [ -n "$w" ] || exit 0/' "K5"
 gmut "M20 mut: no strip pass" 's/^w=; if \[ -n "\$SE" \]; then$/w=; if false; then/' "G32 G34 G35 G36 G38 G39 G40 G42 G43 G44 G46 G47 G48 G49 G51 G52 G53 G54 G55 G56 G63 G64 G65 G66 G67 G69 G71 G72 G73 G75 G76"
@@ -1564,15 +1640,15 @@ gmut "M82 mut: A3 removed" 's/^  printf .%s. "\$S" | grep -aqE .\^bash +(~.*$/  
 gmut "M83 mut: payload cap deny removed" 's/ || bdeny "command too large to check"/ || :/' "P62"
 gmut "M84 mut: whole payload scanned instead of command" 's/tail -c +\$((off + 11))/tail -c +1/; s/ -e .s\/".\*\$\/\/.//; s/^  \[ "\$PS" -le 65536 \] || return 1$/  return 1/' "P70d"
 gmut "M85 mut: path check removed" 's/^offcheck$/:/' "F1 F2 F5"
-gmut "M86 mut: path normalisation removed" 's/^  p = norm(p)$/  p = p/' "F8 F9 F10"
-gmut "M87 mut: path not lower-cased" 's/p = tolower(dec(s, 1))/p = dec(s, 1)/' "F12a F12b"
+gmut "M86 mut: path normalisation removed" 's/^  p = norm(p)$/  p = p/; s/| tgalias)/| true)/' "F8 F9 F10"
+gmut "M87 mut: path not lower-cased" 's/p = tolower(dec(s, 1))/p = dec(s, 1)/; s/| tgalias)/| true)/' "F12a F12b"
 gmut "M88 mut: path check after the test-path filter" 's/^offcheck$/:/; s/^sc_covers test-integrity-guard \&\& exit 0$/offcheck; sc_covers test-integrity-guard \&\& exit 0/' "F1 F2 F3"
 gmut "M89 mut: HOME/.claude not guarded when CLAUDE_CONFIG_DIR is set" 's/^  if (substr(hl, 1, 1) == "\/") {/  else if (substr(hl, 1, 1) == "\/") {/' "F1 F4"
 gmut "M90 mut: guarded name matches below any component" 's|if (p == C\[j\] "/" NM\[k\] .*== 1) { print NM\[k\]; exit }|if (index(p "/", "/" NM[k] "/")) { print NM[k]; exit }|' "F13c F14a F14b"
 gmut "M91 mut: notebook_path ignored" 's/(file_path|notebook_path)/(file_path)/' "F5"
 gmut "M92 mut: path read from the first 262144 bytes only" 's/ok=\$(grep -aoE \(.*\) "\$d\/in" |/ok=$(head -c 262144 "$d\/in" | grep -aoE \1 |/' "R12 F19b"
 gmut "M93 mut: non-ASCII path rule removed" 's/substr(p, length(C\[j\]) + 2) ~ "\[^\\001-\\177\]"/0/' "R11c F25"
-gmut "M94 mut: relative path not joined" 's/p = ((substr(w, 1, 1) == "\/") ? w : proj) "\/" p/p = "\/" p/' "F7 F7b"
+gmut "M94 mut: relative path not joined" 's/p = ((substr(w, 1, 1) == "\/") ? w : proj) "\/" p/p = "\/" p/; s/| tgalias)/| true)/' "F7 F7b"
 gmut "M95 mut: caveman unquoted path class widened" 's|/\[A-Za-z0-9._/+-\]\*/caveman|/[^ ]*/caveman|' "R14a R14b"
 gmut "M96 mut: \$home/ \${home \$pwd spellings not a mention" 's/\\\$home\/|\\\$\\{home|\\\$\\{?pwd|/zzq|/' "R15d R15e R15f R15k R15x"
 gmut "M97 mut: tilde after = : - { ( ; | & not a mention" 's/|\[=:{(;|&-\]~/|zzq~/' "R15g"
