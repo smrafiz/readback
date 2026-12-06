@@ -81,23 +81,109 @@ rb_root() {
   (cd -P "$rb_d" 2>/dev/null && pwd -P) || printf '%s\n' "$rb_d"
 }
 
-# rb_flag_off : 0 when a flag under <config>/readback-off switches readback off here (sets RB_FLAG to "this project" or "all projects").
-# The project flag is p-<cksum of rb_root>; its first line must be rb_root itself, so a cksum collision does no harm.
-# Anything doubtful (no config dir, no cksum, a symlink, an unreadable file, another path) counts as not off: the guards stay on.
-rb_flag_off() {
-  RB_FLAG=
+# rb_hcmd FILE : the person-typed /readback-off and /readback-on lines of a session transcript, one per hit in file order:
+# "<uuid> <off|on> <g|-> <cwd>" (g: <command-args> holds --global). A line counts only when its content is a user string that starts with the
+# slash command (nothing before it), is not meta or sidechain, has origin kind human when it has one, and has a uuid. Agent text (task notifications,
+# subagent prompts, tool output, assistant text) never matches. FILE must be a regular file, not a symlink, at most 256 MB; else no output.
+rb_hcmd() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" -le 268435456 ] 2>/dev/null || return 0
+  grep -aF 'command-name>/' "$1" 2>/dev/null | awk '
+function dec(s) {
+  gsub(/\\\\/, "\001", s)
+  gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", s); gsub(/\\./, "?", s)
+  gsub(/\001/, "\\", s)
+  return s
+}
+{
+  if (length($0) > 262144) next
+  K = "\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\""
+  i = index($0, K); if (!i) next
+  if (index($0, "\"message\":") != i + length("\"type\":\"user\",")) next
+  c = substr($0, i + length(K))
+  if (!match(c, /^(<command-message>(readback:)?readback-o(ff|n)<\/command-message>\\n)?<command-name>\/(readback:)?readback-o(ff|n)<\/command-name>/)) next
+  nm = substr(c, RSTART, RLENGTH); r = substr(c, RSTART + RLENGTH)
+  if (r !~ /^"/ && r !~ /^\\n<command-args>([^"\\]|\\.)*<\/command-args>"/) next
+  if (index($0, "\"isMeta\":true")) next
+  if (index($0, "\"isSidechain\":true")) next
+  j = index($0, "\"origin\":{\"kind\":\"")
+  if (j) { o = substr($0, j + 18); if (substr(o, 1, 6) != "human\"") next }
+  if (!match($0, /"uuid":"[A-Za-z0-9-]+"/)) next
+  u = substr($0, RSTART + 8, RLENGTH - 9); if (length(u) > 64) next
+  g = (r ~ /(<command-args>|[ ])--global( |<\/command-args>)/) ? "g" : "-"
+  w = ""
+  j = index($0, "\"cwd\":\"")
+  if (j) { o = substr($0, j + 7); if (match(o, /^([^"\\]|\\.)*/)) w = dec(substr(o, 1, RLENGTH)) }
+  print u, ((nm ~ /readback-on<\/command-name>$/) ? "on" : "off"), g, w
+}'
+}
+
+# rb_hscope SCOPE ROOT G CWD : 0 when a hit (its g flag and cwd) fits the flag scope: global needs g, a project flag needs the cwd at or under ROOT
+rb_hscope() {
+  [ "$1" = global ] && { [ "$3" = g ]; return; }
+  case $4 in /*) ;; *) return 1 ;; esac
+  rb_hp=$(cd -P "$4" 2>/dev/null && pwd -P) || return 1
+  case $rb_hp/ in "$2"/*) return 0 ;; esac
+  return 1
+}
+
+# rb_flagpath : sets rb_fr (the root) and rb_ff (the project flag file p-<cksum of rb_root>); 1 when there is no usable key
+rb_flagpath() {
+  rb_fr=$(rb_root); rb_fk=$(printf '%s' "$rb_fr" | cksum 2>/dev/null); rb_fk=${rb_fk%% *}
+  case $rb_fk in ''|*[!0-9]*) return 1 ;; esac
+  rb_ff=$rb_fd/p-$rb_fk
+}
+
+# rb_flag_scope SCOPE : SCOPE is global or project. 0 a trusted off flag exists for it, 1 no flag (or no way to tell), 2 a flag exists but no
+# person-typed /readback-off backs it. Line 1 must be rb_root itself (project; a cksum collision does no harm) or "all projects" (global).
+# Line 2 must be "w <sid> <uuid>": exactly one regular file <config>/projects/*/<sid>.jsonl, and rb_hcmd lists "<uuid> off" for the right scope.
+# Anything doubtful counts as not off: the guards stay on.
+rb_flag_scope() {
   rb_fc=${CLAUDE_CONFIG_DIR:-}; [ -n "$rb_fc" ] || { [ -n "${HOME:-}" ] && rb_fc=$HOME/.claude; }
   [ -n "$rb_fc" ] || return 1
   rb_fd=$rb_fc/readback-off
   [ -d "$rb_fd" ] && [ ! -L "$rb_fd" ] || return 1
-  if [ -f "$rb_fd/global" ] && [ ! -L "$rb_fd/global" ] && [ -r "$rb_fd/global" ]; then RB_FLAG="all projects"; return 0; fi
-  rb_fr=$(rb_root); rb_fk=$(printf '%s' "$rb_fr" | cksum 2>/dev/null); rb_fk=${rb_fk%% *}
-  case $rb_fk in ''|*[!0-9]*) return 1 ;; esac
-  rb_ff=$rb_fd/p-$rb_fk
+  if [ "$1" = global ]; then rb_fr="all projects"; rb_ff=$rb_fd/global; else rb_flagpath || return 1; fi
   [ -f "$rb_ff" ] && [ ! -L "$rb_ff" ] && [ -r "$rb_ff" ] || return 1
-  rb_fl=; IFS= read -r rb_fl 2>/dev/null < "$rb_ff"
+  rb_fl=; rb_f2=; { IFS= read -r rb_fl; IFS= read -r rb_f2; } 2>/dev/null < "$rb_ff"
   [ -n "$rb_fl" ] && [ "$rb_fl" = "$rb_fr" ] || return 1
+  rb_wk=; rb_ws=; rb_wu=; rb_wx=
+  IFS=' ' read -r rb_wk rb_ws rb_wu rb_wx <<EOL
+$rb_f2
+EOL
+  [ "$rb_wk" = w ] && [ -z "$rb_wx" ] || return 2
+  for rb_wv in "$rb_ws" "$rb_wu"; do
+    case $rb_wv in ''|*[!A-Za-z0-9-]*) return 2 ;; esac
+    [ "${#rb_wv}" -le 64 ] || return 2
+  done
+  rb_tn=0; rb_tf=
+  for rb_tc in "$rb_fc"/projects/*/"$rb_ws".jsonl; do
+    [ -e "$rb_tc" ] || [ -L "$rb_tc" ] || continue
+    rb_tn=$((rb_tn+1)); rb_tf=$rb_tc
+  done
+  [ "$rb_tn" = 1 ] || return 2
+  rb_hs=$(rb_hcmd "$rb_tf")
+  while IFS=' ' read -r rb_hu rb_hk rb_hg rb_hc; do
+    [ "$rb_hu" = "$rb_wu" ] && [ "$rb_hk" = off ] && rb_hscope "$1" "$rb_fr" "$rb_hg" "$rb_hc" && return 0
+  done <<EOL
+$rb_hs
+EOL
+  return 2
+}
+
+# rb_flag_off : 0 when a trusted flag under <config>/readback-off switches readback off here (sets RB_FLAG to "this project" or "all projects").
+# A flag without a person-typed /readback-off behind it counts as no flag; RB_FLAG_BAD then names its scope (for a notice).
+rb_flag_off() {
+  RB_FLAG=
+  RB_FLAG_BAD=
+  rb_flag_scope global; rb_fs=$?
+  [ $rb_fs = 2 ] && RB_FLAG_BAD="all projects"
+  [ $rb_fs = 0 ] && { RB_FLAG="all projects"; return 0; }
+  rb_flag_scope project; rb_fs=$?
+  [ $rb_fs = 2 ] && RB_FLAG_BAD="this project"
+  [ $rb_fs = 0 ] || return 1
   RB_FLAG="this project"
+  RB_FLAG_BAD=
 }
 
 # rb_on NAME : 0 when hook NAME should act: no off flag, READBACK.md exists, READBACK_HOOKS is not 0, the hook is not switched off,

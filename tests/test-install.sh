@@ -666,6 +666,8 @@ f_i63() { fresh; runi --project "$PP" >/dev/null 2>&1
   pl=$(printf '{"hook_event_name":"Stop","session_id":"s","transcript_path":"%s","last_assistant_message":"Done, tests pass."}' "$B/tr.jsonl")
   o1=$(printf '%s' "$pl" | ( export HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP; unset CLAUDE_PLUGIN_DATA; eval "$c" ) 2>/dev/null)
   case $o1 in *'"decision":"block"'*) ;; *) return 1 ;; esac # control: without the flag it blocks
+  pk=$(cd -P "$PP" && pwd -P); mkdir -p "$CC/projects/-p" # setup: the person typed /readback-off (the toggle writes a flag only then)
+  printf '%s\n' '{"parentUuid":"x","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-message>readback:readback-off</command-message>\n<command-name>/readback:readback-off</command-name>\n<command-args></command-args>"},"uuid":"u-off-1","timestamp":"2026-12-03T10:00:00.000Z","cwd":"'"$pk"'","sessionId":"s-a"}' > "$CC/projects/-p/s-a.jsonl"
   HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP "$BASH_BIN" "$PP/.claude/scripts/readback-toggle.sh" off >/dev/null 2>&1 || return 1
   o2=$(printf '%s' "$pl" | ( export HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP; unset CLAUDE_PLUGIN_DATA; eval "$c" ) 2>/dev/null); rc=$?
   [ $rc -eq 0 ] && [ -z "$o2" ]; }
@@ -686,6 +688,8 @@ check "I63 installed claim-check command from settings.json: silent with a flag 
 check "I64 --agents: no off/on skills or toggle script under .agents, still under .claude" f_i64
 check "I65 uninstall prints leftover flags and keeps them" f_i65
 check "S1 off and on skills: disable-model-invocation and the script search list" f_s1
+f_tw20() { grep -qi 'type /readback-off' "$ROOT/skills/readback-off/SKILL.md"; }
+check "TW20 readback-off skill tells the person to type /readback-off themselves" f_tw20
 imut "X27 mut: valid_rel refuses the toggle script" install.sh 's|^      scripts/readback-toggle.sh) return 0 ;;$||' f_i62
 imut "X28 mut: toggle script not installed" install.sh 's|^    install_file claude scripts/readback-toggle.sh$|    true|' f_i60
 imut "X29 mut: --agents gets the off and on skills" install.sh 's|^    case $1:$f in agents:.*$||' f_i64
