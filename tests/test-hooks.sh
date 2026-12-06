@@ -648,7 +648,7 @@ gr_K12() { reset; rh test-guard "$(ep 'a/b' "$tp")"; gchk "removes 1" && [ -f "$
 gr_K25() { reset; mkdir -p "$KA"; printf 't\n' > "$T/target"; ln -s "$T/target" "$R"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$T/target" 't\n'; }
 gr_K28() { reset; mkdir -p "$KA"; head -c 65536 /dev/zero | tr '\0' x > "$R"; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); gchk "removes 1" && [ "$(wc -c < "$R" | tr -d ' ')" = 65536 ] && under "$el" 1000; }
 gr_K36() { reset; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; kccq && [ ! -e "$R" ]; }
-gr_K36c() { reset; rh test-guard "$(ep s1 'tests/test_a.py' Edit "$T/p\nq")"; gchk "removes 1" && kq "$R" 'Edit\ttests/test_a.py\nEdit\t%s/p/q/tests/test_a.py\n' "$(printf '%s' "$T" | tr -s /)"; } # observed: the decoded LF reaches line 2 as a / (pre-existing); M65 leaves a literal \n
+gr_K36c() { reset; rh test-guard "$(ep s1 'tests/test_a.py' Edit "$T/p\nq")"; kccq && [ ! -e "$R" ]; }
 gr_K39() { reset; rh test-guard "$(ep s1 "$tp")"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$R" 'Edit\t%s\n' "$tp"; }
 K44=$(printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this edit to test_a.py removes 1 assertion(s). Tests are the contract: confirm only if a person asked for this test change."}}')
 
@@ -707,7 +707,7 @@ reset; rh test-guard "$(ep s1 'tests/a\"b_test.go')"; kask "K33 escaped quote in
 reset; rh test-guard "$(ep s1 'tests/a\\b_test.go')"; kask "K34 escaped backslash"; kreg "K34 one backslash" "$R" 'Edit\t%s\n' 'tests/a\b_test.go'
 reset; rh test-guard "$(ep s1 'tests/a\tb_test.go')"; kcc "K35 JSON tab: deny"; kno "K35 no registry file" "$R"
 kyes "K36 JSON newline and tab in the path: deny, no registry" gr_K36
-kyes "K36c JSON newline in cwd is decoded, not kept literal, in registry line 2" gr_K36c
+kyes "K36c JSON newline in cwd with a relative path: deny (control character in path), no registry" gr_K36c
 reset; mkdir -p "$KA"; printf 'Write\t/etc/hosts_test.go\n' > "$R"; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; kcc "K36b deny"
 kreg "K36b registry untouched" "$R" 'Write\t/etc/hosts_test.go\n'
 reset; rh test-guard "$(ep s1 'tests/a\rb_test.go')"; kcc "K37 JSON CR: deny"; kno "K37 no registry file" "$R"
@@ -1173,6 +1173,12 @@ ga_PV135() { reset; dp=$T/p; i=0; while [ $i -lt 60 ]; do dp=$dp/d; i=$((i+1)); 
 grow PV135 "Write 60 directories deep (nonexistent): allowed, under 2000 ms" ga_PV135
 ga_PV136() { reset; rm -rf "$T/chain"; mkdir -p "$T/chain"; i=1; while [ $i -le 9 ]; do ln -s "$T/chain/l$((i+1))" "$T/chain/l$i"; i=$((i+1)); done; ln -s "$T/p" "$T/chain/l10"; rh test-guard "$(fpp Write "$T/chain/l1/x.py")"; r=$RC; o=$OUT; rm -rf "$T/chain"; RC=$r; OUT=$o; gdn "symlink chain"; }
 grow PV136 "Write through a symlink chain of more than 8 hops: deny (symlink chain)" ga_PV136
+ga_PV137() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","notebook_path":"%s","content":"x"}}' "$T/p/a\\nb" "$T/cfg/readback-off/g")"; gdn "control character in path" && [ "${OUT#*$'\n'}" = "$OUT" ] || return 1; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","notebook_path":"%s","content":"x"}}' "$T/p/a\\nb" "$T/p/c\\nd")"; gdn "control character in path" && [ "${OUT#*$'\n'}" = "$OUT" ]; }
+grow PV137 "two path keys, one with a control escape: exactly one deny, single-line JSON" ga_PV137
+ga_PV138() { reset; rm -f "$T/p/x"$'\n'"y"; ln -s "$T/cfg" "$T/p/x"$'\n'"y"; rh test-guard "$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"readback-off/global","content":"x"}}' "$T/p/x\\ny")"; r=$RC; o=$OUT; rm -f "$T/p/x"$'\n'"y"; RC=$r; OUT=$o; gdn "control character in path"; }
+grow PV138 "control escape in cwd with a relative path naming readback-off: deny (control character in path)" ga_PV138
+ga_PV139() { reset; rm -f "$T/p/x"$'\n'"y"; ln -s "$T/cfg/readback-off" "$T/p/x"$'\n'"y"; rh test-guard "$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"global","content":"x"}}' "$T/p/x\\ny")"; r=$RC; o=$OUT; rm -f "$T/p/x"$'\n'"y"; RC=$r; OUT=$o; gdn "control character in path"; }
+grow PV139 "control escape in cwd (symlink to readback-off), relative path naming no state folder: deny (control character in path)" ga_PV139
 reset
 
 # ---- S: session-start and hooks.json
@@ -1562,7 +1568,6 @@ r_m60() { gr_K11 || gr_K12; }
 r_m61() { gr_K39; }
 r_m62() { gr_K25; }
 r_m63() { gr_K28; }
-r_m65() { gr_K36c; } # K36 now denies before the registry; K36c carries the \n in cwd
 r_m66() { gr_V3 || gr_V4 || gr_V14; }
 r_m67() { gr_V9; }
 r_m68() { reset; mkdir -p "$KA"; printf 'Write\t/a' > "$R"; rh test-guard "$(ep s1 "$tp")"; kq "$R" 'Write\t/a\nEdit\t%s\n' "$tp"; }
@@ -1570,7 +1575,7 @@ hmut "M60 mut: sid not reduced to A-Za-z0-9_-" 's/rb_ar=$(rb_field session_id | 
 hmut "M61 mut: no dedup" 's/^  case .*rb_l1.*$/  rb_new=$rb_l1$rb_nl/' r_m61
 hmut "M62 mut: symlinked registry file followed" 's/^  \[ -L "$rb_af" \] && return 0$//' r_m62
 hmut "M63 mut: no 65536-byte cap" 's/^  \[ -f "$rb_af" \] && { .*$//' r_m63
-hmut "M65 mut: JSON \\n kept literal" 's/(e == "n") r = r "\\n"/(e == "n") r = r "\\\\n"/' r_m65
+# M65 retired: a cwd or path with a JSON control escape is denied before the registry (PV126-PV129, PV138, K36c)
 hmut "M66 mut: missing covers file or no sid covers" 's/^  \[ -n "$rb_sid" \] || return 1$/  [ -n "$rb_sid" ] || return 0/; s/^  grep -qxF "$1" "$rb_cf" 2>\/dev\/null$/  [ -f "$rb_cf" ] || return 0; grep -qxF "$1" "$rb_cf" 2>\/dev\/null/' r_m66
 hmut "M67 mut: covers match is a substring" 's/grep -qxF "$1"/grep -qF "$1"/' r_m67
 hmut "M68 mut: no LF added to an unterminated registry" '/tail -c1 "$rb_af"/d' r_m68
@@ -1599,6 +1604,8 @@ gmut "M130 mut: control-character check removed from mode P" '/print "control ch
 gmut "M131 mut: the backslash-pair removal before the control check dropped" 's/t = s; gsub([^;]*; /t = s; /' "PV130"
 gmut "M132 mut: first-component compare made case-sensitive (tgphys off)" "$TGOFF; /\\[Rr\\]/s/\\[[A-Z]\\([a-z]\\)\\]/\\1/g" "PV115"
 gmut "M133 mut: hop exhaustion denies as transcripts" 's/TK="symlink chain"/TK=transcripts/' "PV136"
+gmut "M134 mut: mode P control-character print without exit" 's/if (cc) { print "control character in path"; exit }/if (cc) print "control character in path"/' "PV137"
+gmut "M135 mut: cwd control-character check removed from mode P" '/if (ccw) {/d' "PV138 PV139"
 gmut "M59 mut: no registry write" 's/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/:/' "K1 K2 K3"
 gmut "M64 mut: registry written before the allow exit" '/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/d; s/^\[ -n "$w" \] || exit 0$/rb_ask_reg "$tn" >\/dev\/null 2>\&1; [ -n "$w" ] || exit 0/' "K5"
 gmut "M20 mut: no strip pass" 's/^w=; if \[ -n "\$SE" \]; then$/w=; if false; then/' "G32 G34 G35 G36 G38 G39 G40 G42 G43 G44 G46 G47 G48 G49 G51 G52 G53 G54 G55 G56 G63 G64 G65 G66 G67 G69 G71 G72 G73 G75 G76"

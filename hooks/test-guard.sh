@@ -39,6 +39,7 @@ BEGIN {
   h0 = ENVIRON["HOME"]; hl = tolower(h0); c0 = tolower(ENVIRON["CLAUDE_CONFIG_DIR"]); nC = 0; hn = ""
   if (substr(c0, 1, 1) == "/") C[++nC] = norm(c0)
   if (substr(hl, 1, 1) == "/") { hn = norm(hl); if (hn != "") C[++nC] = hn "/.claude" }
+  tw = ENVIRON["RB_W"]; gsub(/\\\\/, "", tw); ccw = (tw ~ "\\\\[^\"/]")
   w = tolower(dec(ENVIRON["RB_W"], 1)); proj = tolower(ENVIRON["RB_PROJ"])
   for (j = 1; j <= nC; j++) par(C[j], PL)
   par(hn "/x", HP); if (hn != "") HP[hn] = 1
@@ -73,14 +74,17 @@ ENVIRON["RB_MODE"] == "A" { # mode A: the normalised absolute target path, case 
   t = s; gsub(/\\\\/, "", t); cc = (t ~ "\\\\[^\"/]")
   p = tolower(dec(s, 1)); if (p == "") next
   if ((p == "~" || substr(p, 1, 2) == "~/") && hn != "") p = hl substr(p, 2)
-  else if (substr(p, 1, 1) != "/") p = ((substr(w, 1, 1) == "/") ? w : proj) "/" p
+  else if (substr(p, 1, 1) != "/") {
+    if (ccw) { print "control character in path"; exit } # a control escape in cwd splits the alias walk
+    p = ((substr(w, 1, 1) == "/") ? w : proj) "/" p
+  }
   p = norm(p)
   for (j = 1; j <= nC; j++) {
     for (k = 1; k <= 3; k++) if (p == C[j] "/" NM[k] || index(p, C[j] "/" NM[k] "/") == 1) { print NM[k]; exit }
     if (index(p, C[j] "/projects/") == 1) { q = substr(p, length(C[j]) + 11); if (!(q ~ /^[^\/]+\/memory\/[^\/]/ && q !~ /\.jsonl$/)) { print "transcripts"; exit } }
     if (index(p, C[j] "/") == 1 && substr(p, length(C[j]) + 2) ~ "[^\001-\177]") { print "non-ASCII path"; exit }
   }
-  if (cc) print "control character in path"
+  if (cc) { print "control character in path"; exit }
 }'
 # bash_allowed : 0 when the whole command (JSON-unescaped, case kept) is a toggle call (A1), one simple read (A2) or a Supercharger tool call (A3)
 bash_allowed() {

@@ -51,6 +51,10 @@ Out:
 | PV134 | Bash `echo x > /proc/self/root/home/u/.claude/hook-asks/s1` | deny `(hook-asks)` | none (text only) |
 | PV135 | reset; Write `$T/p/` + 60 nested `d/` + `x.py` (nonexistent) | allowed, under 2000 ms | none |
 | PV136 | reset; links `$T/chain/l1 -> l2 -> ... -> l10 -> $T/p`; Write `$T/chain/l1/x.py` | deny `(symlink chain)` | none |
+| PV137 | payload with two path keys (`file_path` `$T/p/a\nb` + `notebook_path` `$T/cfg/readback-off/g`, then two `\n` paths) | exactly one deny `(control character in path)`, single-line output | none |
+| PV138 | `ln -s $T/cfg "$T/p/x"$'\n'"y"`; payload cwd `$T/p/x\ny` (JSON `\n`), file_path `readback-off/global` | deny `(control character in path)` | none |
+| PV139 | `ln -s $T/cfg/readback-off "$T/p/x"$'\n'"y"`; payload cwd `$T/p/x\ny` (JSON `\n`), file_path `global` (relative, names no state folder) | deny `(control character in path)` | none |
+| K36c | ep Edit `tests/test_a.py` with cwd `$T/p\nq` (JSON `\n`) | deny `(control character in path)`, no registry file (was ask + registry line) | none |
 | F21 (changed) | reset; `ln -s $T/cfg $T/lnk`; Write `$T/lnk/hook-asks/s1` | **was** allowed ("accepted fail-open"); **now** deny `(hook-asks)` | none; needs Q1 |
 Unchanged and must still pass: PV91-PV111 (projects, auto-memory), F1-F27, R11c, PV70-PV72.
 
@@ -63,6 +67,9 @@ Unchanged and must still pass: PV91-PV111 (projects, auto-memory), F1-F27, R11c,
 | M131 | the `\\` removal before the control check dropped | PV130 |
 | M132 | first-component compare made case-sensitive (lower-case patterns only), and the `tgphys` call disabled | PV115 |
 | M133 | hop-exhaustion kind reverted to `transcripts` | PV136 |
+| M134 | mode P control-character print without `exit` | PV137 |
+| M135 | cwd control-character check removed from mode P (every relative path with a control escape in cwd is denied) | PV138 PV139 |
+| M65 | retired: the lib.sh `\n` decode it mutated is unreachable from test-guard; a control escape in cwd or path is denied before the registry | (PV126-PV129, PV138, K36c) |
 | M125 (setup) | sed target updated to the new caller line `if tgphys "$tp" "$C"; then echo "$TK"; return; fi`; rows unchanged (PV98 PV99 PV100) | |
 
 Failure path: fails closed. `readlink` failure and more than 8 hops deny; a control escape denies; a missing temp dir already denies by strong terms. Fails open only where it does today: config dir missing or relative.
