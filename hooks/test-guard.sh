@@ -76,7 +76,7 @@ ENVIRON["RB_MODE"] == "A" { # mode A: the normalised absolute target path, case 
   p = norm(p)
   for (j = 1; j <= nC; j++) {
     for (k = 1; k <= 3; k++) if (p == C[j] "/" NM[k] || index(p, C[j] "/" NM[k] "/") == 1) { print NM[k]; exit }
-    if (index(p, C[j] "/projects/") == 1) { print "transcripts"; exit }
+    if (index(p, C[j] "/projects/") == 1) { q = substr(p, length(C[j]) + 11); if (!(q ~ /^[^\/]+\/memory\/[^\/]/ && q !~ /\.jsonl$/)) { print "transcripts"; exit } }
     if (index(p, C[j] "/") == 1 && substr(p, length(C[j]) + 2) ~ "[^\001-\177]") { print "non-ASCII path"; exit }
   }
 }'
@@ -131,6 +131,35 @@ bashcheck() {
 # tgalias : prints "transcripts" when the target path reaches <config>/projects through an alias the spelling check cannot see (a symlink, /System/Volumes/Data,
 # /proc/self/root): walk up from the target; an existing ancestor that is the same directory as <config>/projects (so the target is inside it), or the same
 # as <config> with "projects" (any case) as the next component, is a hit. At most 64 ancestors, no fork per ancestor. A config dir that does not exist has no alias.
+# tgmem REST : 0 when REST (the part under <config>/projects) is <slug>/memory/<anything> and not a .jsonl file: Claude Code's auto-memory, not a transcript
+tgmem() {
+  [ -n "${1%%/*}" ] || return 1
+  case $1 in */*) ;; *) return 1 ;; esac
+  case ${1#*/} in [Mm][Ee][Mm][Oo][Rr][Yy]/?*) case $1 in *.[Jj][Ss][Oo][Nn][Ll]) return 1 ;; esac; return 0 ;; esac
+  return 1
+}
+# tgphys TARGET CONFIG : returns 0 when the physical path of TARGET (symlinked folders below projects, or a symlink to a transcript, followed; at most 8 hops, fail closed) is
+# under the physical <config>/projects. Two subshells at most; no per-ancestor fork.
+tgphys() {
+  local a=$1 rest= n=0 h=0 l P Q
+  P=$(cd -P "$2" 2>/dev/null && pwd -P) || return 1
+  while [ -n "$a" ] && [ $n -lt 64 ]; do
+    if [ -e "$a" ] || [ -L "$a" ]; then break; fi
+    rest=${a##*/}${rest:+/$rest}; a=${a%/*}; n=$((n+1))
+  done
+  [ -n "$a" ] || a=/
+  while [ -L "$a" ]; do
+    [ $h -lt 8 ] || return 0
+    h=$((h+1)); l=$(readlink "$a") || return 0
+    case $l in /*) a=$l ;; *) a=${a%/*}/$l ;; esac
+  done
+  if [ -d "$a" ]; then Q=$(cd -P "$a" 2>/dev/null && pwd -P) || return 1
+  else Q=$(cd -P "${a%/*}/" 2>/dev/null && pwd -P) || return 1; Q=${Q%/}/${a##*/}; fi
+  Q=${Q%/}${rest:+/$rest}
+  l=$(printf '%s\n%s' "$P" "$Q" | tr 'A-Z' 'a-z'); P=${l%%$'\n'*}; Q=${l#*$'\n'}
+  case $Q in "$P"/projects) return 0 ;; "$P"/projects/*) tgmem "${Q#"$P"/projects/}" || return 0 ;; esac
+  return 1
+}
 tgalias() {
   local tp a rest first n C
   while IFS= read -r tp; do
@@ -141,14 +170,15 @@ tgalias() {
       a=$tp; rest=; n=0
       while [ -n "$a" ] && [ $n -lt 64 ]; do
         if [ -e "$a" ]; then
-          if [ "$a" -ef "$C/projects" ]; then echo transcripts; return; fi
+          if [ "$a" -ef "$C/projects" ]; then tgmem "$rest" || { echo transcripts; return; }; fi
           if [ "$a" -ef "$C" ]; then
             first=${rest%%/*}
-            case $first in [Pp][Rr][Oo][Jj][Ee][Cc][Tt][Ss]) echo transcripts; return ;; esac
+            case $first in [Pp][Rr][Oo][Jj][Ee][Cc][Tt][Ss]) tgmem "${rest#*/}" || { echo transcripts; return; } ;; esac
           fi
         fi
         rest=${a##*/}${rest:+/$rest}; a=${a%/*}; n=$((n+1))
       done
+      if tgphys "$tp" "$C"; then echo transcripts; return; fi
     done
   done
 }

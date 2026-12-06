@@ -149,6 +149,7 @@ Size: 56 table rows (77 cases with TW10a-i and PV5a-g expanded), over the ~40 ta
 
 Decided (person, 2026-12-03): split. PR-a2 takes PV16, PV17, PV14, PV15, M116, TW14. PV13, PV41 and M109 STAY in PR-a: they keep verification under the 5 s hook timeout, and a timeout fails OPEN. PR-a = 49 rows. Amended 2026-12-03: D7 code was built in PR-a, so PV14, PV15, M116, TW14 move back into PR-a (53 rows); PR-a2 keeps PV16, PV17.
 Round 2 rows (MUST 1: a fake user line inside a tool_use input): TW21, TW22, PV90, M123. (MUST 2: D6 through path aliases): PV91-PV97, M124.
+Round 2 follow-up rows (D6 through a symlink below projects or to a transcript file): PV98-PV101, M125; TW22 rebuilt as one line with a literal backslash-n (no M row: test-toggle.sh only).
 
 Failure path: fails CLOSED toward enforcement: any doubt (no lib.sh, missing/unreadable/oversized/symlinked transcript, malformed witness, malformed flag line) means the guards stay ON. Hook crashes and timeouts still fail OPEN (`|| true`, `timeout 5`), so verification must stay well under 5 s: PV13 cap and PV41 timing. The toggle script fails closed (exit 1, nothing written).
 
@@ -230,3 +231,6 @@ Scope: routes (d), (e), (f). Text checks, labelled speed bumps: once a switch is
 ### Routes judged not closable
 - (d) `disableAllHooks` and (e) plugin disable: once set, no readback hook runs in that or any later session, so readback cannot detect or undo them. Only the in-session Edit route (PR-c D5) and the PR3/`plugin disable` Bash text checks slow them down. Real fix lies outside readback (Q4, deferred).
 - Replay of a real old witness (D2) and committed deletions/rows (PR-b D3, D4): narrowed, not closed.
+
+Round 4 waived by the person (2026-12-06), narrow: (1) auto-memory regression: allow `<cfg>/projects/<slug>/memory/` (non-.jsonl) under the transcript deny; (2) case-insensitive prefix match in tgphys. Nothing else.
+Round 4 rows: PV102-PV109 (auto-memory exemption), PV110 (capitalised link target; case-insensitive FS only), M126, M127.

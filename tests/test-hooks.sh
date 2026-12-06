@@ -1069,6 +1069,40 @@ grow PV93 "Write through a symlink to <config>/projects itself: deny (transcript
 grow PV94 "NotebookEdit through the alias, Projects in capitals: deny (transcripts)" ga_PV94
 grow PV95 "Write through the alias to another folder: allowed" ga_PV95
 grow PV96 "Write through the alias with a .. in the path: deny (transcripts)" ga_PV96
+# D6 through a symlink below projects: to a folder inside it, or to the transcript file itself
+ga_PV98() { reset; mkdir -p "$T/cfg/projects/-p"; rm -f "$T/lsub"; ln -s "$T/cfg/projects/-p" "$T/lsub"; rh test-guard "$(fpp Write "$T/lsub/s-a.jsonl")"; gdn transcripts; }
+ga_PV99() { reset; mkdir -p "$T/cfg/projects/-p"; : > "$T/cfg/projects/-p/s-a.jsonl"; rm -f "$T/p/t.jsonl"; ln -s "$T/cfg/projects/-p/s-a.jsonl" "$T/p/t.jsonl"; rh test-guard "$(fpp Write "$T/p/t.jsonl")"; r=$?; rm -f "$T/p/t.jsonl"; gdn transcripts; }
+ga_PV100() { reset; mkdir -p "$T/cfg/projects/-p"; rm -f "$T/lsub"; ln -s "$T/cfg/projects/-p" "$T/lsub"; rh test-guard "$(fpp Edit "$T/lsub/s-a.jsonl")"; gdn transcripts; }
+ga_PV101() { reset; mkdir -p "$T/cfg/projects/-p" "$T/okdir"; rm -f "$T/lok"; ln -s "$T/okdir" "$T/lok"; rh test-guard "$(fpp Write "$T/lok/x.py")"; gal; }
+grow PV98 "Write through a symlink to a folder below projects: deny (transcripts)" ga_PV98
+grow PV99 "Write to a symlink to the transcript file: deny (transcripts)" ga_PV99
+grow PV100 "Edit through a symlink to a folder below projects: deny (transcripts)" ga_PV100
+grow PV101 "Write through a symlink to an ordinary folder outside the config: allowed" ga_PV101
+# auto-memory under projects/<slug>/memory/ (non-.jsonl) is not a transcript; everything else under projects/ still is
+ga_PV102() { reset; mkdir -p "$T/cfg/projects/-p"; rh test-guard "$(fpp Write "$T/cfg/projects/-p/memory/x.md")"; gal; }
+ga_PV103() { reset; mkdir -p "$T/cfg/projects/-p/memory"; rm -f "$T/lsub"; ln -s "$T/cfg/projects/-p" "$T/lsub"; rh test-guard "$(fpp Write "$T/lsub/memory/x.md")"; gal; }
+ga_PV104() { reset; mkdir -p "$T/cfg/projects/-p"; rh test-guard "$(fpp Write "$T/cfg/projects/-p/memory/x.jsonl")"; gdn transcripts; }
+ga_PV105() { reset; mkdir -p "$T/cfg/projects/-p"; rh test-guard "$(fpp Write "$T/cfg/projects/-p/memory/../s-a.jsonl")"; gdn transcripts; }
+ga_PV106() { reset; mkdir -p "$T/cfg/projects/-p"; rh test-guard "$(fpp Edit "$T/cfg/projects/-p/memory/x.md")"; gal; }
+ga_PV107() { reset; mkdir -p "$T/cfg/projects/-p"; rh test-guard "$(fpp Write "$T/cfg/projects/-p/a/memory/x.md")"; gdn transcripts; }
+ga_PV108() { reset; mkdir -p "$T/cfg/projects"; rh test-guard "$(fpp Write "$T/cfg/projects/memory/x.md")"; gdn transcripts; }
+ga_PV109() { reset; mkdir -p "$T/cfg/projects/-p/memory"; rh test-guard "$(fpp Write "$T/alias/projects/-p/memory/x.md")"; gal; }
+grow PV102 "Write to projects/<slug>/memory/x.md (auto-memory): allowed" ga_PV102
+grow PV103 "Write to memory/x.md through a symlinked project folder: allowed" ga_PV103
+grow PV104 "Write to projects/<slug>/memory/x.jsonl: deny (transcripts)" ga_PV104
+grow PV105 "memory/../s-a.jsonl does not use the exemption: deny (transcripts)" ga_PV105
+grow PV106 "Edit of projects/<slug>/memory/x.md: allowed" ga_PV106
+grow PV107 "memory below another folder (projects/-p/a/memory/x.md): deny (transcripts)" ga_PV107
+grow PV108 "projects/memory/x.md (memory is the slug): deny (transcripts)" ga_PV108
+grow PV109 "memory/x.md through the config alias: allowed" ga_PV109
+ga_PV111() { reset; mkdir -p "$T/cfg/projects/-p/memory"; : > "$T/cfg/projects/-p/s-a.jsonl"; rm -f "$T/cfg/projects/-p/memory/x.md"; ln -s ../s-a.jsonl "$T/cfg/projects/-p/memory/x.md"; rh test-guard "$(fpp Write "$T/cfg/projects/-p/memory/x.md")"; r=$RC; o=$OUT; rm -f "$T/cfg/projects/-p/memory/x.md"; RC=$r; OUT=$o; gdn transcripts; }
+grow PV111 "memory/x.md that is a symlink to the transcript does not use the exemption: deny (transcripts)" ga_PV111
+UT=$(printf '%s' "$T" | tr 'a-z' 'A-Z')
+if [ "$UT/CFG" -ef "$T/cfg" ]; then
+  ga_PV110() { reset; mkdir -p "$T/cfg/projects/-p"; rm -f "$T/lup"; ln -s "$UT/CFG/Projects/-p" "$T/lup"; rh test-guard "$(fpp Write "$T/lup/s-a.jsonl")"; r=$RC; o=$OUT; rm -f "$T/lup"; RC=$r; OUT=$o; gdn transcripts; }
+  grow PV110 "Write through a symlink whose target spells the config path in capitals: deny (transcripts)" ga_PV110
+else echo "note: PV110 not run (platform guard): case-sensitive filesystem"; fi
+rm -f "$T/lsub" "$T/lok"
 cfgd=$(cd -P "$T/cfg" && pwd -P)
 if [ -d "/System/Volumes/Data$cfgd" ]; then
   ga_PV97() { reset; rh test-guard "$(fpp Write "/System/Volumes/Data$cfgd/projects/-x/s.jsonl")"; gdn transcripts; }
@@ -1490,6 +1524,9 @@ gmut() { # gmut NAME SED_EXPR "ROWS" : every listed row must stop passing
 reset
 gmut "M114 mut: the transcripts path check is removed" '/print "transcripts"; exit/d; s/| tgalias)/| true)/' "PV70 PV71"
 gmut "M124 mut: the alias walk is removed" 's/| tgalias)/| true)/' "PV91 PV92 PV93 PV94 PV96"
+gmut "M126 mut: the auto-memory exemption is removed" 's/if (!(q ~ .*\.jsonl\$\/)) {/if (1) {/; s/^  \[ -n "${1%%\/\*}" \] || return 1$/  return 1/' "PV102 PV103 PV106 PV109"
+if [ "$UT/CFG" -ef "$T/cfg" ]; then gmut "M127 mut: tgphys compares paths case-sensitively" "s/| tr 'A-Z' 'a-z')/| cat)/" "PV110"; fi
+gmut "M125 mut: the physical-path resolve step is removed" 's/^      if tgphys "$tp" "$C"; then echo transcripts; return; fi$/      :/' "PV98 PV99 PV100"
 gmut "M59 mut: no registry write" 's/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/:/' "K1 K2 K3"
 gmut "M64 mut: registry written before the allow exit" '/^rb_ask_reg "$tn" >\/dev\/null 2>&1$/d; s/^\[ -n "$w" \] || exit 0$/rb_ask_reg "$tn" >\/dev\/null 2>\&1; [ -n "$w" ] || exit 0/' "K5"
 gmut "M20 mut: no strip pass" 's/^w=; if \[ -n "\$SE" \]; then$/w=; if false; then/' "G32 G34 G35 G36 G38 G39 G40 G42 G43 G44 G46 G47 G48 G49 G51 G52 G53 G54 G55 G56 G63 G64 G65 G66 G67 G69 G71 G72 G73 G75 G76"
