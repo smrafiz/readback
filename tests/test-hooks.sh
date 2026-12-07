@@ -1388,6 +1388,19 @@ r_pv28d() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$
   rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_CEILING_DIRECTORIES="$T/g"; actsask && noerr; }
 yr "PV28c GIT_CEILING_DIRECTORIES at the repo top, PROJ a subdirectory: HEAD row still read, the hook acts and the warning shows" r_pv28c
 yr "PV28d the same, READBACK.md deleted in the subdirectory: the hook acts" r_pv28d
+r_pv28v() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' '| Hooks off |  | x |' >> "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x
+  cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' "$ROWT" >> "$T/g/sub/READBACK.md"
+  rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" "$1=zz"; actsask && noerr || return 1
+  ss CLAUDE_PROJECT_DIR="$T/g/sub" "$1=zz"; hasout 'Hooks off names not in the committed READBACK.md are ignored: test-guard'; } # r_pv28v VAR : a bad value in VAR must not reach git
+r_pv28e() { r_pv28v GIT_DISCOVERY_ACROSS_FILESYSTEM; }
+r_pv28f() { r_pv28v GIT_CONFIG_NOSYSTEM; }
+r_pv28g() { r_pv28v GIT_TEST_ASSUME_DIFFERENT_OWNER; }
+r_pv28h() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x; rm "$T/g/sub/READBACK.md"
+  rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_DISCOVERY_ACROSS_FILESYSTEM=zz; actsask && noerr; }
+yr "PV28e GIT_DISCOVERY_ACROSS_FILESYSTEM=zz, subdirectory project: HEAD row still read, the hook acts and the warning shows" r_pv28e
+yr "PV28f GIT_CONFIG_NOSYSTEM=zz, same: the hook acts and the warning shows" r_pv28f
+yr "PV28g GIT_TEST_ASSUME_DIFFERENT_OWNER=zz, same: the hook acts and the warning shows" r_pv28g
+yr "PV28h GIT_DISCOVERY_ACROSS_FILESYSTEM=zz, READBACK.md deleted in the subdirectory: the hook acts" r_pv28h
 yr "PV29 git runs hardened (fsmonitor off, no transport, no lazy fetch, no GIT_DIR) with cat-file -e HEAD:./READBACK.md" r_pv29
 yr "PV29b READBACK_HOOKS=0: no git call, quiet" r_pv29b
 yr "PV29c READBACK.md present, no Hooks off row: no git call" r_pv29c
@@ -1640,9 +1653,10 @@ hmutall "M123 mut: rb_hcmd accepts a fake user line inside a tool_use input" '/!
 hmutall "M110 mut: a missing READBACK.md stands down (no git check in rb_on)" 's/ || { rb_git cat-file -e [^}]*}//' "pv20 pv21"
 hmutall "M111 mut: HEAD:READBACK.md without ./ (repo-top path)" 's|HEAD:\./READBACK\.md|HEAD:READBACK.md|g' "pv27"
 hmutall "M112 mut: no HEAD intersection in rb_offset" 's/ \&\& rb_headcut$//' "pv30 pv33"
-hmutall "M140 mut: rb_git keeps GIT_* from the environment" '/^  unset GIT_DIR /d' "pv28"
-hmutall "M146 mut: GIT_CEILING_DIRECTORIES stays in the environment of rb_git" 's/ GIT_CEILING_DIRECTORIES$//' "pv28c pv28d"
-hmutall "M141mut: rb_git without GIT_NO_LAZY_FETCH and protocol.allow=never" 's/GIT_NO_LAZY_FETCH=1 //; s/ -c protocol.allow=never//' "pv29"
+hmutall "M140 mut: rb_git keeps GIT_* from the environment" '/^  unset GIT_DIR /d; /^  for rb_v in \$(compgen -e)/d' "pv28"
+hmutall "M146 mut: GIT_CEILING_DIRECTORIES stays in the environment of rb_git" 's/ GIT_CEILING_DIRECTORIES$//; /^  for rb_v in \$(compgen -e)/d' "pv28c pv28d"
+hmutall "M147 mut: rb_git keeps GIT_* variables it does not name (the GIT_* loop is removed)" '/^  for rb_v in \$(compgen -e)/d' "pv28e pv28f pv28g pv28h"
+hmutall "M141 mut: rb_git without GIT_NO_LAZY_FETCH and protocol.allow=never" 's/GIT_NO_LAZY_FETCH=1 //; s/ -c protocol.allow=never//' "pv29"
 hmutall "M142 mut: git rc 141 is not HEAD has it" 's/0|141) ;;/0) ;;/' "pv37"
 hmutall "M143 mut: no HEAD copy counts as an empty HEAD row" 's/ \*) return 0 ;; esac$/ *) rb_qr= ;; esac/' "pv34 pv38"
 smut "M144 mut: the session-start tracked-in-git line is removed" 's/^  \[ -n "$RB_MDGIT" \] \&\& echo .*$//' r_pv24

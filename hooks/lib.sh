@@ -29,10 +29,11 @@ rb_dup_user() {
   grep -F "CLAUDE_CONFIG_DIR:-\$HOME/.claude}/hooks/readback/${1:-}.sh" "$rb_uc/settings.json" 2>/dev/null | grep -q ' #readback"' # user-shaped entries only
 }
 
-# rb_git ARGS : git -C PROJ in a subshell with every repo-steering GIT_* variable unset (a settings env block is untrusted), no fsmonitor, no lazy fetch,
+# rb_git ARGS : git -C PROJ in a subshell with every GIT_* variable dropped (a settings env block is untrusted), no fsmonitor, no lazy fetch,
 # no transport, no prompt, stderr dropped. Only ever called with cat-file: no index read, no hooks, no textconv or filters.
 rb_git() (
   unset GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_EXEC_PATH GIT_CEILING_DIRECTORIES
+  for rb_v in $(compgen -e); do case $rb_v in GIT_*) unset "$rb_v" ;; esac; done
   GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 exec git -C "$PROJ" -c core.fsmonitor=false -c protocol.allow=never "$@" 2>/dev/null
 )
 

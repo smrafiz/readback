@@ -71,6 +71,8 @@ Out:
 | PV28 | PV20 setup; `rg test-guard "$TE0" GIT_DIR="$T/nowhere" GIT_WORK_TREE="$T/nowhere" GIT_INDEX_FILE="$T/nowhere/i" GIT_CONFIG_PARAMETERS="'core.bare'='true'"` | acts | none |
 | PV28c | repo `$T/g`, PROJ `$T/g/sub`; committed `sub/READBACK.md` row `\| Hooks off \| \| x \|`, working `\| Hooks off \| test-guard \| x \|`; `rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_CEILING_DIRECTORIES="$T/g"`; `ss` same env | acts; stdout has `are ignored: test-guard` | none |
 | PV28d | same subdir repo, `sub/READBACK.md` committed then deleted in the working copy; same env | acts | none |
+| PV28e, PV28f, PV28g | PV28c setup with `GIT_DISCOVERY_ACROSS_FILESYSTEM=zz` / `GIT_CONFIG_NOSYSTEM=zz` / `GIT_TEST_ASSUME_DIFFERENT_OWNER=zz` (bad booleans make git die) instead of the ceiling var | acts; stdout has `are ignored: test-guard` | none |
+| PV28h | PV28d setup with `GIT_DISCOVERY_ACROSS_FILESYSTEM=zz` | acts | none |
 | PV29 | PV20 setup; `rm -f "$T/fg.log"`; `rg test-guard "$TE0" PATH="$FG:$PATH" GIT_DIR="$T/nowhere"` | acts; `$T/fg.log` has the lines `-c`, `core.fsmonitor=false`, `protocol.allow=never`, `cat-file`, `-e`, `HEAD:./READBACK.md` and `GIT_NO_LAZY_FETCH=1`; no line starting `GIT_DIR=` | none |
 | PV29b | PV29 setup with `READBACK_HOOKS=0` added | quiet; no `$T/fg.log` | none |
 | PV29c | `grepo "$T/g"` (READBACK.md present, no Hooks off row); `rm -f "$T/fg.log"`; `rg test-guard "$TE0" PATH="$FG:$PATH"` | acts; no `$T/fg.log` (no git call on the common path) | none |
@@ -93,7 +95,8 @@ Mutation rows (each listed row must stop passing):
 | M111 | `hmutall`: `HEAD:./READBACK.md` → `HEAD:READBACK.md` (both uses) | PV27 |
 | M112 | `hmutall`: the HEAD intersection in `rb_offset` removed | PV30, PV33 |
 | M140 | `hmutall`: the `unset GIT_…` line in `rb_git` removed | PV28 |
-| M146 | `hmutall`: `GIT_CEILING_DIRECTORIES` removed from the unset list in `rb_git` | PV28c, PV28d |
+| M146 | `hmutall`: `GIT_CEILING_DIRECTORIES` removed from the unset list in `rb_git` (and the GIT_* loop, which would mask it) | PV28c, PV28d |
+| M147 | `hmutall`: the `for … compgen -e` GIT_* loop in `rb_git` removed (named unset list stays) | PV28e, PV28f, PV28g, PV28h |
 | M141 | `hmutall`: `GIT_NO_LAZY_FETCH=1` and `-c protocol.allow=never` removed | PV29 |
 | M142 | `hmutall`: git rc 141 no longer counts as "HEAD has it" | PV37 |
 | M143 | `hmutall`: "no HEAD copy" treated as an empty HEAD row (every working-copy name ignored) | PV34, PV38 |
@@ -153,3 +156,5 @@ Unknown rows (person-run, before merge):
 - Q5: U20 (cat-file does not run `core.fsmonitor`) must be run by you: Supercharger blocks agents from setting `core.fsmonitor`. OK to merge with U20 and U21 as person-run checks, like U8/U14?
 
 Decided (person, 2026-12-07): Q1 yes, keep HEAD for PR-b; stronger base (@{upstream}) is a follow-up. Q2 yes, drop the ls-files arm. Q3 yes, accept one git fork per hook call in a git repo without READBACK.md; PV40 bound 3000 ms. Q4 yes, keep D5 (status reports missing, tracked in git) in PR-b. Q5 yes, U20 and U21 are person-run checks before merge.
+
+Decided (person, 2026-12-07): R3 MUST (unquoted `$(compgen -e)` glob-expands env names; `Z /*/*/*/*/*/*` took 5.7 s vs 0.017 s, past the 5 s test-guard timeout) -> one narrow waived round 4: `set -f` before the loop, `unset "$rb_v" 2>/dev/null`, a glob-name row and a mutation row; review covers those lines only.
