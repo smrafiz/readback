@@ -1401,6 +1401,18 @@ yr "PV28e GIT_DISCOVERY_ACROSS_FILESYSTEM=zz, subdirectory project: HEAD row sti
 yr "PV28f GIT_CONFIG_NOSYSTEM=zz, same: the hook acts and the warning shows" r_pv28f
 yr "PV28g GIT_TEST_ASSUME_DIFFERENT_OWNER=zz, same: the hook acts and the warning shows" r_pv28g
 yr "PV28h GIT_DISCOVERY_ACROSS_FILESYSTEM=zz, READBACK.md deleted in the subdirectory: the hook acts" r_pv28h
+# PV28i/j: the PV28c setup (rb_git runs) with an odd env name; PV28i: a glob over a symlink loop must not be expanded (hard kill after 5 s = the hook timeout)
+pvkill() { for c in $(pgrep -P "$1" 2>/dev/null); do pvkill "$c"; done; kill "$1" 2>/dev/null; }
+pv28_setup() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' '| Hooks off |  | x |' >> "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x
+  cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' "$ROWT" >> "$T/g/sub/READBACK.md"; }
+r_pv28i() { pv28_setup; rm -rf "$T/gl"; mkdir -p "$T/gl"; i=0; while [ $i -lt 12 ]; do ln -s . "$T/gl/l$i"; i=$((i+1)); done
+  printf '%s' "$TE0" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/g/sub" CLAUDE_PLUGIN_DATA="$T/data" GIT_DISCOVERY_ACROSS_FILESYSTEM=zz "Z $T/gl/*/*/*/*/*/*/*/*/*=1" "$BASH_BIN" "$HD/test-guard.sh" > "$T/gl.out" 2> "$T/err" &
+  hp=$!; i=0; while kill -0 "$hp" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  if kill -0 "$hp" 2>/dev/null; then pvkill "$hp"; wait "$hp" 2>/dev/null; rm -rf "$T/gl"; return 1; fi
+  wait "$hp" 2>/dev/null; OUT=$(cat "$T/gl.out"); RC=0; rm -rf "$T/gl"; actsask && noerr; }
+r_pv28j() { pv28_setup; rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_DISCOVERY_ACROSS_FILESYSTEM=zz "GIT_A-B=1"; actsask && noerr; }
+yr "PV28i an env name that is a glob over a symlink loop is not expanded: the hook finishes within 5 s and acts" r_pv28i
+yr "PV28j an env name GIT_A-B (not a valid identifier): the hook acts, nothing on stderr" r_pv28j
 yr "PV29 git runs hardened (fsmonitor off, no transport, no lazy fetch, no GIT_DIR) with cat-file -e HEAD:./READBACK.md" r_pv29
 yr "PV29b READBACK_HOOKS=0: no git call, quiet" r_pv29b
 yr "PV29c READBACK.md present, no Hooks off row: no git call" r_pv29c
@@ -1656,6 +1668,11 @@ hmutall "M112 mut: no HEAD intersection in rb_offset" 's/ \&\& rb_headcut$//' "p
 hmutall "M140 mut: rb_git keeps GIT_* from the environment" '/^  unset GIT_DIR /d; /^  for rb_v in \$(compgen -e)/d' "pv28"
 hmutall "M146 mut: GIT_CEILING_DIRECTORIES stays in the environment of rb_git" 's/ GIT_CEILING_DIRECTORIES$//; /^  for rb_v in \$(compgen -e)/d' "pv28c pv28d"
 hmutall "M147 mut: rb_git keeps GIT_* variables it does not name (the GIT_* loop is removed)" '/^  for rb_v in \$(compgen -e)/d' "pv28e pv28f pv28g pv28h"
+# M148/M149 only where the hook's bash lists non-identifier env names in compgen -e (bash 3.2); bash 5 keeps them invisible, so the bugs cannot happen there
+if env 'GIT_A-B=1' "$BASH_BIN" -c 'compgen -e' | grep -qx 'GIT_A-B'; then
+hmutall "M148 mut: rb_git expands env names as globs (set -f removed)" '/^  set -f$/d' "pv28i"
+hmutall "M149 mut: rb_git prints errors for env names that are not identifiers" 's/ 2>\/dev\/null ;; esac; done/ ;; esac; done/' "pv28j"
+else echo "note: M148, M149 not run (platform guard): $BASH_BIN does not list non-identifier env names in compgen -e"; fi
 hmutall "M141 mut: rb_git without GIT_NO_LAZY_FETCH and protocol.allow=never" 's/GIT_NO_LAZY_FETCH=1 //; s/ -c protocol.allow=never//' "pv29"
 hmutall "M142 mut: git rc 141 is not HEAD has it" 's/0|141) ;;/0) ;;/' "pv37"
 hmutall "M143 mut: no HEAD copy counts as an empty HEAD row" 's/ \*) return 0 ;; esac$/ *) rb_qr= ;; esac/' "pv34 pv38"

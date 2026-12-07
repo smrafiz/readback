@@ -73,6 +73,8 @@ Out:
 | PV28d | same subdir repo, `sub/READBACK.md` committed then deleted in the working copy; same env | acts | none |
 | PV28e, PV28f, PV28g | PV28c setup with `GIT_DISCOVERY_ACROSS_FILESYSTEM=zz` / `GIT_CONFIG_NOSYSTEM=zz` / `GIT_TEST_ASSUME_DIFFERENT_OWNER=zz` (bad booleans make git die) instead of the ceiling var | acts; stdout has `are ignored: test-guard` | none |
 | PV28h | PV28d setup with `GIT_DISCOVERY_ACROSS_FILESYSTEM=zz` | acts | none |
+| PV28i | PV28c setup, env name `Z $T/gl/*/*/*/*/*/*/*/*/*` (9 levels, so a mutated run cannot finish in 5 s on a fast idle machine) (glob over 12 symlinks to `.`) and `GIT_DISCOVERY_ACROSS_FILESYSTEM=zz`; hook run in the background, hard-killed after 5 s | finishes in time; acts | none |
+| PV28j | PV28c setup, env `GIT_A-B=1` and `GIT_DISCOVERY_ACROSS_FILESYSTEM=zz` | acts; `$T/err` empty | none |
 | PV29 | PV20 setup; `rm -f "$T/fg.log"`; `rg test-guard "$TE0" PATH="$FG:$PATH" GIT_DIR="$T/nowhere"` | acts; `$T/fg.log` has the lines `-c`, `core.fsmonitor=false`, `protocol.allow=never`, `cat-file`, `-e`, `HEAD:./READBACK.md` and `GIT_NO_LAZY_FETCH=1`; no line starting `GIT_DIR=` | none |
 | PV29b | PV29 setup with `READBACK_HOOKS=0` added | quiet; no `$T/fg.log` | none |
 | PV29c | `grepo "$T/g"` (READBACK.md present, no Hooks off row); `rm -f "$T/fg.log"`; `rg test-guard "$TE0" PATH="$FG:$PATH"` | acts; no `$T/fg.log` (no git call on the common path) | none |
@@ -96,12 +98,16 @@ Mutation rows (each listed row must stop passing):
 | M112 | `hmutall`: the HEAD intersection in `rb_offset` removed | PV30, PV33 |
 | M140 | `hmutall`: the `unset GIT_…` line in `rb_git` removed | PV28 |
 | M146 | `hmutall`: `GIT_CEILING_DIRECTORIES` removed from the unset list in `rb_git` (and the GIT_* loop, which would mask it) | PV28c, PV28d |
+| M148 | `hmutall`: `set -f` removed from `rb_git` | PV28i |
+| M149 | `hmutall`: `2>/dev/null` removed from the `unset "$rb_v"` | PV28j |
 | M147 | `hmutall`: the `for … compgen -e` GIT_* loop in `rb_git` removed (named unset list stays) | PV28e, PV28f, PV28g, PV28h |
 | M141 | `hmutall`: `GIT_NO_LAZY_FETCH=1` and `-c protocol.allow=never` removed | PV29 |
 | M142 | `hmutall`: git rc 141 no longer counts as "HEAD has it" | PV37 |
 | M143 | `hmutall`: "no HEAD copy" treated as an empty HEAD row (every working-copy name ignored) | PV34, PV38 |
 | M144 | `smut`: the D4 session-start line removed | PV24 |
 | M145 | `tmut`: the D5 tracked-in-git status lines removed | PV36b |
+
+M148 and M149 run only where the hook bash lists non-identifier env names in `compgen -e` (bash 3.2). Bash 5 keeps such names invisible (variables.c bind_invalid_envvar, att_invisible), so neither bug can occur there and the suite prints a platform-guard note (R4 finding).
 
 Unchanged and must still pass: every existing row in all suites, in particular G13a, C17 (`$T/p` is not a git repo), H1-H12 and M4-M12 (Hooks off row and env; M6-M12 sed targets unchanged), H47 (flag set, READBACK.md missing), T6e, T7b, T7c, PV1-PV17, PV41, PV90.
 
