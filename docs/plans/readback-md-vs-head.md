@@ -69,6 +69,8 @@ Out:
 | PV26 | PV20 setup; `trn "$U" "$E"`; `rg claim-check "$(stop 'Done, tests pass.')"` | blocks, reason has `no command ran after the last edit` | none |
 | PV27 | `grepo "$T/g"`; `mkdir -p "$T/g/sub"` (no READBACK.md there, root's still present); `rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub"` | quiet (subproject: today's behaviour) | none |
 | PV28 | PV20 setup; `rg test-guard "$TE0" GIT_DIR="$T/nowhere" GIT_WORK_TREE="$T/nowhere" GIT_INDEX_FILE="$T/nowhere/i" GIT_CONFIG_PARAMETERS="'core.bare'='true'"` | acts | none |
+| PV28c | repo `$T/g`, PROJ `$T/g/sub`; committed `sub/READBACK.md` row `\| Hooks off \| \| x \|`, working `\| Hooks off \| test-guard \| x \|`; `rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_CEILING_DIRECTORIES="$T/g"`; `ss` same env | acts; stdout has `are ignored: test-guard` | none |
+| PV28d | same subdir repo, `sub/READBACK.md` committed then deleted in the working copy; same env | acts | none |
 | PV29 | PV20 setup; `rm -f "$T/fg.log"`; `rg test-guard "$TE0" PATH="$FG:$PATH" GIT_DIR="$T/nowhere"` | acts; `$T/fg.log` has the lines `-c`, `core.fsmonitor=false`, `protocol.allow=never`, `cat-file`, `-e`, `HEAD:./READBACK.md` and `GIT_NO_LAZY_FETCH=1`; no line starting `GIT_DIR=` | none |
 | PV29b | PV29 setup with `READBACK_HOOKS=0` added | quiet; no `$T/fg.log` | none |
 | PV29c | `grepo "$T/g"` (READBACK.md present, no Hooks off row); `rm -f "$T/fg.log"`; `rg test-guard "$TE0" PATH="$FG:$PATH"` | acts; no `$T/fg.log` (no git call on the common path) | none |
@@ -91,6 +93,7 @@ Mutation rows (each listed row must stop passing):
 | M111 | `hmutall`: `HEAD:./READBACK.md` → `HEAD:READBACK.md` (both uses) | PV27 |
 | M112 | `hmutall`: the HEAD intersection in `rb_offset` removed | PV30, PV33 |
 | M140 | `hmutall`: the `unset GIT_…` line in `rb_git` removed | PV28 |
+| M146 | `hmutall`: `GIT_CEILING_DIRECTORIES` removed from the unset list in `rb_git` | PV28c, PV28d |
 | M141 | `hmutall`: `GIT_NO_LAZY_FETCH=1` and `-c protocol.allow=never` removed | PV29 |
 | M142 | `hmutall`: git rc 141 no longer counts as "HEAD has it" | PV37 |
 | M143 | `hmutall`: "no HEAD copy" treated as an empty HEAD row (every working-copy name ignored) | PV34, PV38 |
