@@ -204,6 +204,16 @@ case $cmd in
       fi
     fi
     if [ -f "$ROOT/READBACK.md" ]; then rbm=present; else rbm=missing; fi
+    # missing from the working copy but tracked in git HEAD: the hooks act (rb_on)
+    mdgit=
+    if [ $rbm = missing ] && [ -n "${lib:-}" ] && [ -n "${BASH_VERSION:-}" ]; then
+      mdgit=$(
+        . "$lib" 2>/dev/null || exit 0
+        PROJ=$ROOT
+        rb_git cat-file -e HEAD:./READBACK.md && echo 1
+        exit 0
+      )
+    fi
     # a flag counts only with a person-typed /readback-off behind it (the hooks' own check); no lib.sh to ask: as before
     bad_proj=; bad_glob=
     if [ -n "$st_proj$st_glob" ] && [ -n "${lib:-}" ] && [ -n "${BASH_VERSION:-}" ]; then
@@ -223,10 +233,11 @@ case $cmd in
     elif [ -n "$bad_proj$bad_glob" ]; then
       echo "readback: ON (an off flag for ${bad_proj:+this project}${bad_proj:+${bad_glob:+ and }}${bad_glob:+all projects} has no person-typed /readback-off record: ignored)"
     elif [ -n "$reasons" ]; then echo "readback: ON (some hooks are quiet, see below)"
+    elif [ -n "$mdgit" ]; then echo "readback: ON (READBACK.md is missing here but tracked in git: the hooks act)"
     elif [ $rbm = missing ]; then echo "readback: ON (acts only if READBACK.md exists: missing)"
     else echo "readback: ON"; fi
     echo "project: $ROOT"
-    echo "READBACK.md: $rbm"
+    echo "READBACK.md: $rbm${mdgit:+ (tracked in git)}"
     [ -n "$notes" ] && printf '%s\n' "$notes"
     [ -n "$reasons" ] && printf '%s\n' "$reasons"
     echo "$hookline"
