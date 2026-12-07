@@ -1326,6 +1326,107 @@ r_pv90() { reset; trx s-z "$FORGE"; wflag "$PVK" "$PR" s-z u-forged-1; rh test-g
 yr "PV90 flag witnessed by a fake user line inside a tool_use input: the hook acts" r_pv90
 reset
 
+# ---- PV2x-PV4x: READBACK.md missing / a Hooks off row is checked against git HEAD (docs/plans/readback-md-vs-head.md)
+gt() { d=$1; shift; git -C "$d" -c user.email=t@t -c user.name=t -c commit.gpgsign=false -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+grepo() { rm -rf "$1"; mkdir -p "$1"; gt "$1" init -q; cat "$T/p/READBACK.md" > "$1/READBACK.md"; [ -z "${2:-}" ] || printf '%s\n' "$2" >> "$1/READBACK.md"; gt "$1" add READBACK.md; gt "$1" commit -qm x; }
+gwork() { cat "$T/p/READBACK.md" > "$T/g/READBACK.md"; printf '%s\n' "$1" >> "$T/g/READBACK.md"; } # gwork ROW : the working copy only
+rg() { s=$1; pl=$2; shift 2; rh "$s" "$pl" CLAUDE_PROJECT_DIR="$T/g" "$@"; }
+RG=$(command -v git); FG=$T/fg; mkdir -p "$FG"
+cat > "$FG/git" <<EOF
+#!/bin/sh
+{ printf '%s\n' "\$@"; env | grep '^GIT_'; } >> "$T/fg.log"
+exec "$RG" "\$@"
+EOF
+chmod +x "$FG/git"
+noerr() { [ ! -s "$T/err" ]; }
+nolog() { [ ! -e "$T/fg.log" ]; }
+inlog() { for ll in "$@"; do grep -qxF -- "$ll" "$T/fg.log" 2>/dev/null || return 1; done; }
+blk() { [ "$RC" = 0 ] && [ "${OUT#*\"decision\":\"block\"}" != "$OUT" ] && [ "${OUT#*no command ran after the last edit}" != "$OUT" ]; }
+hasout() { case $OUT in *"$1"*) return 0 ;; esac; return 1; }
+ROWT='| Hooks off | test-guard | x |'
+r_pv20() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rg test-guard "$TE0"; actsask && noerr; }
+r_pv21() { reset; grepo "$T/g"; gt "$T/g" rm -q READBACK.md; rg test-guard "$TE0"; actsask && noerr; }
+r_pv22() { reset; grepo "$T/g"; gt "$T/g" rm -q READBACK.md; gt "$T/g" commit -qm del; rg test-guard "$TE0"; quiet && noerr; }
+r_pv23() { reset; rm -rf "$T/g"; mkdir -p "$T/g"; gt "$T/g" init -q; echo x > "$T/g/a"; gt "$T/g" add a; gt "$T/g" commit -qm a; rg test-guard "$TE0"; quiet && noerr; }
+r_pv24() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; ss CLAUDE_PROJECT_DIR="$T/g"; hasout 'readback: READBACK.md is missing here but tracked in git, so readback stays ON. Tell the person.'; }
+r_pv25() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; GR=$(cd -P "$T/g" && pwd -P); flagf "$GR" "$GR"; rm -f "$T/fg.log"; rg test-guard "$TE0" PATH="$FG:$PATH"; quiet && noerr && nolog; }
+r_pv26() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; trn "$U" "$E"; rg claim-check "$(stop 'Done, tests pass.')"; blk && noerr; }
+r_pv27() { reset; grepo "$T/g"; mkdir -p "$T/g/sub"; rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub"; quiet && noerr; }
+r_pv28() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rg test-guard "$TE0" GIT_DIR="$T/nowhere" GIT_WORK_TREE="$T/nowhere" GIT_INDEX_FILE="$T/nowhere/i" GIT_CONFIG_PARAMETERS="'core.bare'='true'"; actsask && noerr; }
+r_pv29() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rm -f "$T/fg.log"; rg test-guard "$TE0" PATH="$FG:$PATH" GIT_DIR="$T/nowhere"
+  actsask && noerr && inlog -c core.fsmonitor=false protocol.allow=never cat-file -e 'HEAD:./READBACK.md' GIT_NO_LAZY_FETCH=1 && ! grep -q '^GIT_DIR=' "$T/fg.log"; }
+r_pv29b() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rm -f "$T/fg.log"; rg test-guard "$TE0" PATH="$FG:$PATH" GIT_DIR="$T/nowhere" READBACK_HOOKS=0; quiet && noerr && nolog; }
+r_pv29c() { reset; grepo "$T/g"; rm -f "$T/fg.log"; rg test-guard "$TE0" PATH="$FG:$PATH"; actsask && noerr && nolog; }
+r_pv30() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; rg test-guard "$TE0"; actsask && noerr; }
+r_pv31() { reset; grepo "$T/g" "$ROWT"; rg test-guard "$TE0"; quiet && noerr; }
+r_pv32() { reset; grepo "$T/g" '| Hooks off | test-guard, claim-check | x |'; gwork "$ROWT"; rg test-guard "$TE0"; quiet && noerr || return 1
+  trn "$U" "$E"; rg claim-check "$(stop 'Done, tests pass.')"; blk && noerr; }
+r_pv33() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; ss CLAUDE_PROJECT_DIR="$T/g"; hasout 'readback: Hooks off names not in the committed READBACK.md are ignored: test-guard'; }
+r_pv34() { reset; printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n%s\n' "$GATE_ROW" "$ROWT" > "$T/p/READBACK.md"; rh test-guard "$TE0"; r=0; { quiet && noerr; } || r=1; cp "$T/rb.off" "$T/p/READBACK.md"; return $r; }
+r_pv35() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; rm -f "$T/fg.log"; rg test-guard "$TE0" READBACK_HOOKS_OFF=test-guard PATH="$FG:$PATH"; quiet && noerr && nolog; }
+r_pv37() { reset; rm -rf "$T/g"; mkdir -p "$T/g"; gt "$T/g" init -q; { head -c 1000000 /dev/zero; printf '\n| Hooks off | test-guard | x |\n'; } > "$T/g/READBACK.md"; gt "$T/g" add READBACK.md; gt "$T/g" commit -qm x
+  gwork "$ROWT"; rg test-guard "$TE0"; actsask && noerr || return 1
+  ss CLAUDE_PROJECT_DIR="$T/g"; hasout 'are ignored: test-guard'; }
+r_pv38() { reset; rm -rf "$T/g"; mkdir -p "$T/g"; gt "$T/g" init -q; gwork "$ROWT"; rg test-guard "$TE0"; quiet && noerr; }
+r_pv40() { reset; rm -rf "$T/g2"; mkdir -p "$T/g2"; gt "$T/g2" init -q; echo x > "$T/g2/a"; gt "$T/g2" add a; gt "$T/g2" commit -qm a
+  t0=$(now_ms); ok40=1; i=0; while [ $i -lt 20 ]; do rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g2"; quiet || ok40=0; i=$((i+1)); done; el=$(( $(now_ms) - t0 ))
+  [ $ok40 = 1 ] && under "$el" 3000; }
+yr "PV20 READBACK.md deleted from the working copy, still in HEAD: the hook acts" r_pv20
+yr "PV21 READBACK.md git rm'ed (index and tree), still in HEAD: the hook acts" r_pv21
+yr "PV22 READBACK.md deletion committed: quiet (residual)" r_pv22
+yr "PV23 git repo whose HEAD never had READBACK.md: quiet" r_pv23
+yr "PV24 session-start says READBACK.md is missing but tracked, readback stays ON" r_pv24
+yr "PV25 the person's off flag wins and no git runs" r_pv25
+yr "PV26 deleted READBACK.md: claim-check blocks" r_pv26
+yr "PV27 subproject without READBACK.md under a repo root that has one: quiet" r_pv27
+yr "PV28 GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CONFIG_PARAMETERS in the hook env do not steer git: the hook acts" r_pv28
+r_pv28c() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' '| Hooks off |  | x |' >> "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x
+  cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' "$ROWT" >> "$T/g/sub/READBACK.md"
+  rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_CEILING_DIRECTORIES="$T/g"; actsask && noerr || return 1
+  ss CLAUDE_PROJECT_DIR="$T/g/sub" GIT_CEILING_DIRECTORIES="$T/g"; hasout 'Hooks off names not in the committed READBACK.md are ignored: test-guard'; }
+r_pv28d() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x; rm "$T/g/sub/READBACK.md"
+  rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_CEILING_DIRECTORIES="$T/g"; actsask && noerr; }
+yr "PV28c GIT_CEILING_DIRECTORIES at the repo top, PROJ a subdirectory: HEAD row still read, the hook acts and the warning shows" r_pv28c
+yr "PV28d the same, READBACK.md deleted in the subdirectory: the hook acts" r_pv28d
+r_pv28v() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' '| Hooks off |  | x |' >> "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x
+  cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' "$ROWT" >> "$T/g/sub/READBACK.md"
+  rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" "$1=zz"; actsask && noerr || return 1
+  ss CLAUDE_PROJECT_DIR="$T/g/sub" "$1=zz"; hasout 'Hooks off names not in the committed READBACK.md are ignored: test-guard'; } # r_pv28v VAR : a bad value in VAR must not reach git
+r_pv28e() { r_pv28v GIT_DISCOVERY_ACROSS_FILESYSTEM; }
+r_pv28f() { r_pv28v GIT_CONFIG_NOSYSTEM; }
+r_pv28g() { r_pv28v GIT_TEST_ASSUME_DIFFERENT_OWNER; }
+r_pv28h() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x; rm "$T/g/sub/READBACK.md"
+  rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_DISCOVERY_ACROSS_FILESYSTEM=zz; actsask && noerr; }
+yr "PV28e GIT_DISCOVERY_ACROSS_FILESYSTEM=zz, subdirectory project: HEAD row still read, the hook acts and the warning shows" r_pv28e
+yr "PV28f GIT_CONFIG_NOSYSTEM=zz, same: the hook acts and the warning shows" r_pv28f
+yr "PV28g GIT_TEST_ASSUME_DIFFERENT_OWNER=zz, same: the hook acts and the warning shows" r_pv28g
+yr "PV28h GIT_DISCOVERY_ACROSS_FILESYSTEM=zz, READBACK.md deleted in the subdirectory: the hook acts" r_pv28h
+# PV28i/j: the PV28c setup (rb_git runs) with an odd env name; PV28i: a glob over a symlink loop must not be expanded (hard kill after 5 s = the hook timeout)
+pvkill() { for c in $(pgrep -P "$1" 2>/dev/null); do pvkill "$c"; done; kill "$1" 2>/dev/null; }
+pv28_setup() { reset; rm -rf "$T/g"; mkdir -p "$T/g/sub"; gt "$T/g" init -q; cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' '| Hooks off |  | x |' >> "$T/g/sub/READBACK.md"; gt "$T/g" add sub/READBACK.md; gt "$T/g" commit -qm x
+  cat "$T/p/READBACK.md" > "$T/g/sub/READBACK.md"; printf '%s\n' "$ROWT" >> "$T/g/sub/READBACK.md"; }
+r_pv28i() { pv28_setup; rm -rf "$T/gl"; mkdir -p "$T/gl"; i=0; while [ $i -lt 12 ]; do ln -s . "$T/gl/l$i"; i=$((i+1)); done
+  printf '%s' "$TE0" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/g/sub" CLAUDE_PLUGIN_DATA="$T/data" GIT_DISCOVERY_ACROSS_FILESYSTEM=zz "Z $T/gl/*/*/*/*/*/*/*/*/*=1" "$BASH_BIN" "$HD/test-guard.sh" > "$T/gl.out" 2> "$T/err" &
+  hp=$!; i=0; while kill -0 "$hp" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  if kill -0 "$hp" 2>/dev/null; then pvkill "$hp"; wait "$hp" 2>/dev/null; rm -rf "$T/gl"; return 1; fi
+  wait "$hp" 2>/dev/null; OUT=$(cat "$T/gl.out"); RC=0; rm -rf "$T/gl"; actsask && noerr; }
+r_pv28j() { pv28_setup; rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g/sub" GIT_DISCOVERY_ACROSS_FILESYSTEM=zz "GIT_A-B=1"; actsask && noerr; }
+yr "PV28i an env name that is a glob over a symlink loop is not expanded: the hook finishes within 5 s and acts" r_pv28i
+yr "PV28j an env name GIT_A-B (not a valid identifier): the hook acts, nothing on stderr" r_pv28j
+yr "PV29 git runs hardened (fsmonitor off, no transport, no lazy fetch, no GIT_DIR) with cat-file -e HEAD:./READBACK.md" r_pv29
+yr "PV29b READBACK_HOOKS=0: no git call, quiet" r_pv29b
+yr "PV29c READBACK.md present, no Hooks off row: no git call" r_pv29c
+yr "PV30 Hooks off row added in the working copy only: the hook acts" r_pv30
+yr "PV31 Hooks off row committed: quiet" r_pv31
+yr "PV32 working row names fewer hooks than HEAD's: test-guard quiet, claim-check blocks" r_pv32
+yr "PV33 session-start names the Hooks off names HEAD does not list" r_pv33
+yr "PV34 no git repo: the working-copy Hooks off row counts" r_pv34
+yr "PV35 READBACK_HOOKS_OFF wins and no git runs" r_pv35
+yr "PV37 committed READBACK.md over 64 KB with NULs: the row past the cap is not read, nothing on stderr" r_pv37
+yr "PV38 unborn HEAD: the working-copy Hooks off row counts" r_pv38
+yr "PV40 20 runs in a git repo without READBACK.md: quiet and under 3 s" r_pv40
+reset
+
 # ---- H: Hooks off, plugin stand-down, install.sh copy (outer run only; the installed copy gets every case above via RB_HOOKS_DIR)
 if [ -z "${RB_HOOKS_DIR:-}" ]; then
 HP=$ROOT/hooks
@@ -1561,6 +1662,21 @@ hmutall "M107 mut: the cwd scope check is removed" 's|^  case $rb_hp/ in .*$|  r
 hmutall "M108 mut: global needs no g" 's/{ \[ "\$3" = g \]; return; }/return 0/' "pv7"
 hmutall "M109 mut: the size cap is removed" '/268435456/d' "pv13"
 hmutall "M123 mut: rb_hcmd accepts a fake user line inside a tool_use input" '/!= i + length/d' "pv90"
+hmutall "M110 mut: a missing READBACK.md stands down (no git check in rb_on)" 's/ || { rb_git cat-file -e [^}]*}//' "pv20 pv21"
+hmutall "M111 mut: HEAD:READBACK.md without ./ (repo-top path)" 's|HEAD:\./READBACK\.md|HEAD:READBACK.md|g' "pv27"
+hmutall "M112 mut: no HEAD intersection in rb_offset" 's/ \&\& rb_headcut$//' "pv30 pv33"
+hmutall "M140 mut: rb_git keeps GIT_* from the environment" '/^  unset GIT_DIR /d; /^  for rb_v in \$(compgen -e)/d' "pv28"
+hmutall "M146 mut: GIT_CEILING_DIRECTORIES stays in the environment of rb_git" 's/ GIT_CEILING_DIRECTORIES$//; /^  for rb_v in \$(compgen -e)/d' "pv28c pv28d"
+hmutall "M147 mut: rb_git keeps GIT_* variables it does not name (the GIT_* loop is removed)" '/^  for rb_v in \$(compgen -e)/d' "pv28e pv28f pv28g pv28h"
+# M148/M149 only where the hook's bash lists non-identifier env names in compgen -e (bash 3.2); bash 5 keeps them invisible, so the bugs cannot happen there
+if env 'GIT_A-B=1' "$BASH_BIN" -c 'compgen -e' | grep -qx 'GIT_A-B'; then
+hmutall "M148 mut: rb_git expands env names as globs (set -f removed)" '/^  set -f$/d' "pv28i"
+hmutall "M149 mut: rb_git prints errors for env names that are not identifiers" 's/ 2>\/dev\/null ;; esac; done/ ;; esac; done/' "pv28j"
+else echo "note: M148, M149 not run (platform guard): $BASH_BIN does not list non-identifier env names in compgen -e"; fi
+hmutall "M141 mut: rb_git without GIT_NO_LAZY_FETCH and protocol.allow=never" 's/GIT_NO_LAZY_FETCH=1 //; s/ -c protocol.allow=never//' "pv29"
+hmutall "M142 mut: git rc 141 is not HEAD has it" 's/0|141) ;;/0) ;;/' "pv37"
+hmutall "M143 mut: no HEAD copy counts as an empty HEAD row" 's/ \*) return 0 ;; esac$/ *) rb_qr= ;; esac/' "pv34 pv38"
+smut "M144 mut: the session-start tracked-in-git line is removed" 's/^  \[ -n "$RB_MDGIT" \] \&\& echo .*$//' r_pv24
 HD=$HP; reset; cp "$T/rb.off" "$T/p/READBACK.md" 2>/dev/null
 
 # K/V mutations: each rule cut out must fail its rows

@@ -230,6 +230,16 @@ yr "TW17 toggle copied alone (no lib.sh): refused, nothing written" r_tw17
 yr "TW18 no projects dir at all: refused" r_tw18
 yr "TW19 the live Claude Code line shape (U14): accepted" r_tw19
 
+# READBACK.md deleted but tracked in git HEAD, or a Hooks off row not in HEAD (docs/plans/readback-md-vs-head.md)
+gt() { d=$1; shift; git -C "$d" -c user.email=t@t -c user.name=t -c commit.gpgsign=false -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+grepo() { rm -rf "$1"; mkdir -p "$1"; gt "$1" init -q; printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n' "${2:-}" > "$1/READBACK.md"; gt "$1" add READBACK.md; gt "$1" commit -qm x; }
+r_pv36() { fresh; grepo "$T/g" '| Hooks off |  | x |'; printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n| Hooks off | test-guard | x |\n' > "$T/g/READBACK.md"
+  tgd "$T/g" status; [ $RC = 0 ] && has "Hooks off warning: Hooks off names not in the committed READBACK.md are ignored: test-guard" && ! has "Hooks off row: test-guard"; }
+r_pv36b() { fresh; grepo "$T/g"; rm "$T/g/READBACK.md"; tgd "$T/g" status; [ $RC = 0 ] && [ "${OUT%%
+*}" = "readback: ON (READBACK.md is missing here but tracked in git: the hooks act)" ] && has "READBACK.md: missing (tracked in git)" && ! has "acts only if READBACK.md exists"; }
+yr "PV36 status: a Hooks off name not in HEAD is reported as ignored, not as a reason" r_pv36
+yr "PV36b status, READBACK.md deleted but in HEAD: the hooks act" r_pv36b
+
 # each rule must fail with its line cut out: a copy of scripts/ and hooks/ with one edit
 MR=$T/mut; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/scripts" "$ROOT/hooks" "$MR/"
 tmut() { # tmut NAME SED_EXPR ROW_FN
@@ -258,6 +268,7 @@ tmut "M117 mut: freshness (-mmin -2) removed" 's/ -mmin -2//' r_tw5
 tmut "M118 mut: first hit, not the last" 's/| tail -n 1/| head -n 1/' r_tw4
 tmut "M119 mut: --global accepted without g" 's/\[ "$wg" = g \] || continue/:/' r_tw8
 tmut "M120 mut: cwd scope removed" 's/case $wp\/ in "$ROOT"\/\*) ;; \*) continue ;; esac/:/' r_tw6
+tmut "M145 mut: the tracked-in-git status lines are removed" 's/^    elif \[ -n "$mdgit" \].*$/    elif false; then :/' r_pv36b
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

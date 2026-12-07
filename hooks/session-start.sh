@@ -25,6 +25,7 @@ cat "$D/../rules/readback.md" 2>/dev/null
   a=""; for g in test-integrity-guard test-mask-guard; do sc_covers $g && a="$a${a:+, }$g"; done
   b=""; sc_covers claim-evidence-gate && b=claim-evidence-gate
   c=""; sc_covers failure-tracker && c=failure-tracker
+  [ -n "$RB_MDGIT" ] && echo "readback: READBACK.md is missing here but tracked in git, so readback stays ON. Tell the person."
   [ -n "$RB_FLAG_BAD" ] && echo "readback: an off flag for $RB_FLAG_BAD was not set by a person-typed /readback-off, so readback stays ON. Tell the person; /readback-off sets a trusted one."
   [ -n "$RB_OFFWARN" ] && echo "readback: $RB_OFFWARN"
   [ -n "$a$b$c" ] || exit 0

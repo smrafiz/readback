@@ -29,9 +29,20 @@ rb_dup_user() {
   grep -F "CLAUDE_CONFIG_DIR:-\$HOME/.claude}/hooks/readback/${1:-}.sh" "$rb_uc/settings.json" 2>/dev/null | grep -q ' #readback"' # user-shaped entries only
 }
 
+# rb_git ARGS : git -C PROJ in a subshell with every GIT_* variable dropped (a settings env block is untrusted; no globbing of env names, odd names do not print), no fsmonitor, no lazy fetch,
+# no transport, no prompt, stderr dropped. Only ever called with cat-file: no index read, no hooks, no textconv or filters.
+rb_git() (
+  unset GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_EXEC_PATH GIT_CEILING_DIRECTORIES
+  set -f
+  for rb_v in $(compgen -e); do case $rb_v in GIT_*) unset "$rb_v" 2>/dev/null ;; esac; done
+  GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 exec git -C "$PROJ" -c core.fsmonitor=false -c protocol.allow=never "$@" 2>/dev/null
+)
+
 # rb_row : column 3 of the READBACK.md row named "Hooks off", read like cell() in scripts/readback-tier.sh; status 3 no row, 4 ambiguous
-rb_row() {
-  head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | tr -d '\r' | awk -F'|' -v k="Hooks off" '
+rb_row() { head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | rb_rowp; }
+# rb_rowp : rb_row's parser; READBACK.md text on stdin
+rb_rowp() {
+  tr -d '\r' | awk -F'|' -v k="Hooks off" '
     { if (match($0, /^[ \t]*(```+|~~~+)/)) {
         m=substr($0, RSTART, RLENGTH); gsub(/[ \t]/, "", m); c=substr(m, 1, 1); l=length(m)
         if (!fence) { fence=1; fc=c; fl=l }
@@ -49,6 +60,35 @@ rb_row() {
     END { if (!rows) exit 3; if (rows > 1 || bad) exit 4; print v }'
 }
 
+# rb_headcut : rb_ov holds the working-copy Hooks off names. When git HEAD holds READBACK.md, keep a hook name only if HEAD's row lists it too
+# (HEAD text can only remove names, never add); dropped names go to RB_OFFWARN. No HEAD copy (not git, unborn HEAD, never committed): rb_ov as is.
+# git exit 0, or 141 (SIGPIPE after the 64 KB cap), means HEAD has it.
+rb_headcut() {
+  rb_qr=$(rb_git cat-file blob HEAD:./READBACK.md | head -c 65536 | tr -d '\0' | rb_rowp; echo "[${PIPESTATUS[0]}:${PIPESTATUS[3]}]")
+  rb_qs=${rb_qr##*\[}; rb_qr=${rb_qr%\[*}
+  case ${rb_qs%%:*} in 0|141) ;; *) return 0 ;; esac
+  rb_qs=${rb_qs#*:}; [ "${rb_qs%\]}" = 0 ] || rb_qr=
+  rb_qh=
+  while IFS= read -r rb_n; do
+    case $rb_n in test-guard|claim-check|gate-count|session-start) rb_qh="$rb_qh $rb_n " ;; esac
+  done <<EOL
+$(printf '%s' "$rb_qr" | tr -d '`' | tr ', ;' '\n\n\n')
+EOL
+  rb_qk=; rb_qd=
+  while IFS= read -r rb_n; do
+    case $rb_n in
+      '') ;;
+      test-guard|claim-check|gate-count|session-start)
+        case $rb_qh in *" $rb_n "*) rb_qk="$rb_qk $rb_n" ;; *) rb_qd="$rb_qd${rb_qd:+, }$rb_n" ;; esac ;;
+      *) rb_qk="$rb_qk $rb_n" ;;
+    esac
+  done <<EOL
+$(printf '%s' "$rb_ov" | tr -d '`' | tr ', ;' '\n\n\n')
+EOL
+  rb_ov=$rb_qk
+  [ -z "$rb_qd" ] || RB_OFFWARN="Hooks off names not in the committed READBACK.md are ignored: $rb_qd"
+}
+
 # rb_offset : sets RB_OFF (" name " per hook turned off) and RB_OFFWARN. The env var wins, even set to empty.
 rb_offset() {
   RB_OFF=; RB_OFFWARN=
@@ -56,6 +96,7 @@ rb_offset() {
   else
     rb_ov=$(rb_row); rb_rc=$?
     if [ "$rb_rc" = 4 ]; then RB_OFFWARN="the Hooks off row is ambiguous (twice, or in a code fence or comment): nothing turned off"; rb_ov=; fi
+    [ -n "$rb_ov" ] && rb_headcut
   fi
   while IFS= read -r rb_n; do
     case $rb_n in
@@ -191,7 +232,10 @@ rb_flag_off() {
 rb_on() {
   rb_flag_off && return 1
   if [ -f "$RB_LIBDIR/.installed" ] && { rb_plugin_on || rb_dup_user "${1:-}"; }; then return 1; fi
-  [ "${READBACK_HOOKS:-1}" != 0 ] && [ -f "$PROJ/READBACK.md" ] || return 1
+  RB_MDGIT=
+  [ "${READBACK_HOOKS:-1}" != 0 ] || return 1
+  # READBACK.md deleted from the working copy but tracked in HEAD (./ = relative to PROJ, not the repo top): the hooks still act
+  [ -f "$PROJ/READBACK.md" ] || { rb_git cat-file -e HEAD:./READBACK.md && RB_MDGIT=1; } || return 1
   rb_offset
   case $RB_OFF in *" ${1:-}"" "*) return 1 ;; esac
   return 0
