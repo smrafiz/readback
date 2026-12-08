@@ -11,4 +11,4 @@ If the readback SessionStart hook output says readback is OFF, ignore this rule 
 - Two failed attempts at the same gate: stop patching, write readback-handoff, and continue in a fresh session.
 - Agents never push. Commit named paths (`git commit --only`); a person sees `git show --stat` before any push.
 - One step at a time: report evidence, wait for "go". New session per chunk, with readback-handoff.
-- End every reply that reports work with an issues list: broken, risky, not done, not checked.
+- End every reply that reports work with an issues list: BROKEN, RISK, NOT DONE, UNKNOWN.
