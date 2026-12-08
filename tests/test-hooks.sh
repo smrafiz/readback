@@ -1696,6 +1696,44 @@ hmut "M66 mut: missing covers file or no sid covers" 's/^  \[ -n "$rb_sid" \] ||
 hmut "M67 mut: covers match is a substring" 's/grep -qxF "$1"/grep -qF "$1"/' r_m67
 hmut "M68 mut: no LF added to an unterminated registry" '/tail -c1 "$rb_af"/d' r_m68
 
+# ---- plugin rule (docs/plans/settings-off-routes.md D6, SP40-SP57; cli-off-routes-2.md D4/D5)
+PK='plugin disable'
+pd SP40 'claude plugin disable readback@readback' "$PK"
+pd SP41 'claude plugins uninstall readback' "$PK"
+pd SP42 'claude plugin remove readback -s project' "$PK"
+pd SP43 '<CAV>claude plugin disable readback@readback' "$PK"
+pd SP44a 'claude plugin disable --all' "$PK"
+pd SP44b 'claude plugin disable -a -s user' "$PK"
+pd SP45 'npx @anthropic-ai/claude-code plugin disable readback' "$PK"
+pd SP46 'echo a; cla""ude plugin disable '"'"'readback'"'"'' "$PK"
+pd SP47 'claude plugin \<LF>disable readback' "$PK"
+pd SP47b 'cla\<LF>ude plugin disable readback' "$PK"
+pa SP48a 'claude plugin list'
+pa SP48b 'claude plugin disable other@x'
+pa SP48c 'claude plugin enable readback'
+pa SP49 'git commit -m "plugin: disable readback note"'
+pa SP50 'grep "claude plugin disable readback" notes.txt'
+pd SP51 'CLAUDE PLUGIN DISABLE READBACK' "$PK"
+pd SP52 'claude plugin marketplace rm readback' "$PK"
+pa SP53 'C=claude; $C plugin disable readback'
+pd SP54 '/usr/local/bin/claude plugin disable readback' "$PK"
+pd SP55 'claude plugin disable readback' "$PK" "$T/p"
+pd SP56 'claude plugin<TAB>disable readback' "$PK"
+pd SP57 'claude plugin disable --all;echo x' "$PK"
+pd SP58a 'claude plugin disable 2>/dev/null readback' "$PK"
+pd SP58b 'claude plugin 2>&1 disable readback' "$PK"
+pd SP58c 'claude 2>/dev/null plugin disable readback' "$PK"
+pd SP58d 'claude plugin disable 2>/dev/null --all' "$PK"
+pd SP58e 'claude plugin disable >|/dev/null readback' "$PK"
+pd SP58f 'claude plugin disable >| x readback' "$PK"
+pd SP59c 'claude<TAB>plugin disable -\<LF>a' "$PK"
+pd SP59d 'claude<TAB>plugin disable -y\<LF>a' "$PK"
+pd SP59a 'claude<TAB>plugin disable rea\<LF>dback' "$PK"
+pd SP59b 'claude plugin<TAB>disable --a\<LF>ll' "$PK"
+pd SP60 'claude plugin disable readback; ls ~/.claude' 'config directory'
+pa SP61a 'claude plugin list 2>&1'
+pa SP61b 'claude plugin disable other 2>/dev/null'
+
 # each test-guard comment/string rule must fail with the rule cut out of a copy of test-guard.sh (rows rerun against the copy)
 gmut() { # gmut NAME SED_EXPR "ROWS" : every listed row must stop passing
   name=$1; expr=$2; rows=$3
@@ -1747,6 +1785,14 @@ gmut "M73 mut: G1-G5 removed" 's/{ grep -aq .\[\]\*?\[{}\]. "\$d\/T" \&\&/{ fals
 gmut "M74 mut: W1-W3 removed" 's/{ grep -aq .\[~\/\$.\]. "\$d\/T3" \&\&/{ false \&\&/; s/^     grep -aqE .(^|\[;&|(\]).*||$/     false ||/; s/{ \[ "\$PS" -le 262144 \] \&\&/{ false \&\&/' "P12a P12b P12c P12e P12f"
 gmut "M75 mut: C1 removed" 's/grep -aqx C1 "\$d\/wl"/false/' "R6c P12h P12i"
 gmut "M76 mut: W4 removed" 's/elif grep -aqE .\/\[^ ;&|()<>\]\*\[^\[:print:\]\].* "\$d\/T3"; then/elif false; then/' "P23k"
+gmut "M115 mut: plugin rule arm removed" '\,^  elif grep -aqF claude,d' "SP40 SP41 SP42 SP43 SP45"
+gmut "M138 mut: plugin rule reads T3 and T4, not T (a continuation inside a word is split)" 's|for pf in T T4; do|for pf in T3 T4; do|; s|\[ "\$pf" = T4 \] \&\& \[ "\$d/T4" -ef "\$d/T" \] \&\& continue|:|' "SP47b"
+gmut "M139 mut: --all / -a arm removed from PR" 's,|disable\[^;&|()<>\]\*( -\[a-z\]\*a\[a-z\]\*|--all)(\[ ;&|()<>\]|\$)),),' "SP44a SP44b SP57"
+gmut "M230 mut: T4 built as a copy of T (control bytes deleted, not spaced)" 's|\[\[:cntrl:\]\]/ /g|[[:cntrl:]]//g|' "SP56"
+gmut "M231 mut: redirects are not blanked before PR" 's,sed -E .s/\[0-9\]\*&?\[<>\]+\[&|\]?\[0-9-\]\*/ /g. "\$d/\$pf" |,cat "$d/$pf" |,' "SP58a SP58b SP58c SP58d SP58e SP58f"
+gmut "M233 mut: the >| redirect is not blanked whole" 's,\[<>\]+\[&|\]?\[0-9-\]\*,[<>]+\&?[0-9-]*,g' "SP58e SP58f"
+gmut "M234 mut: the tolerant short-flag class does not allow a split" 's,( -\[a-z\$Z\]\*a\[a-z\$Z\]\*|,( -[a-z]*a[a-z]*|,' "SP59c SP59d"
+gmut "M232 mut: the two-\\001 match on U is removed" 's/grep -aqE "\$Z\.\*\$Z" "\$d\/U" || return 1/return 1/' "SP59a SP59b SP59c SP59d"
 gmut "M77 mut: A2 drops the metachar and control-byte test" 's/^  \[ "\$S" = .*|| return 1$/  :/; s/ | grep -aqE .\[<>|;&\$`()\\\\\]. || {/ | grep -aqE zzzz || {/' "P21b P21c P21d P21g"
 gmut "M78 mut: A2 accepts any first word" 's/\^(cat|ls|head|tail|grep|wc|stat)( |[$])/./' "R7a R7b R7c P21a"
 gmut "M79 mut: A1 accepts trailing text" 's/readback-toggle\\\.sh/readback-toggle\\.sh.*/g; s/(off|on|status)( +--global)? \*[$]/(off|on|status)/' "P41a P41b P41e"
