@@ -100,6 +100,18 @@ bash_allowed() {
   printf '%s' "$S" | grep -aqE '[<>|;&$`()\\]' || { printf '%s' "$S" | grep -aqE '^(cat|ls|head|tail|grep|wc|stat)( |$)' && return 0; }
   printf '%s' "$S" | grep -aqE '^bash +(~'"${hq:+|$hq}"')/\.claude/supercharger/tools/[a-z0-9_-]+\.sh( +[a-z0-9_.=-]+)* *$'
 }
+# pdis : 0 when PR matches T or T4 with redirects blanked (T4 skipped when it is T). A joined \<LF> and a TAB are both \001 in U, so a command with two or more
+# \001 (".../rea\<LF>dback" after a TAB) is also matched on U with \001 optional inside every word and allowed as a separator
+pdis() {
+  for pf in T T4; do
+    [ "$pf" = T4 ] && [ "$d/T4" -ef "$d/T" ] && continue
+    sed -E 's/[0-9]*&?[<>]+[&|]?[0-9-]*/ /g' "$d/$pf" | grep -aqE "$PR" && return 0
+  done
+  Z=$(printf '\001'); grep -aqE "$Z.*$Z" "$d/U" || return 1
+  lw() { printf '%s' "$1" | sed "s/./&$Z*/g; s/$Z\*\$//"; }
+  PT="(^|[^a-z0-9_.-])$(lw claude)[^;&|()<>]*[ $Z]$(lw plugin)s?[ $Z][^;&|()<>]*(($(lw disable)|$(lw uninstall)|$(lw remove)|$(lw rm))[ $Z][^;&|()<>]*$(lw readback)|$(lw disable)[^;&|()<>]*( -[a-z$Z]*a[a-z$Z]*|$(lw --all))([ $Z;&|()<>]|\$))"
+  sed -E 's/[0-9]*&?[<>]+[&|]?[0-9-]*/ /g' "$d/U" | grep -aqE "$PT"
+}
 bashcheck() {
   [ "$PS" -le 8388608 ] || bdeny "command too large to check"
   # (a regex grep -o of a 7 MB command is slow on BSD grep: cut the value out with sed instead; the first unescaped quote ends it)
@@ -107,11 +119,12 @@ bashcheck() {
   tail -c +$((off + 11)) "$d/in" | head -1 | sed -e 's/^[[:space:]]*"//' -e 's/\\\\//g' -e 's/\\"//g' -e 's/".*$//' -e 's,\\/,/,g' -e 's/\\u[0-9a-fA-F]\{4\}/?/g' \
     -e "s/\\\\[ntrfb]/$(printf '\001')/g" -e "s/'//g" -e 's/\\//g' -e 'y/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/' > "$d/U"
   [ -s "$d/U" ] || return 0
-  # T: control bytes deleted (".cl<TAB>aude"); T3: control bytes turned into ";" (word breaks). Both equal U when it holds none (the fast path for big commands)
+  # T: control bytes deleted (".cl<TAB>aude"); T3: control bytes turned into ";" (word breaks); T4: control bytes turned into spaces. All equal U when it holds none (the fast path for big commands)
   if grep -aq '[[:cntrl:]]' "$d/U"; then
     sed -e 's/[[:cntrl:]]//g' "$d/U" > "$d/T"
+    sed -e 's/[[:cntrl:]]/ /g' "$d/U" > "$d/T4"
     sed -e "y/$(printf '\001\002\003\004\005\006\007\010\011\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177')/$(printf '%31s' | tr ' ' ';')/" "$d/U" > "$d/T3"
-  else ln "$d/U" "$d/T" 2>/dev/null || cp "$d/U" "$d/T"; ln "$d/U" "$d/T3" 2>/dev/null || cp "$d/U" "$d/T3"; fi
+  else ln "$d/U" "$d/T" 2>/dev/null || cp "$d/U" "$d/T"; ln "$d/U" "$d/T3" 2>/dev/null || cp "$d/U" "$d/T3"; ln "$d/U" "$d/T4" 2>/dev/null || cp "$d/U" "$d/T4"; fi
   hl=$(printf '%s' "${HOME:-}" | sed 'y/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/'); hq=$(printf '%s' "$hl" | sed 's,[][\.*^$+?(){}|/],\\&,g')
   hg=; [ -z "$hq" ] || hg="|$hq"
   RB_MODE=B RB_W=$(fld cwd) HOME=${HOME:-} awk "$RB_AWK" > "$d/wl" 2>/dev/null
@@ -119,6 +132,8 @@ bashcheck() {
   set -- -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off
   case ${CLAUDE_CONFIG_DIR:-} in /*) set -- "$@" -e "$(printf '%s' "$CLAUDE_CONFIG_DIR" | sed 'y/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/')" ;; esac
   DL='[ ;&|()<>]'
+  # PR: claude plugin disable|uninstall|remove|rm ... readback, or disable --all / -a (on T and T4: T joins a \<LF> continuation, T4 keeps a TAB as a word break)
+  PR='(^|[^a-z0-9_.-])claude[^;&|()<>]*[ ]plugins?[ ][^;&|()<>]*((disable|uninstall|remove|rm)[ ][^;&|()<>]*readback|disable[^;&|()<>]*( -[a-z]*a[a-z]*|--all)([ ;&|()<>]|$))'
   # L1/L2 fixed strings and G1-G5 globs on T; W1 home/root words, W2 .. words, W3 bare cd on T3; C1 the cwd; W4 (non-ASCII word with a slash) only picks the kind
   # (the cheap greps gate the heavy patterns: a long literal alternation is slow on BSD grep over MBs)
   if grep -aqF "$@" "$d/T" ||
@@ -129,6 +144,7 @@ bashcheck() {
      { [ "$PS" -le 262144 ] && grep -aq '[/.~]' "$d/T3" && tr ' ;&|()<>' '\n\n\n\n\n\n\n\n' < "$d/T3" | RB_MODE=R RB_W=$(fld cwd) RB_PROJ=$PROJ HOME=${HOME:-} awk "$RB_AWK" 2>/dev/null | grep -aq 1; } ||
      grep -aqx C1 "$d/wl"; then k="config directory"
     for n in readback-covers hook-asks readback-off; do grep -aqE "(^|[^a-z0-9_.-])$n([^a-z0-9_.-]|\$)" "$d/T3" && { k=$n; break; }; done
+  elif grep -aqF claude "$d/T" "$d/T4" && pdis; then k="plugin disable"
   elif grep -aqE '/[^ ;&|()<>]*[^[:print:]]|[^[:print:]][^ ;&|()<>]*/' "$d/T3"; then k="non-ASCII path"
   else return 0
   fi
