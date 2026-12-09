@@ -10,7 +10,8 @@ msg=$(rb_field last_assistant_message | sed 's/\\[nrt]/ /g' | tr 'A-Z' 'a-z' |
   sed -E "s/not (done|fixed|checked|run)//g; s/isn.t (done|fixed)//g; s/is not (done|fixed)//g; s/once (this|it) is done//g; s/nothing is (done|fixed)//g; s/(done|fixed)-//g")
 [ -n "$msg" ] || exit 0
 printf '%s' "$msg" | grep -qE '(^|[^a-z])(done|fixed|(tests?|suite|build|checks?|ci|lint|everything)( (is|are))?( now)? (pass(es|ed|ing)?|green)|all (tests )?pass(ed|ing)?)([^a-z-]|$)' || exit 0
-tp=$(rb_field transcript_path); [ -n "$tp" ] && [ -f "$tp" ] && [ -r "$tp" ] || exit 0
+tp=$(rb_field transcript_path); [ -n "$tp" ] || exit 0
+[ -f "$tp" ] && [ -r "$tp" ] || { printf '%s\n' '{"decision":"block","reason":"readback cannot check this claim: the session transcript is missing (deleted?). Tell the person."}'; exit 0; }
 RB_GT=$(rb_gates) # cached for rb_scan
 gw=$(printf '%s\n' "$RB_GT" | awk '{ print $1 }')
 [ -n "$gw" ] || gw=$(printf '%s\n' npm pnpm yarn bun pytest cargo go jest vitest phpunit rspec mvn gradle make)

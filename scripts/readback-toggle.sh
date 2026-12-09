@@ -69,7 +69,7 @@ find_witness() {
   [ -d "$CFG/projects" ] || return 1
   while IFS= read -r wf; do
     [ -n "$wf" ] || continue
-    wl=$(rb_hcmd "$wf" | tail -n 1)
+    wl=$(rb_hcmd "$wf" | if [ "$1" = global ]; then cat; else awk '$3 != "g"'; fi | tail -n 1) # a project flag needs a non --global witness, as rb_flag_scope project does
     [ -n "$wl" ] || continue
     IFS=' ' read -r wu wk wg wc <<EOL
 $wl

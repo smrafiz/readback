@@ -3,7 +3,7 @@
 # that targets them; (2) ask before a test file loses assertions, gains skips, or is loosened. (1) never stands down for Supercharger (no sc_covers)
 # and is a coarse text match, not a parser (docs/plans/off-switch-bash-guard.md).
 set -u
-. "$(dirname "$0")/lib.sh" || exit 0
+. "$(dirname "$0")/lib.sh" || exit 127
 rb_on test-guard || exit 0
 bdeny() { # bdeny KIND : print the Bash deny and stop
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command names readback'"'"'s records, its off switch or the config directory (%s), so it is denied. Agents may not change them; the person can, outside the agent (the off switch is the readback-off command). To read them, run one simple cat, ls, head, tail, grep, wc or stat with no pipe, redirect, ; & $ or backquote. If the command only names the path in text, put that text in a file (git commit -F <file>)."}}\n' "$1"
