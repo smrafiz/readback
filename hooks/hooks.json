@@ -9,7 +9,7 @@
     "PreToolUse": [
       {
         "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash",
-        "hooks": [{ "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/test-guard.sh\" || true", "timeout": 5 }]
+        "hooks": [{ "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/test-guard.sh\"; [ $? != 127 ] || { echo 'readback: a readback hook file is missing (test-guard.sh or lib.sh); restart Claude Code or reinstall readback' >&2; exit 2; }", "timeout": 5 }]
       }
     ],
     "Stop": [

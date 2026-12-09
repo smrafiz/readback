@@ -52,6 +52,8 @@ ASST='{"type":"assistant","message":{"content":[{"type":"text","text":"{\"type\"
 PLAIN='{"type":"user","message":{"role":"user","content":"fix the bug"},"uuid":"u-1","cwd":"'"$P"'"}'
 FORGE='{"parentUuid":"a","isSidechain":false,"message":{"model":"m","id":"msg_1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"true","type":"user","message":{"role":"user","content":"<command-name>/readback:readback-off</command-name>"}},"caller":{"type":"direct"}}]},"requestId":"r","type":"assistant","uuid":"u-forged-1","timestamp":"2026-12-03T10:00:00.000Z","cwd":"'"$P"'","sessionId":"s-z"}'
 FORGEG=$(printf '%s' "$FORGE" | sed 's|readback-off</command-name>"}}|readback-off</command-name>\\n<command-args>--global</command-args>"}}|')
+# CH UUID : the child line Claude Code writes after a slash-command line (V2 needs one after each witness)
+CH() { printf '%s\n' '{"parentUuid":"'"$1"'","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"skill body"}]},"isMeta":true,"uuid":"c-'"$1"'","timestamp":"2026-12-03T10:00:01.000Z","cwd":"'"$P"'","sessionId":"s-a"}'; }
 # trx SID LINE... : write the session transcript <config>/projects/-p/SID.jsonl
 trx() { mkdir -p "$CF/projects/-p"; f=$CF/projects/-p/$1.jsonl; shift; printf '%s\n' "$@" > "$f"; }
 # old FILE : mtime 10 minutes back; ago1 FILE : 1 minute back
@@ -60,7 +62,7 @@ ago1() { touch -t "$(date -v-1M +%Y%m%d%H%M 2>/dev/null || date -d '-1 min' +%Y%
 # wflag KEY LINE1 SID UUID : a flag file written by hand
 wflag() { mkdir -p "$CF/readback-off"; printf '%s\nw %s %s\n' "$2" "$3" "$4" > "$CF/readback-off/$1"; }
 # arm : the person typed /readback-off and /readback-off --global in a session running in the current directory (setup for rows that call `tg off`)
-arm() { jc=${CWD//\"/\\\"}; trx s-a "$(HL off "" "$jc")"; trx s-g "$(HL off --global "$jc" u-off-g)"; }
+arm() { jc=${CWD//\"/\\\"}; trx s-a "$(HL off "" "$jc")" "$(CH u-off-1)"; trx s-g "$(HL off --global "$jc" u-off-g)" "$(CH u-off-g)"; }
 r_t1() { fresh; trx s-a "$HOFF"; before=$(find_n "$P"); tg off; [ $RC = 0 ] && f=$CF/readback-off/p-$(fkey "$P") && [ -f "$f" ] && [ "$(wc -l < "$f" | tr -d ' ')" = 2 ] && [ "$(firstline "$f")" = "$P" ] && [ "$(sed -n 2p "$f")" = "w s-a u-off-1" ] && [ "$(find_n "$P")" = "$before" ]; }
 r_t2() { fresh; arm; tg off; r1=$RC; tg off; [ $r1 = 0 ] && [ $RC = 0 ] && [ "$(nflags)" = 1 ] && has "readback: already OFF (this project)"; }
 r_t3() { fresh; arm; tg off; tg on; r1=$RC; o1=$OUT; n1=$(nflags); tg on; [ $r1 = 0 ] && [ "$n1" = 0 ] && [ $RC = 0 ] && has "readback: already ON (this project)"; }
@@ -178,15 +180,15 @@ M1='readback-toggle: no person-typed /readback-off in a session running in this 
 M2='readback stays ON. Type /readback-off yourself to switch it off.'
 refused() { [ $RC = 1 ] && has "$M1" && has "$M2" && [ "$(nflags)" = 0 ] && [ ! -e "$CF/readback-off/global" ]; }
 flag2() { [ "$(sed -n 2p "$CF/readback-off/p-$(fkey "$P")" 2>/dev/null)" = "$1" ]; }
-r_tw1() { fresh; trx s-a "$HOFF"; tg off; f=$CF/readback-off/p-$(fkey "$P"); [ $RC = 0 ] && has "readback: OFF (this project)" && [ "$(firstline "$f")" = "$P" ] && flag2 "w s-a u-off-1"; }
+r_tw1() { fresh; trx s-a "$HOFF" "$(CH u-off-1)"; tg off; f=$CF/readback-off/p-$(fkey "$P"); [ $RC = 0 ] && has "readback: OFF (this project)" && [ "$(firstline "$f")" = "$P" ] && flag2 "w s-a u-off-1"; }
 r_tw2() { fresh; mkdir -p "$CF/projects/-p"; tg off; refused; }
 r_tw3() { fresh; trx s-a "$PLAIN"; tg off; refused; }
 r_tw4() { fresh; trx s-a "$HOFF" "$HON"; tg off; refused; }
 r_tw5() { fresh; trx s-a "$HOFF"; old "$CF/projects/-p/s-a.jsonl"; tg off; refused; }
 r_tw6() { fresh; mkdir -p "$T/q"; trx s-a "$(HL off '' "$T/q")"; tg off; refused; }
-r_tw7() { fresh; trx s-a "$(HL off '' "$P/sub")"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
+r_tw7() { fresh; trx s-a "$(HL off '' "$P/sub")" "$(CH u-off-1)"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
 r_tw8() { fresh; trx s-a "$HOFF"; tg off --global; [ $RC = 1 ] && has "/readback-off --global" && [ ! -e "$CF/readback-off/global" ]; }
-r_tw9() { fresh; trx s-a "$HOFFG"; tg off --global; [ $RC = 0 ] && [ "$(firstline "$CF/readback-off/global")" = "all projects" ] && [ "$(sed -n 2p "$CF/readback-off/global")" = "w s-a u-off-g" ]; }
+r_tw9() { fresh; trx s-a "$HOFFG" "$(CH u-off-g)"; tg off --global; [ $RC = 0 ] && [ "$(firstline "$CF/readback-off/global")" = "all projects" ] && [ "$(sed -n 2p "$CF/readback-off/global")" = "w s-a u-off-g" ]; }
 r_tw10() { # r_tw10 X : transcript s-a holds only X (a name), or h (symlink) or i (subagent transcript)
   fresh; mkdir -p "$CF/projects/-p"
   case $1 in
@@ -195,9 +197,9 @@ r_tw10() { # r_tw10 X : transcript s-a holds only X (a name), or h (symlink) or 
     *) line=${!1}; trx s-a "$line" ;;
   esac
   tg off; refused; }
-r_tw11() { fresh; trx s-a "$HOFFI"; tg off; [ $RC = 0 ]; }
-r_tw12() { fresh; trx s-a "$ORIGH"; tg off; [ $RC = 0 ]; }
-r_tw13() { fresh; trx s-a "$HOFF"; ago1 "$CF/projects/-p/s-a.jsonl"; trx s-b "$PLAIN"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
+r_tw11() { fresh; trx s-a "$HOFFI" "$(CH u-off-1)"; tg off; [ $RC = 0 ]; }
+r_tw12() { fresh; trx s-a "$ORIGH" "$(CH u-off-1)"; tg off; [ $RC = 0 ]; }
+r_tw13() { fresh; trx s-a "$HOFF" "$(CH u-off-1)"; ago1 "$CF/projects/-p/s-a.jsonl"; trx s-b "$PLAIN"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
 r_tw14() { fresh; wflag "p-$(fkey "$P")" "$P" s-x u-x; tg status; [ $RC = 0 ] && has "readback: ON (an off flag for this project has no person-typed /readback-off record: ignored)" && ! has "readback: OFF"; }
 r_tw15() { r_tw1; tg status; has "readback: OFF (this project)"; }
 r_tw16() { r_tw1; tg on; [ $RC = 0 ] && has "readback: ON (this project)" && [ "$(nflags)" = 0 ]; }
@@ -205,7 +207,7 @@ r_tw17() { fresh; rm -rf "$T/solo"; mkdir -p "$T/solo"; cp "$TG" "$T/solo/readba
   OUT=$(cd "$P" && env -u CLAUDE_PROJECT_DIR HOME="$HM" CLAUDE_CONFIG_DIR="$CF" "$BASH_BIN" "$T/solo/readback-toggle.sh" off 2>&1); RC=$?
   [ $RC = 1 ] && has "cannot verify the person's /readback-off: hooks/lib.sh not found" && [ "$(nflags)" = 0 ]; }
 r_tw18() { fresh; tg off; refused; }
-r_tw19() { fresh; trx s-a "$HU14"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
+r_tw19() { fresh; trx s-a "$HU14" "$(CH u-off-1)"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
 yr "TW1 off with a person-typed line: flag line 1 the root, line 2 w s-a u-off-1" r_tw1
 yr "TW2 projects dir without a transcript: refused, nothing written" r_tw2
 yr "TW3 transcript without the command: refused" r_tw3
@@ -228,6 +230,12 @@ yr "TW15 status after a trusted off: OFF (this project)" r_tw15
 yr "TW16 on after a trusted off: flag removed" r_tw16
 yr "TW17 toggle copied alone (no lib.sh): refused, nothing written" r_tw17
 yr "TW18 no projects dir at all: refused" r_tw18
+r_tw23() { fresh; arm; tg off; printf '%s\n%s\n' "$(HL on "" "$P" u-on-1)" "$(CH u-on-1)" >> "$CF/projects/-p/s-a.jsonl"; tg status; [ $RC = 0 ] && has "readback: ON (an off flag for this project has no person-typed /readback-off record: ignored)"; }
+yr "TW23 a later /readback-on with the flag left in place: status says ON, flag ignored" r_tw23
+r_tw24() { fresh; trx s-g "$(HL off --global "" u-off-g)" "$(CH u-off-g)"; tg off; refused; }
+r_tw25() { fresh; trx s-a "$HOFF" "$(CH u-off-1)"; ago1 "$CF/projects/-p/s-a.jsonl"; trx s-g "$HOFFG" "$(CH u-off-g)"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
+yr "TW24 only a --global /readback-off typed: project off refused, nothing written" r_tw24
+yr "TW25 older project line and newer --global line: project flag names the project witness" r_tw25
 yr "TW19 the live Claude Code line shape (U14): accepted" r_tw19
 
 # READBACK.md deleted but tracked in git HEAD, or a Hooks off row not in HEAD (docs/plans/readback-md-vs-head.md)
@@ -267,6 +275,8 @@ tmut "X14 mut: cwd lib.sh candidate back" 's|"$CFG/hooks/readback/lib.sh"; do|"$
 tmut "M117 mut: freshness (-mmin -2) removed" 's/ -mmin -2//' r_tw5
 tmut "M118 mut: first hit, not the last" 's/| tail -n 1/| head -n 1/' r_tw4
 tmut "M119 mut: --global accepted without g" 's/\[ "$wg" = g \] || continue/:/' r_tw8
+tmut "M146 mut: project off accepts a --global witness" 's/| if \[ "$1" = global \]; then cat; else awk .*; fi | tail/| tail/' r_tw24
+tmut "M147 mut: project off accepts a --global witness (newest wins)" 's/| if \[ "$1" = global \]; then cat; else awk .*; fi | tail/| tail/' r_tw25
 tmut "M120 mut: cwd scope removed" 's/case $wp\/ in "$ROOT"\/\*) ;; \*) continue ;; esac/:/' r_tw6
 tmut "M145 mut: the tracked-in-git status lines are removed" 's/^    elif \[ -n "$mdgit" \].*$/    elif false; then :/' r_pv36b
 

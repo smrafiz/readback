@@ -383,7 +383,7 @@ cat > "$T/expected-project.json" <<'EOF'
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh\" || true #readback",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh\"; [ $? != 127 ] || { echo 'readback: a readback hook file is missing (test-guard.sh or lib.sh); restart Claude Code or reinstall readback' >&2; exit 2; } #readback",
             "timeout": 5
           }
         ]
@@ -509,7 +509,8 @@ nocheck "I30 --user with the plugin enabled: hooks skipped" test -e "$CC/hooks"
 # user scope
 fresh; runi --user >/dev/null 2>&1
 check "I31 --user: hook files in CLAUDE_CONFIG_DIR" test -f "$CC/hooks/readback/test-guard.sh"
-check "I32 --user: command uses CLAUDE_CONFIG_DIR with the HOME fallback" grep -qF '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/test-guard.sh\" || true #readback' "$CC/settings.json"
+check "I32 --user: command uses CLAUDE_CONFIG_DIR with the HOME fallback" grep -qF '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/test-guard.sh\"; [ $? != 127 ]' "$CC/settings.json"
+check "I32b --user: the test-guard command ends tagged after the refuse tail" grep -qF " exit 2; } #readback\"" "$CC/settings.json"
 nocheck "I33 --user: nothing under HOME/.claude" test -e "$HH/.claude"
 runi --user --uninstall >/dev/null 2>&1
 nocheck "I34 --user uninstall: hook files gone" test -e "$CC/hooks"
@@ -526,12 +527,24 @@ for t in sh bash dirname basename readlink mktemp cp chmod mv rm rmdir mkdir cmp
 fresh; out=$(PATH=$NE HOME=$HH CLAUDE_CONFIG_DIR=$CC "$BASH_BIN" "$IS" --project "$PP" 2>&1); rc=$?
 if [ "$rc" -ne 0 ]; then ok "I38 no python3 and no jq: non-zero exit"; else bad "I38 no python3 and no jq: non-zero exit"; fi
 has "I39 no python3 and no jq: says so" "$out" "neither python3 nor jq"
-has "I40 no python3 and no jq: prints the entries to paste" "$out" 'readback/test-guard.sh\" || true #readback"'
+has "I40 no python3 and no jq: prints the entries to paste" "$out" 'readback/test-guard.sh\"; [ $? != 127 ]' && has "I40b no python3 and no jq: the paste entry is tagged" "$out" 'exit 2; } #readback", "timeout": 5'
 nocheck "I41 no python3 and no jq: nothing written" sh -c "test -e '$PP/.claude/hooks' || test -e '$SJ'"
 # the hooks list is the one in hooks/hooks.json: five commands in, five tagged out
 nj=$(grep -c '"command"' "$ROOT/hooks/hooks.json"); ne=$(grep -c ' #readback"' "$T/expected-project.json")
 if [ "$nj" = "$ne" ] && [ "$nj" = 5 ]; then ok "I42 hooks.json and the fixture agree: five commands"; else bad "I42 hooks.json has $nj commands, fixture $ne"; fi
 
+# I69-I71 (docs/plans/pr-e1.md): no onFailure key; every hooks.json command gets the tag, with python3, jq and the paste fallback
+f_i69() { fresh; mkdir -p "$B"; for e in py jq; do
+    if [ $e = jq ]; then command -v jq >/dev/null 2>&1 || continue; PE=$FK:$PATH; else PE=$PATH; fi
+    printf '{}' > "$B/s.json"; PATH=$PE "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' >/dev/null 2>&1 || return 1
+    [ "$(grep -c onFailure "$B/s.json")" = 0 ] && [ "$(grep -o ' #readback"' "$B/s.json" | wc -l | tr -d ' ')" = 5 ] || return 1
+  done; return 0; }
+f_i70() { fresh; out=$(PATH=$NE "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' 2>/dev/null); rc=$?
+  [ $rc = 4 ] && [ "$(printf '%s\n' "$out" | grep -c ' #readback", "timeout"')" = 5 ] && [ "$(printf '%s\n' "$out" | grep -c onFailure)" = 0 ]; }
+f_i71() { fresh; printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"sh /x/hooks/foo.sh #supercharger"}]}]}}' > "$B/s.json"
+  "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' >/dev/null 2>&1 || return 1
+  "$BASH_BIN" "$MS" remove "$B/s.json" >/dev/null 2>&1 || return 1
+  [ "$(grep -c '#readback' "$B/s.json")" = 0 ] && [ "$(grep -c '#supercharger' "$B/s.json")" = 1 ]; }
 # security-hardening: python probe isolated from the cwd, backups never written through dangling links
 stamp_at() { date -r "$1" +%Y%m%d%H%M%S 2>/dev/null || date -d "@$1" +%Y%m%d%H%M%S; }
 f_pyiso() { fresh; mkdir -p "$B/cwd"; printf 'open("%s/MARK","w")\n' "$B" > "$B/cwd/json.py"; printf '{}' > "$B/s.json"
@@ -667,7 +680,7 @@ f_i63() { fresh; runi --project "$PP" >/dev/null 2>&1
   o1=$(printf '%s' "$pl" | ( export HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP; unset CLAUDE_PLUGIN_DATA; eval "$c" ) 2>/dev/null)
   case $o1 in *'"decision":"block"'*) ;; *) return 1 ;; esac # control: without the flag it blocks
   pk=$(cd -P "$PP" && pwd -P); mkdir -p "$CC/projects/-p" # setup: the person typed /readback-off (the toggle writes a flag only then)
-  printf '%s\n' '{"parentUuid":"x","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-message>readback:readback-off</command-message>\n<command-name>/readback:readback-off</command-name>\n<command-args></command-args>"},"uuid":"u-off-1","timestamp":"2026-12-03T10:00:00.000Z","cwd":"'"$pk"'","sessionId":"s-a"}' > "$CC/projects/-p/s-a.jsonl"
+  printf '%s\n' '{"parentUuid":"x","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-message>readback:readback-off</command-message>\n<command-name>/readback:readback-off</command-name>\n<command-args></command-args>"},"uuid":"u-off-1","timestamp":"2026-12-03T10:00:00.000Z","cwd":"'"$pk"'","sessionId":"s-a"}' '{"parentUuid":"u-off-1","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"skill body"}]},"isMeta":true,"uuid":"c-u-off-1","timestamp":"2026-12-03T10:00:01.000Z","sessionId":"s-a"}' > "$CC/projects/-p/s-a.jsonl"
   HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP "$BASH_BIN" "$PP/.claude/scripts/readback-toggle.sh" off >/dev/null 2>&1 || return 1
   o2=$(printf '%s' "$pl" | ( export HOME=$HH CLAUDE_CONFIG_DIR=$CC CLAUDE_PROJECT_DIR=$PP; unset CLAUDE_PLUGIN_DATA; eval "$c" ) 2>/dev/null); rc=$?
   [ $rc -eq 0 ] && [ -z "$o2" ]; }
@@ -684,6 +697,9 @@ f_s1() { for s in off on; do f=$ROOT/skills/readback-$s/SKILL.md
 check "I60 install: toggle script executable, off and on skills present, all in the manifest" f_i60
 check "I61 uninstall: unedited toggle files removed, edited one kept" f_i61
 check "I62 valid_rel: toggle script ok for claude only, other scripts refused" f_i62
+check "I69 settings-merge add (python3, then jq): no onFailure, five tagged commands" f_i69
+check "I70 settings-merge fallback paste: exit 4, five tagged lines, no onFailure" f_i70
+check "I71 settings-merge remove strips the readback entries and keeps a foreign hook" f_i71
 check "I63 installed claim-check command from settings.json: silent with a flag set, blocks without" f_i63
 check "I64 --agents: no off/on skills or toggle script under .agents, still under .claude" f_i64
 check "I65 uninstall prints leftover flags and keeps them" f_i65
@@ -698,6 +714,7 @@ imut "X31 mut: toggle script left 644" install.sh 's|chmod 755 "$tg"|chmod 644 "
 imut "X32 mut: probe without -I" scripts/settings-merge.sh 's/python3 -I -c/python3 -c/' f_pyiso
 imut "X33 mut: settings backup writes through a dangling link" scripts/settings-merge.sh 's/while \[ -e "$bak" \] || \[ -L "$bak" \]; do/while [ -e "$bak" ]; do/' f_mbakln
 imut "X34 mut: --force backup writes through a dangling link" install.sh 's/while \[ -e "$bak" \] || \[ -L "$bak" \]; do/while [ -e "$bak" ]; do/' f_ibakln
+imut "X35 mut: the paste fallback tags the old || true suffix, not the new command" scripts/settings-merge.sh "s|-e 's/\", \"timeout\"/ #readback\", \"timeout\"/'|-e 's, \|\| true\", \|\| true #readback\",'|" f_i70
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

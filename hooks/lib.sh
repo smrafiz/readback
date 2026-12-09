@@ -122,14 +122,16 @@ rb_root() {
   (cd -P "$rb_d" 2>/dev/null && pwd -P) || printf '%s\n' "$rb_d"
 }
 
-# rb_hcmd FILE : the person-typed /readback-off and /readback-on lines of a session transcript, one per hit in file order:
+# rb_hcmd FILE [UUID] : the person-typed /readback-off and /readback-on lines of a session transcript, one per hit in file order:
 # "<uuid> <off|on> <g|-> <cwd>" (g: <command-args> holds --global). A line counts only when its content is a user string that starts with the
 # slash command (nothing before it), is not meta or sidechain, has origin kind human when it has one, and has a uuid. Agent text (task notifications,
 # subagent prompts, tool output, assistant text) never matches. FILE must be a regular file, not a symlink, at most 256 MB; else no output.
+# With UUID (already validated) a line that STARTS with {"parentUuid":"<UUID>", also prints a "+" record, in file order: the witness has a child line.
 rb_hcmd() {
   [ -f "$1" ] && [ ! -L "$1" ] || return 0
   [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" -le 268435456 ] 2>/dev/null || return 0
-  grep -aF 'command-name>/' "$1" 2>/dev/null | awk '
+  rb_hq=; [ -n "${2:-}" ] && rb_hq="{\"parentUuid\":\"$2\","
+  grep -aF -e 'command-name>/' ${rb_hq:+-e "$rb_hq"} "$1" 2>/dev/null | RB_U=${2:-} awk '
 function dec(s) {
   gsub(/\\\\/, "\001", s)
   gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", s); gsub(/\\./, "?", s)
@@ -138,6 +140,7 @@ function dec(s) {
 }
 {
   if (length($0) > 262144) next
+  if (ENVIRON["RB_U"] != "" && index($0, "{\"parentUuid\":\"" ENVIRON["RB_U"] "\",") == 1) print "+"
   K = "\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\""
   i = index($0, K); if (!i) next
   if (index($0, "\"message\":") != i + length("\"type\":\"user\",")) next
@@ -177,7 +180,8 @@ rb_flagpath() {
 
 # rb_flag_scope SCOPE : SCOPE is global or project. 0 a trusted off flag exists for it, 1 no flag (or no way to tell), 2 a flag exists but no
 # person-typed /readback-off backs it. Line 1 must be rb_root itself (project; a cksum collision does no harm) or "all projects" (global).
-# Line 2 must be "w <sid> <uuid>": exactly one regular file <config>/projects/*/<sid>.jsonl, and rb_hcmd lists "<uuid> off" for the right scope.
+# Line 2 must be "w <sid> <uuid>": exactly one regular file <config>/projects/*/<sid>.jsonl, in which the LAST /readback-on|off that fits the scope
+# (global: --global ones; project: the others, at or under the root) is "<uuid> off" and a later line starts with {"parentUuid":"<uuid>",.
 # Anything doubtful counts as not off: the guards stay on.
 rb_flag_scope() {
   rb_fc=${CLAUDE_CONFIG_DIR:-}; [ -n "$rb_fc" ] || { [ -n "${HOME:-}" ] && rb_fc=$HOME/.claude; }
@@ -203,12 +207,25 @@ EOL
     rb_tn=$((rb_tn+1)); rb_tf=$rb_tc
   done
   [ "$rb_tn" = 1 ] || return 2
-  rb_hs=$(rb_hcmd "$rb_tf")
+  # the last hit that fits the scope must be this flag's off, and a later line must name it as parent (child line)
+  rb_hs=$(rb_hcmd "$rb_tf" "$rb_wu")
+  rb_hl=; rb_hch=; rb_mok=; rb_mno=; rb_nl='
+'
   while IFS=' ' read -r rb_hu rb_hk rb_hg rb_hc; do
-    [ "$rb_hu" = "$rb_wu" ] && [ "$rb_hk" = off ] && rb_hscope "$1" "$rb_fr" "$rb_hg" "$rb_hc" && return 0
+    if [ "$rb_hu" = + ]; then [ "$rb_hl" = "$rb_wu off" ] && rb_hch=1; continue; fi
+    if [ "$1" = global ]; then rb_hscope global "$rb_fr" "$rb_hg" "$rb_hc" || continue
+    else
+      [ "$rb_hg" = - ] || continue
+      case $rb_nl$rb_mok in *"$rb_nl$rb_hc$rb_nl"*) ;; *)
+        case $rb_nl$rb_mno in *"$rb_nl$rb_hc$rb_nl"*) continue ;; esac
+        if rb_hscope project "$rb_fr" - "$rb_hc"; then rb_mok=$rb_mok$rb_hc$rb_nl; else rb_mno=$rb_mno$rb_hc$rb_nl; continue; fi ;;
+      esac
+    fi
+    rb_hl="$rb_hu $rb_hk"; rb_hch=
   done <<EOL
 $rb_hs
 EOL
+  [ "$rb_hl" = "$rb_wu off" ] && [ -n "$rb_hch" ] && return 0
   return 2
 }
 

@@ -24,7 +24,7 @@ if [ -z "$ENG" ]; then
   echo "settings-merge: neither python3 nor jq works; $f was not changed." >&2
   if [ "$mode" = add ]; then
     echo "Merge this into the \"hooks\" of $f yourself (add each group to the list of the same event):" >&2
-    sed -e "s|\${CLAUDE_PLUGIN_ROOT}/hooks/|$cr|" -e 's, || true", || true #readback",' "$src"
+    sed -e "s|\${CLAUDE_PLUGIN_ROOT}/hooks/|$cr|" -e 's/", "timeout"/ #readback", "timeout"/' "$src"
   else
     echo "Delete by hand every hook whose command ends with ' #readback'." >&2
   fi
