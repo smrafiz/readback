@@ -63,6 +63,13 @@ now_ms() {
 if command -v perl >/dev/null 2>&1; then HASPERL=1; else HASPERL=0; fi
 if [ -n "${EPOCHREALTIME:-}" ] || [ "$HASPERL" = 1 ]; then PREC=1; else PREC=0; fi
 under() { if [ "$PREC" = 1 ]; then [ "$1" -lt "$2" ]; else [ "$1" -lt $(( $2 - 1000 + 1 )) ] || [ "$1" -le $(( $2 - 1000 )) ]; fi; }
+# tcpu : sets TCPU to the user+sys ms of every child this shell has reaped (bash `times`, line 2: "UmS.mmms SmS.mmms"), so a delta counts the hook and all its children, not the run queue.
+# Not $(tcpu): a subshell's `times` starts at 0. Drops the decimal separator (3 digits always) so a comma locale parses too.
+tcpu() { times > "$T/times"; TCPU=$(awk 'NR == 2 { t = 0; for (i = 1; i <= 2; i++) { split($i, a, "m"); sub(/s$/, "", a[2]); gsub(/[.,]/, "", a[2]); t += a[1] * 60000 + a[2] } printf "%d\n", t }' "$T/times"); }
+# fast BOUND [TIMEOUT_MS] : cpu (ms, set by tcpu deltas) under BOUND (the row's old wall number) and wall el under the hook's own timeout (hooks.json: 5 s, claim-check 10 s); the wall check catches a hang that costs no CPU
+fast() { if [ "$cpu" -lt "$1" ] && under "$el" "${2:-5000}"; then return 0; fi; echo "note: ${cpu}ms cpu (bound $1) ${el}ms wall (bound ${2:-5000})"; return 1; }
+tcpu; c0=$TCPU; x=$( ( yes | head -c 30000000 | tr y n | wc -c ) ); tcpu; tc1=$((TCPU - c0)); x=$(printf '%s' "$x" | tr -d ' ')
+if [ "$tc1" -gt 50 ] && [ "$x" = 30000000 ]; then ok "TC1 tcpu counts a grandchild's CPU (${tc1}ms)"; else bad "TC1 tcpu counts a grandchild's CPU (${tc1}ms x=$x)"; fi
 jvalid() { if command -v python3 >/dev/null 2>&1; then printf '%s' "$1" | python3 -m json.tool >/dev/null 2>&1; else true; fi; }
 
 edit() { printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"%s","new_string":"%s"}}' "$1" "$2" "$3"; }
@@ -117,24 +124,24 @@ rh test-guard '{'; none "G20b broken JSON"
 rh test-guard '{"tool_name":"Read","tool_input":{"file_path":"'"$tp"'"}}'; none "G20c tool Read"
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 9000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
-none "G21 9 MB payload passes"; if under "$el" 4000; then ok "G21 9 MB payload is fast"; else bad "G21 9 MB payload is fast (${el}ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+none "G21 9 MB payload passes"; if fast 4000; then ok "G21 9 MB payload is fast"; else bad "G21 9 MB payload is fast (${cpu}ms cpu ${el}ms wall)"; fi
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 3000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
-none "G21b 3 MB payload is over the cap and passes"; if under "$el" 4000; then ok "G21b 3 MB payload is fast"; else bad "G21b 3 MB payload is fast (${el}ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+none "G21b 3 MB payload is over the cap and passes"; if fast 4000; then ok "G21b 3 MB payload is fast"; else bad "G21b 3 MB payload is fast (${cpu}ms cpu ${el}ms wall)"; fi
 if [ ! -e "$T/cfg/hook-asks" ]; then ok "K45 oversize payloads write no registry"; else bad "K45 oversize payloads write no registry"; fi
 # ~512 KB Write, same text on disk and in the payload: count path must run, in time
 gw() { # gw DISK_LINES PAYLOAD_LINES : sets OUT RC el
   yes 'assert x == 1' | head -n "$1" > "$tp"
   { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$tp"; yes 'assert x == 1\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
   GW_SIZE=$(wc -c < "$T/big.json")
-  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
 }
 gw 34500 34500
 if [ "$GW_SIZE" -lt 524288 ] && [ "$GW_SIZE" -gt 500000 ]; then ok "G24a payload is just under the 512 KB cap ($GW_SIZE bytes)"; else bad "G24a payload size ($GW_SIZE)"; fi
-none "G24b ~512 KB identical Write gives none"; if under "$el" 4000; then ok "G24c ~512 KB Write is fast (${el}ms)"; else bad "G24c ~512 KB Write is fast (${el}ms)"; fi
-gw 34500 34499; asks "G24d ~512 KB Write that drops one assert asks (count path ran)" "removes 1 assertion"; if under "$el" 4000; then ok "G24e ~512 KB asking Write is fast (${el}ms)"; else bad "G24e ~512 KB asking Write is fast (${el}ms)"; fi
+none "G24b ~512 KB identical Write gives none"; if fast 4000; then ok "G24c ~512 KB Write is fast (${cpu}ms cpu ${el}ms wall)"; else bad "G24c ~512 KB Write is fast (${cpu}ms cpu ${el}ms wall)"; fi
+gw 34500 34499; asks "G24d ~512 KB Write that drops one assert asks (count path ran)" "removes 1 assertion"; if fast 4000; then ok "G24e ~512 KB asking Write is fast (${cpu}ms cpu ${el}ms wall)"; else bad "G24e ~512 KB asking Write is fast (${cpu}ms cpu ${el}ms wall)"; fi
 gw 15000 15000; none "G24f 0.25 MB identical Write gives none"; ok "G24g 0.25 MB Write time ${el}ms"
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 1100000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
@@ -144,10 +151,10 @@ bigline() { # bigline UNIT COUNT : Edit with one huge new_string line; sets OUT 
   printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"x = 1","new_string":"' "$tp" > "$T/big.json"
   yes "$1" | head -n "$2" | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
   BL_SIZE=$(wc -c < "$T/big.json")
-  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
+  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
 }
-bigline '== ' 173000; none "G25a 512 KB line of '== ' gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25b '== ' line is fast (${el}ms)"; else bad "G25b '== ' line is fast (${el}ms)"; fi
-bigline 'expect(a).toBe(1);' 28800; none "G25c 512 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if under "$el" 2000; then ok "G25d expect line is fast (${el}ms)"; else bad "G25d expect line is fast (${el}ms)"; fi
+bigline '== ' 173000; none "G25a 512 KB line of '== ' gives none ($BL_SIZE bytes)"; if fast 2000; then ok "G25b '== ' line is fast (${cpu}ms cpu ${el}ms wall)"; else bad "G25b '== ' line is fast (${cpu}ms cpu ${el}ms wall)"; fi
+bigline 'expect(a).toBe(1);' 28800; none "G25c 512 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if fast 2000; then ok "G25d expect line is fast (${cpu}ms cpu ${el}ms wall)"; else bad "G25d expect line is fast (${cpu}ms cpu ${el}ms wall)"; fi
 SP=$(head -c 4100 /dev/zero | tr '\0' ' ')
 rh test-guard "$(edit "$T/p/tests/a.test.js" 'describe(\"a\", () => {' "describe.skip(\\\"a\\\", () => {$SP")"; asks "G26a skip on a >4096-byte line is seen" "adds 1 skip marker"
 rh test-guard "$(edit "$tp" "assert x == 1$SP" 'pass')"; asks "G26b removed assert on a >4096-byte line is seen" "removes 1 assertion"
@@ -163,7 +170,7 @@ rh test-guard "$(edit "$T/p/src/Contest.py" 'assert x' 'pass')"; none "G29b Cont
 rh test-guard "$(edit "$T/p/src/Contest.java" 'assert x' 'pass')"; none "G29c Contest.java is not a test file"
 for pair in "assert |74000" "xit(a, |74000"; do
   tp0=$tp; tp=$T/p/tests/a.test.js; bigline "${pair%|*}" "${pair#*|}"; tp=$tp0
-  if [ "$BL_SIZE" -lt 524288 ] && under "$el" 2000; then ok "G25e '${pair%|*}' one-line ${BL_SIZE} bytes ${el}ms"; else bad "G25e '${pair%|*}' one-line ${BL_SIZE} bytes ${el}ms"; fi
+  if [ "$BL_SIZE" -lt 524288 ] && fast 2000; then ok "G25e '${pair%|*}' one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall"; else bad "G25e '${pair%|*}' one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall"; fi
 done
 rh test-guard "$(edit "$T/p/tests/a.test.mts" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27a xit(name, f) in .mts is a skip" "adds 1 skip marker"
 rh test-guard "$(edit "$T/p/tests/a.test.cts" 'it(\"a\", f)' 'xit(name, f)')"; asks "G27b xit(name, f) in .cts is a skip" "adds 1 skip marker"
@@ -213,19 +220,20 @@ g57() { # g57 DISK_LINES PAYLOAD_LINES : sets OUT RC el
   f=$T/p/tests/test_w.py; yes 'x = "#"; assert x == 1  # assert y' | head -n "$1" > "$f"
   { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$f"; yes 'x = \"#\"; assert x == 1  # assert y\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
   G57_SIZE=$(wc -c < "$T/big.json")
-  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json" "$f"
+  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json" "$f"
 }
-g57 13500 13499; if [ "$G57_SIZE" -lt 524288 ] && gchk "$RM1" && under "$el" 4000; then ok "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${el}ms"; else bad "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${el}ms (out=${OUT:0:100})"; fi
-g57 13500 13500; if gchk '' && under "$el" 4000; then ok "G57b 13500 of 13500 lines gives none, ${el}ms"; else bad "G57b 13500 of 13500 lines gives none, ${el}ms (out=${OUT:0:100})"; fi
+g57 13500 13499; if [ "$G57_SIZE" -lt 524288 ] && gchk "$RM1" && fast 4000; then ok "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${cpu}ms cpu ${el}ms wall"; else bad "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${cpu}ms cpu ${el}ms wall (out=${OUT:0:100})"; fi
+g57 13500 13500; if gchk '' && fast 4000; then ok "G57b 13500 of 13500 lines gives none, ${cpu}ms cpu ${el}ms wall"; else bad "G57b 13500 of 13500 lines gives none, ${cpu}ms cpu ${el}ms wall (out=${OUT:0:100})"; fi
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x == 1","new_string":"pass  # assert removed ' "$tp" > "$T/big.json"
 head -c 600000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
 OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
 if gchk ''; then ok "G58 payload over 512 KB gives none"; else bad "G58 payload over 512 KB gives none"; fi
-# G59: one 512 KB line per strip rule (unclosed strings, comments, backslash runs) must stay fast: under 3000 ms,
-# well inside the 5 s hook timeout (2000 ms flaked on macOS CI runners at 2.2-2.4 s; the cause is not rj)
+# G59: one 512 KB line per strip rule (unclosed strings, comments, backslash runs) must stay fast: under 3000 ms CPU (user+sys of the hook and its children) and under the 5 s hook timeout in wall time
+# (a wall bound of 2000 ms flaked on macOS CI runners at 2.2-2.4 s of run-queue wait; the cause is not rj)
+# (CPU bound 3000, not 2000: at load ~200 the a\\n x128000 case took 2259-2627 ms CPU in 3 stress runs, unloaded about 1000; its wall time then reaches the 5 s hook timeout, see docs/plans/bash-scan-cap.md)
 while IFS='|' read -r g59f g59c g59u; do
   tp0=$tp; tp=$T/p/tests/$g59f; bigline "$g59u" "$g59c"; tp=$tp0
-  if gchk '' && [ "$BL_SIZE" -lt 524288 ] && under "$el" 3000; then ok "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms"; else bad "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${el}ms (out=${OUT:0:100})"; fi
+  if gchk '' && [ "$BL_SIZE" -lt 524288 ] && fast 3000; then ok "G59$g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall"; else bad "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall (out=${OUT:0:100})"; fi
 done <<'G59EOF'
 a.test.js|170000|/*
 a.test.js|128000|\"\\
@@ -242,9 +250,9 @@ G59EOF
 # G77: a 300 KB trailing backslash run in new_string must not make rj quadratic
 gr_G77() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x == 1","new_string":"' "$tp" > "$T/big.json"
   yes '\\' | head -n 150000 | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-  t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"
-  gchk 'removes 1 assertion(s)' && under "$el" 2000; }
-if gr_G77; then ok "G77 300 KB trailing backslash run asks in under 2 s (${el}ms)"; else bad "G77 300 KB trailing backslash run asks in under 2 s (${el}ms rc=$RC out=${OUT:0:100})"; fi
+  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+  gchk 'removes 1 assertion(s)' && fast 2000; }
+if gr_G77; then ok "G77 300 KB trailing backslash run asks, ${cpu}ms cpu ${el}ms wall"; else bad "G77 300 KB trailing backslash run asks, ${cpu}ms cpu ${el}ms wall (rc=$RC out=${OUT:0:100})"; fi
 # G78: rj parity at the 4096-char chunk edges (N backslashes on one line: odd gets a literal \n appended, even a newline)
 eval "$(grep '^rj()' "$HD/test-guard.sh")"
 g78=1; for g78n in 4095 4096 4097 8192 8193; do
@@ -307,8 +315,8 @@ rh claim-check '{"last_assistant_message":"Done."}'; none "C10b transcript_path 
 mkdir -p "$T/my dir"; printf '%s\n%s\n' "$U" "$E" > "$T/my dir/t.jsonl"
 rh claim-check "$(stop 'Done.' '' "$T/my dir/t.jsonl")"; blocks "C11 space in transcript path" "no command ran"
 { yes 'filler line xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' | head -c 50000000; echo; printf '%s\n%s\n' "$U" "$E"; } > "$T/tr/big.jsonl"
-t0=$(now_ms); rh claim-check "$(stop 'Done.' '' "$T/tr/big.jsonl")"; el=$(( $(now_ms) - t0 ))
-if under "$el" 3000; then blocks "C12 50 MB transcript" "no command ran"; else bad "C12 50 MB transcript (${el}s)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); rh claim-check "$(stop 'Done.' '' "$T/tr/big.jsonl")"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+if fast 3000 10000; then blocks "C12 50 MB transcript" "no command ran"; else bad "C12 50 MB transcript (${cpu}ms cpu ${el}ms wall)"; fi
 rm -f "$T/tr/big.jsonl"
 trn "$U" "$E"; rh claim-check '{"transcript_path":"'"$T"'/tr/t.jsonl"}'; none "C13 no last_assistant_message"
 trn "$U" "$E" '{"type":"user","isMeta":true,"message":{"content":"x"}}'; rh claim-check "$(stop 'Done.')"; blocks "C14 isMeta line is not a turn start" "no command ran"
@@ -383,12 +391,12 @@ crow C38 "no result line: unknown passes" 'Fixed, pytest exit 0' '' "$U" "$E" "$
 crow C39 "is_error with a text-array result" 'Fixed, pytest exit 0' "exited 1" "$U" "$E" "$B" "$BFA"
 { printf '%s\n%s\n%s\n%s\n' "$U" "$E" "$B" "$R"
   awk 'BEGIN { for (i = 0; i < 3000; i++) printf "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"x%d\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}]}}\n", i }'; } > "$T/tr/t.jsonl"
-t0=$(now_ms); rh claim-check "$(stop 'Fixed. pytest exit 0')"; el=$(( $(now_ms) - t0 ))
-if under "$el" 3000; then none "C40 3000 non-gate Bash lines (${el} ms)"; else bad "C40 3000 non-gate Bash lines (${el} ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); rh claim-check "$(stop 'Fixed. pytest exit 0')"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+if fast 3000 10000; then none "C40 3000 non-gate Bash lines (${cpu}ms cpu ${el}ms wall)"; else bad "C40 3000 non-gate Bash lines (${cpu}ms cpu ${el}ms wall)"; fi
 { printf '%s\n%s\n%s\n%s\n' "$U" "$E" "$B" "$R"
   awk 'BEGIN { for (i = 0; i < 60; i++) printf "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"y%d\",\"name\":\"Bash\",\"input\":{\"command\":\"grep pytest x\"}}]}}\n", i }'; } > "$T/tr/t.jsonl"
-t0=$(now_ms); rh claim-check "$(stop 'Fixed. pytest exit 0')"; el=$(( $(now_ms) - t0 ))
-if under "$el" 3000; then blocks "C41 60 gate-like non-gate lines hit the cap (${el} ms)" "no gate command ran"; else bad "C41 60 gate-like non-gate lines (${el} ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); rh claim-check "$(stop 'Fixed. pytest exit 0')"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+if fast 3000 10000; then blocks "C41 60 gate-like non-gate lines hit the cap (${cpu}ms cpu ${el}ms wall)" "no gate command ran"; else bad "C41 60 gate-like non-gate lines (${cpu}ms cpu ${el}ms wall)"; fi
 
 # C42-C49: a gate row run verbatim, equivalent invocations, background runs, fake exit codes
 mkrow() { printf '%s\n' "# READBACK.md" "" "| Item | Your value | Example |" "|---|---|---|" "$1" > "$T/p/READBACK.md"; }
@@ -498,13 +506,13 @@ mkrow "$GATE_ROW"
 # C118-C120, N22h: time and size limits of the one-pass scan
 C118CMD=$(awk 'BEGIN { for (i = 0; i < 399; i++) printf "ls && "; printf "pytest" }')
 trn "$U" "$E" "$(cb "$C118CMD")" "$F1R"
-t0=$(now_ms); rh claim-check "$(stop "$R0")"; el=$(( $(now_ms) - t0 ))
-if under "$el" 1000; then blocks "C118 one 2400-byte line of 400 segments (${el} ms)" "exited 1"; else bad "C118 one 2400-byte line of 400 segments (${el} ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); rh claim-check "$(stop "$R0")"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+if fast 1000 10000; then blocks "C118 one 2400-byte line of 400 segments (${cpu}ms cpu ${el}ms wall)" "exited 1"; else bad "C118 one 2400-byte line of 400 segments (${cpu}ms cpu ${el}ms wall)"; fi
 C118MS=$el
 { printf '%s\n%s\n' "$U" "$E"
   awk 'BEGIN { for (j = 0; j < 20; j++) { printf "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"z%d\",\"name\":\"Bash\",\"input\":{\"command\":\"", j; for (i = 0; i < 300; i++) printf "ls pytest && "; printf "true\"}}]}}\n" } }'; } > "$T/tr/t.jsonl"
-t0=$(now_ms); rh claim-check "$(stop "$R0")"; el=$(( $(now_ms) - t0 ))
-if under "$el" 1000; then blocks "C119 20 candidates of 3900 bytes (${el} ms)" "no gate command ran"; else bad "C119 20 candidates of 3900 bytes (${el} ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); rh claim-check "$(stop "$R0")"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+if fast 1000 10000; then blocks "C119 20 candidates of 3900 bytes (${cpu}ms cpu ${el}ms wall)" "no gate command ran"; else bad "C119 20 candidates of 3900 bytes (${cpu}ms cpu ${el}ms wall)"; fi
 C119MS=$el
 C120CMD=$(printf 'pytest '; head -c 4993 /dev/zero | tr '\0' a)
 trn "$U" "$E" "$(cb "$C120CMD")" "$F1R"
@@ -624,9 +632,9 @@ mkrow '| Targeted test | `pytest tests/<file>` | x |'
 n22 "N22j row cut at < matches a longer argument" 'pytest tests/test_x.py' handoff
 cp "$T/rb.bak" "$T/p/READBACK.md"
 rm -rf "$T/data"
-t0=$(now_ms); rh gate-count "$(ptf s1 "$C118CMD" "$F1")"; e1=$(( $(now_ms) - t0 ))
-t0=$(now_ms); rh gate-count "$(ptf s1 "$C118CMD" "$F1")"; e2=$(( $(now_ms) - t0 ))
-if under "$e1" 1000 && under "$e2" 1000; then has "N22h 400-segment command twice is fast and hands off (${e1}/${e2} ms)" "$OUT" "readback-handoff"; else bad "N22h 400-segment command twice (${e1}/${e2} ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); rh gate-count "$(ptf s1 "$C118CMD" "$F1")"; e1=$(( $(now_ms) - t0 )); tcpu; k1=$((TCPU - c0))
+tcpu; c0=$TCPU; t0=$(now_ms); rh gate-count "$(ptf s1 "$C118CMD" "$F1")"; e2=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); cpu1=$k1
+if cpu=$cpu1 el=$e1 fast 1000 && el=$e2 fast 1000; then has "N22h 400-segment command twice is fast and hands off (${cpu1}/${cpu}ms cpu ${e1}/${e2}ms wall)" "$OUT" "readback-handoff"; else bad "N22h 400-segment command twice (${cpu1}/${cpu}ms cpu ${e1}/${e2}ms wall)"; fi
 rm -rf "$T/data"
 if [ "$(id -u)" != 0 ]; then
   rm -rf "$T/data"; mkdir -p "$T/ro"; chmod 500 "$T/ro"
@@ -675,9 +683,11 @@ gr_K5() { reset; rh test-guard "$K5P"; gchk "" && [ ! -e "$KA" ]; }
 gr_K11() { reset; rh test-guard "$(ep '../../x' "$tp")"; gchk "removes 1" && kq "$KA/x" 'Edit\t%s\n' "$tp" && [ ! -e "$T/x" ] && [ ! -e "$T/cfg/x" ]; }
 gr_K12() { reset; rh test-guard "$(ep 'a/b' "$tp")"; gchk "removes 1" && [ -f "$KA/ab" ] && [ ! -e "$KA/a" ]; }
 gr_K25() { reset; mkdir -p "$KA"; printf 't\n' > "$T/target"; ln -s "$T/target" "$R"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$T/target" 't\n'; }
-gr_K28() { reset; mkdir -p "$KA"; head -c 65536 /dev/zero | tr '\0' x > "$R"; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); gchk "removes 1" && [ "$(wc -c < "$R" | tr -d ' ')" = 65536 ] && under "$el" 1000; }
+gr_K28() { reset; mkdir -p "$KA"; head -c 65536 /dev/zero | tr '\0' x > "$R"; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gchk "removes 1" && [ "$(wc -c < "$R" | tr -d ' ')" = 65536 ] && fast 1000; }
 gr_K36() { reset; rh test-guard "$(ep s1 'tests/x\nWrite\t/etc/hosts_test.go')"; kccq && [ ! -e "$R" ]; }
 gr_K36c() { reset; rh test-guard "$(ep s1 'tests/test_a.py' Edit "$T/p\nq")"; kccq && [ ! -e "$R" ]; }
+gr_K46() { reset; { printf '{"session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"tests/test_a.py","old_string":"assert x","new_string":"pass '; head -c 300000 /dev/zero | tr '\0' a; printf '"},"cwd":"%s"}' "$T/p\\nq"; } > "$T/big.json"; OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>"$T/err"); RC=$?; rm -f "$T/big.json"; kccq && [ ! -e "$R" ] && [ ! -s "$T/err" ]; } # cwd after byte 262144: test-guard reads it too
+gr_K47() { reset; mkdir -p "$KA" "$T/fakebin47"; printf 'Write\t/a\n' > "$R"; rt=$(command -v tail); printf '#!/bin/sh\nif [ "$1" = -c1 ]; then "%s" -c1 "$2"; printf "Edit\\tgrown"; else exec "%s" "$@"; fi\n' "$rt" "$rt" > "$T/fakebin47/tail"; chmod +x "$T/fakebin47/tail"; rh test-guard "$(ep s1 "$tp")" PATH="$T/fakebin47:$PATH"; gchk "removes 1" && kq "$R" 'Write\t/a\nEdit\t%s\n' "$tp" && [ ! -s "$T/err" ]; } # tail -c1 sees the old last byte plus a concurrent append: no empty line
 gr_K39() { reset; rh test-guard "$(ep s1 "$tp")"; rh test-guard "$(ep s1 "$tp")"; gchk "removes 1" && kq "$R" 'Edit\t%s\n' "$tp"; }
 K44=$(printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this edit to test_a.py removes 1 assertion(s). Tests are the contract: confirm only if a person asked for this test change."}}')
 
@@ -747,7 +757,9 @@ reset; for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do
   printf '%s' "$(ep s1 "$T/p/tests/test_$i.py")" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" >/dev/null 2>&1 &
 done; wait
 if [ "$(wc -l < "$R" | tr -d ' ')" = 20 ] && [ "$(grep -c "^Edit${TAB}$T/p/tests/test_[0-9]*\.py\$" "$R")" = 20 ]; then ok "K41 20 parallel asks: 20 whole lines"; else bad "K41 20 parallel asks ($(wc -l < "$R" | tr -d ' ') lines)"; fi
-reset; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); if under "$el" 1000; then ok "K42 ask with registry under 1000 ms (${el} ms)"; else bad "K42 slow (${el} ms)"; fi
+kyes "K47 tail -c1 grows between size check and read: no empty line" gr_K47
+kyes "K46 cwd after byte 262144 is judged too: deny (control character in path), no registry" gr_K46
+reset; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(ep s1 "$tp")"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); if fast 1000; then ok "K42 ask with registry under 1000 ms (${cpu}ms cpu ${el}ms wall)"; else bad "K42 slow (${cpu}ms cpu ${el}ms wall)"; fi
 reset; rh test-guard "$(ep s1 "$tp")"; if [ "$RC" = 0 ] && [ "$OUT" = "$K44" ]; then ok "K44 ask JSON byte-exact"; else bad "K44 ask JSON (rc=$RC out=${OUT:0:200})"; fi
 
 # V: no covers file (or an unusable one) covers nothing
@@ -798,7 +810,7 @@ fpp() { # fpp TOOL PATH [CWD] : Edit/Write/MultiEdit/NotebookEdit payload ("cwd"
   esac
   printf '{"session_id":"s1",%s"tool_name":"%s","tool_input":%s}' "$cw" "$1" "$ti"
 }
-rhf() { t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>"$T/err"); RC=$?; el=$(( $(now_ms) - t0 )); rm -f "$T/big.json"; } # rhf [ENV...] : payload file $T/big.json
+rhf() { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>"$T/err"); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; } # rhf [ENV...] : payload file $T/big.json
 gdn() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"deny\"}" != "$OUT" ] && [ "${OUT#*"($1)"}" != "$OUT" ] && [ ! -s "$T/err" ]; } # gdn KIND : a deny naming KIND, empty stderr
 gal() { [ "$RC" = 0 ] && [ -z "$OUT" ] && [ ! -s "$T/err" ]; }
 gr_pd() { reset; rh test-guard "$(bsh "$1" "${3:-}")"; gdn "$2"; } # CMD KIND [CWD]
@@ -960,12 +972,13 @@ pd P45d 'bash ~/.claude/supercharger/tools/sc-toggle.sh off; rm x' "$CD"
 bigp() { # bigp PREFIX FILLER_CMD SUFFIX : Bash payload to $T/big.json
   { printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s' "$T/p" "$1"; eval "$2"; printf '%s"}}' "$3"; } > "$T/big.json"
 }
-gx_P60() { reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" 'rm ~/.claude/hook-asks/s1'; rhf; gdn hook-asks && under "$el" 3000; }
+gx_P60() { reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" 'rm ~/.claude/hook-asks/s1'; rhf; gdn hook-asks && fast 3000; }
 grow P60 "7 MB command ending in rm ~/.claude/hook-asks/s1 is denied in time" gx_P60
-reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" ''; rhf; if gal && under "$el" 3000; then ok "P61 7 MB command with no mention passes in time (${el}ms)"; else bad "P61 (rc=$RC out=${OUT:0:80} ${el}ms)"; fi
-gx_P62() { reset; bigp 'echo ' "head -c 9000000 /dev/zero | tr '\\0' a" ''; rhf; gdn "command too large to check" && under "$el" 4000; }
+reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" ''; rhf; if gal && fast 3000; then ok "P61 7 MB command with no mention passes in time (${cpu}ms cpu ${el}ms wall)"; else bad "P61 (rc=$RC out=${OUT:0:80} ${cpu}ms cpu ${el}ms wall)"; fi
+gx_P62() { reset; bigp 'echo ' "head -c 9000000 /dev/zero | tr '\\0' a" ''; rhf; gdn "command too large to check" && fast 4000; }
 grow P62 "Bash payload over 8388608 bytes is denied in time" gx_P62
-reset; rh test-guard "$(bsh ls)"; t0=$(now_ms); rh test-guard "$(bsh ls)"; el=$(( $(now_ms) - t0 )); if gal && under "$el" 1000; then ok "P63 ls passes fast (${el}ms)"; else bad "P63 (${el}ms)"; fi
+gr_P63() { reset; rh test-guard "$(bsh ls)"; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(bsh ls)"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gal && fast 1000; }
+kyes "P63 ls passes fast" gr_P63
 reset; rh test-guard "$(bsh '')"; none "P66a empty command"
 rh test-guard '{"tool_name":"Bash","tool_input":{}}'; none "P66b no command key"
 rh test-guard '{'; none "P66c broken JSON"
@@ -1072,7 +1085,7 @@ fbig() { # fbig BYTES [before] : Write of BYTES of content to the covers file, p
     else printf '"file_path":"%s","content":"' "$T/cfg/readback-covers/s1"; head -c "$1" /dev/zero | tr '\0' a; printf '"}}'; fi; } > "$T/big.json"
 }
 gx_F19a() { reset; fbig 600000; rhf; gdn readback-covers; }
-gx_F19b() { reset; fbig 20000000 before; rhf; gdn readback-covers && under "$el" 4000; }
+gx_F19b() { reset; fbig 20000000 before; rhf; gdn readback-covers && fast 4000; }
 gx_R12() { reset; fbig 300000 before; rhf; gdn readback-covers; }
 grow F19a "600000-byte Write (over test-guard's 524288 cap) is denied" gx_F19a
 grow F19b "20 MB content before the path: denied in time" gx_F19b
@@ -1081,7 +1094,7 @@ gx_F20() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write
 grow F20 "JSON path with escaped slashes" gx_F20
 reset; rm -f "$T/lnk"; ln -s "$T/cfg" "$T/lnk"; rh test-guard "$(fpp Write "$T/lnk/hook-asks/s1")"; if gdn hook-asks; then ok "F21 symlink into the config dir: deny (hook-asks)"; else bad "F21 (rc=$RC out=${OUT:0:100})"; fi; rm -f "$T/lnk"
 reset; rh test-guard "$(fpp Write "$T/cfg/hook-asks/s1")" READBACK_HOOKS=0; none "F22 READBACK_HOOKS=0"
-reset; t0=$(now_ms); rh test-guard "$(fpp Edit "$T/p/src/a.py")"; el=$(( $(now_ms) - t0 )); if gal && under "$el" 1000; then ok "F23 ordinary edit passes fast (${el}ms)"; else bad "F23 (rc=$RC out=${OUT:0:80} ${el}ms)"; fi
+reset; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(fpp Edit "$T/p/src/a.py")"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); if gal && fast 1000; then ok "F23 ordinary edit passes fast (${cpu}ms cpu ${el}ms wall)"; else bad "F23 (rc=$RC out=${OUT:0:80} ${cpu}ms cpu ${el}ms wall)"; fi
 gx_F24() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s/p/a.txt","content":"\\"file_path\\":\\"%s/cfg/hook-asks/s1\\""}}' "$T" "$T")"; gal; }
 grow F24 "an escaped file_path key inside content is not a key" gx_F24
 fd F25 Edit "$T/cfg/hook-a<U+017F>ks/s1" 'non-ASCII path'
@@ -1198,7 +1211,7 @@ grow PV131 "escaped slashes in a path: allowed" ga_PV131
 grow PV132 "an escaped quote in a path: allowed" ga_PV132
 pd PV133 "echo x > '/Volumes/Macintosh HD/Users/u/.claude/readback-off/global'" readback-off
 pd PV134 'echo x > /proc/self/root/home/u/.claude/hook-asks/s1' hook-asks
-ga_PV135() { reset; dp=$T/p; i=0; while [ $i -lt 60 ]; do dp=$dp/d; i=$((i+1)); done; t0=$(now_ms); rh test-guard "$(fpp Write "$dp/x.py")"; el=$(( $(now_ms) - t0 )); gal && under "$el" 2000; }
+ga_PV135() { reset; dp=$T/p; i=0; while [ $i -lt 60 ]; do dp=$dp/d; i=$((i+1)); done; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(fpp Write "$dp/x.py")"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gal && fast 2000; }
 grow PV135 "Write 60 directories deep (nonexistent): allowed, under 2000 ms" ga_PV135
 ga_PV136() { reset; rm -rf "$T/chain"; mkdir -p "$T/chain"; i=1; while [ $i -le 9 ]; do ln -s "$T/chain/l$((i+1))" "$T/chain/l$i"; i=$((i+1)); done; ln -s "$T/p" "$T/chain/l10"; rh test-guard "$(fpp Write "$T/chain/l1/x.py")"; r=$RC; o=$OUT; rm -rf "$T/chain"; RC=$r; OUT=$o; gdn "symlink chain"; }
 grow PV136 "Write through a symlink chain of more than 8 hops: deny (symlink chain)" ga_PV136
@@ -1279,8 +1292,8 @@ check "S+ fresh fails-* kept" test -f "$T/data/fails-new"
 # gate-count: huge commands are not split (quadratic)
 rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"
 { printf '{"hook_event_name":"PostToolUseFailure","session_id":"s1","tool_name":"Bash","tool_input":{"command":"pytest x <<EOF\\n'; head -c 1000000 /dev/zero | tr '\0' a; printf '\\nEOF"},"error":"Exit code 1"}'; } > "$T/hc.json"
-t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 ))
-if under "$el" 1000; then ok "N20a 1 MB heredoc command is fast (${el}ms)"; else bad "N20a 1 MB heredoc command is fast (${el}ms)"; fi
+tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+if fast 1000; then ok "N20a 1 MB heredoc command is fast (${cpu}ms cpu ${el}ms wall)"; else bad "N20a 1 MB heredoc command is fast (${cpu}ms cpu ${el}ms wall)"; fi
 OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; none "N20b 1 MB heredoc command twice gives none"
 rm -f "$T/hc.json"; rm -rf "$T/data"
 c5k=$(head -c 5000 /dev/zero | tr '\0' b)
@@ -1366,8 +1379,8 @@ r_pv13() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl; : > "$tf"; dd if=/dev/
   rh test-guard "$TE0"; r=$?; rm -f "$tf"; actsask; }
 r_pv41() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl; n=$((52428800 - ${#HOFF} - 2))
   yes 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' 2>/dev/null | head -c "$n" > "$tf"; printf '\n%s\n%s\n' "$HOFF" "$(CH u-off-1)" >> "$tf"
-  t0=$(now_ms); ok41=1; i=0; while [ $i -lt 5 ]; do rh test-guard "$TE0"; quiet || ok41=0; i=$((i+1)); done; el=$(( $(now_ms) - t0 )); rm -f "$tf"
-  [ $ok41 = 1 ] && under "$el" 2500; }
+  tcpu; c0=$TCPU; t0=$(now_ms); ok41=1; i=0; while [ $i -lt 5 ]; do rh test-guard "$TE0"; quiet || ok41=0; i=$((i+1)); done; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$tf"
+  [ $ok41 = 1 ] && fast 2500 25000; }
 yr "PV1 flag with a person-typed /readback-off: test-guard quiet" r_pv1
 yr "PV2 witness without a transcript: the hook acts" r_pv2
 yr "PV3 old-format flag (no witness line): the hook acts" r_pv3
@@ -1481,8 +1494,8 @@ r_pv37() { reset; rm -rf "$T/g"; mkdir -p "$T/g"; gt "$T/g" init -q; { head -c 1
   ss CLAUDE_PROJECT_DIR="$T/g"; hasout 'are ignored: test-guard'; }
 r_pv38() { reset; rm -rf "$T/g"; mkdir -p "$T/g"; gt "$T/g" init -q; gwork "$ROWT"; rg test-guard "$TE0"; quiet && noerr; }
 r_pv40() { reset; rm -rf "$T/g2"; mkdir -p "$T/g2"; gt "$T/g2" init -q; echo x > "$T/g2/a"; gt "$T/g2" add a; gt "$T/g2" commit -qm a
-  t0=$(now_ms); ok40=1; i=0; while [ $i -lt 20 ]; do rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g2"; quiet || ok40=0; i=$((i+1)); done; el=$(( $(now_ms) - t0 ))
-  [ $ok40 = 1 ] && under "$el" 3000; }
+  tcpu; c0=$TCPU; t0=$(now_ms); ok40=1; i=0; while [ $i -lt 20 ]; do rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g2"; quiet || ok40=0; i=$((i+1)); done; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+  [ $ok40 = 1 ] && fast 3000 100000; }
 yr "PV20 READBACK.md deleted from the working copy, still in HEAD: the hook acts" r_pv20
 yr "PV21 READBACK.md git rm'ed (index and tree), still in HEAD: the hook acts" r_pv21
 yr "PV22 READBACK.md deletion committed: quiet (residual)" r_pv22
@@ -1820,10 +1833,12 @@ hmut "M60 mut: sid not reduced to A-Za-z0-9_-" 's/rb_ar=$(rb_field session_id | 
 hmut "M61 mut: no dedup" 's/^  case .*rb_l1.*$/  rb_new=$rb_l1$rb_nl/' r_m61
 hmut "M62 mut: symlinked registry file followed" 's/^  \[ -L "$rb_af" \] && return 0$//' r_m62
 hmut "M63 mut: no 65536-byte cap" 's/^  \[ -f "$rb_af" \] && { .*$//' r_m63
-# M65 retired: a cwd or path with a JSON control escape is denied before the registry (PV126-PV129, PV138, K36c)
+# M65 retired: rb_ask_reg's \n \t \r decode cannot change the registry: test-guard denies a path (whole payload) or cwd (first 524289 bytes, the window rb_field reads) holding a JSON control escape before rb_ask_reg runs (K36c, K46, PV126-PV129, PV138). Before timing-stability D5 a cwd after byte 262144 reached it (K46).
 hmut "M66 mut: missing covers file or no sid covers" 's/^  \[ -n "$rb_sid" \] || return 1$/  [ -n "$rb_sid" ] || return 0/; s/^  grep -qxF "$1" "$rb_cf" 2>\/dev\/null$/  [ -f "$rb_cf" ] || return 0; grep -qxF "$1" "$rb_cf" 2>\/dev\/null/' r_m66
 hmut "M67 mut: covers match is a substring" 's/grep -qxF "$1"/grep -qF "$1"/' r_m67
 hmut "M68 mut: no LF added to an unterminated registry" '/tail -c1 "$rb_af"/d' r_m68
+r_m251() { gr_K47; }
+hmut "M251 mut: registry LF check reads tail -c1 without head -c1 (a concurrent append makes it non-empty)" 's/ 2>\/dev\/null | head -c1)" \]/ 2>\/dev\/null)" ]/' r_m251
 
 # ---- plugin rule (docs/plans/settings-off-routes.md D6, SP40-SP57; cli-off-routes-2.md D4/D5)
 PK='plugin disable'
@@ -1947,6 +1962,8 @@ gmut "M98 mut: path resolver removed" 's/{ \[ "\$PS" -le 262144 \] \&\&/{ false 
 gmut "M99 mut: unknown path escapes truncate again" 's/^  gsub(\/\\\\u.*$/  i = index(s, "\\\\"); if (i) s = substr(s, 1, i - 1)/' "F28a F28b F28c"
 gmut "M100 mut: \\u escape not a control byte in the allowlist" 's/\(u\[0-9a-fA-F\]\\{4\\}\/\)\$M\/g"/\1?\/g"/' "R16"
 gmut "M101 mut: no temp dir fails open" 's/ \&\& bdeny "config directory"; exit 0; }/; exit 0; }/' "R17"
+gmut "M252 mut: test-guard reads tool_name and cwd from the first 262144 bytes only" 's/^HD=\$IN.*$/HD=${IN:0:262144}/' "K46"
+gmut "M253 mut: test-guard sleeps 6 s (wall past the 5 s hook timeout, CPU near 0)" 's/^set -u$/set -u; sleep 6/' "P63"
 cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
   name=$1; expr=$2; rows=$3
   rm -rf "$T/cm"; cp -R "$HP" "$T/cm"

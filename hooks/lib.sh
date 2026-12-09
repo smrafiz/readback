@@ -328,8 +328,8 @@ rb_ask_reg() {
     case "$rb_nl$rb_ct$rb_nl" in *"$rb_nl$rb_l2$rb_nl"*) ;; *) rb_new=$rb_new$rb_l2$rb_nl ;; esac
   fi
   [ -n "$rb_new" ] || return 0
-  # an unterminated last line (written by another hook) would glue onto ours
-  [ -s "$rb_af" ] && [ -n "$(tail -c1 "$rb_af" 2>/dev/null)" ] && rb_new=$rb_nl$rb_new
+  # an unterminated last line (written by another hook) would glue onto ours; head -c1: tail can print old last byte + a concurrent append
+  [ -s "$rb_af" ] && [ -n "$(tail -c1 "$rb_af" 2>/dev/null | head -c1)" ] && rb_new=$rb_nl$rb_new
   ( umask 077; printf '%s' "$rb_new" >> "$rb_af" )
 }
 
