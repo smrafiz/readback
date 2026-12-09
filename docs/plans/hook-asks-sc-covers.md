@@ -108,7 +108,7 @@ Closes the two NOT DONE items in `.claude/handoff-57e944f9-…md` and docs/plans
 | M62 | `hmut`: symlink test on the file removed | K25 fails | hmut block |
 | M63 | `hmut`: 65536 size test removed | K28 fails | hmut block |
 | M64 | `gmut`: call moved above `[ -n "$w" ] \|\| exit 0` | K5 fails | gmut block |
-| M65 | `hmut`: `\n` decode removed (`\n` kept literal) | K36 fails | hmut block |
+| M65 | retired after timing-stability D5 (unreachable: a control escape in path or cwd is denied before rb_ask_reg; see the M65 note in tests/test-hooks.sh) | — | — |
 | M66 | `hmut`: sc_covers returns 0 when the file is missing | V3 V4 V14 fail | hmut block |
 | M67 | `hmut`: sc_covers `-x` dropped from grep | V9 (`test-integrity-guard-x`, `# test-…`) fails | hmut block |
 | M68 | `hmut`: the LF written before readback's line removed | K22b fails | hmut block |

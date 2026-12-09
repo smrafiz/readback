@@ -16,7 +16,7 @@ trap 'rm -rf "$d"' EXIT
 cat > "$d/in" 2>/dev/null
 PS=$(wc -c < "$d/in" | tr -d ' ')
 IN=$(head -c 524289 "$d/in" 2>/dev/null); [ -n "$IN" ] || exit 0 # IN: the head of the payload; the guard scans use the file
-HD=${IN:0:262144}
+HD=$IN # every field read sees the same 524289-byte head as rb_field and rb_ask_reg
 fld() { local IN=$HD; rb_field "$@"; } # local, not an env prefix: Linux refuses to exec with one env string over 128 KB
 tn=$(fld tool_name)
 # awk mode P: judge the "file_path"/"notebook_path" key lines on stdin; mode B: print C1 (cwd in/above the config dirs) and the literal home/parent words
