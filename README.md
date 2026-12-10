@@ -123,7 +123,7 @@ More questions: [docs/faq.md](docs/faq.md).
 | Page | What is in it |
 |---|---|
 | [How it works](docs/how-it-works.md) | Full flow, findings, why not just ask for a review, cost |
-| [Hooks](docs/hooks.md) | The four hooks, turning them off, [Claude Supercharger](https://github.com/smrafiz/claude-supercharger) |
+| [Hooks](docs/hooks.md) | The five hooks, turning them off, [Claude Supercharger](https://github.com/smrafiz/claude-supercharger) |
 | [Install](docs/install.md) | Plugin or `install.sh`, other agents |
 | [Reference](docs/reference.md) | File map and the nine skills |
 | [Replay](docs/replay.md) | Measure readback on your own bugs |

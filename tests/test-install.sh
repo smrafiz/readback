@@ -423,6 +423,18 @@ cat > "$T/expected-project.json" <<'EOF'
           }
         ]
       }
+    ],
+    "ConfigChange": [
+      {
+        "matcher": "user_settings|project_settings|local_settings",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/config-check.sh\" || true #readback",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
@@ -529,18 +541,18 @@ if [ "$rc" -ne 0 ]; then ok "I38 no python3 and no jq: non-zero exit"; else bad 
 has "I39 no python3 and no jq: says so" "$out" "neither python3 nor jq"
 has "I40 no python3 and no jq: prints the entries to paste" "$out" 'readback/test-guard.sh\"; [ $? != 127 ]' && has "I40b no python3 and no jq: the paste entry is tagged" "$out" 'exit 2; } #readback", "timeout": 5'
 nocheck "I41 no python3 and no jq: nothing written" sh -c "test -e '$PP/.claude/hooks' || test -e '$SJ'"
-# the hooks list is the one in hooks/hooks.json: five commands in, five tagged out
+# the hooks list is the one in hooks/hooks.json: six commands in, six tagged out
 nj=$(grep -c '"command"' "$ROOT/hooks/hooks.json"); ne=$(grep -c ' #readback"' "$T/expected-project.json")
-if [ "$nj" = "$ne" ] && [ "$nj" = 5 ]; then ok "I42 hooks.json and the fixture agree: five commands"; else bad "I42 hooks.json has $nj commands, fixture $ne"; fi
+if [ "$nj" = "$ne" ] && [ "$nj" = 6 ]; then ok "I42 hooks.json and the fixture agree: six commands"; else bad "I42 hooks.json has $nj commands, fixture $ne"; fi
 
 # I69-I71 (docs/plans/pr-e1.md): no onFailure key; every hooks.json command gets the tag, with python3, jq and the paste fallback
 f_i69() { fresh; mkdir -p "$B"; for e in py jq; do
     if [ $e = jq ]; then command -v jq >/dev/null 2>&1 || continue; PE=$FK:$PATH; else PE=$PATH; fi
     printf '{}' > "$B/s.json"; PATH=$PE "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' >/dev/null 2>&1 || return 1
-    [ "$(grep -c onFailure "$B/s.json")" = 0 ] && [ "$(grep -o ' #readback"' "$B/s.json" | wc -l | tr -d ' ')" = 5 ] || return 1
+    [ "$(grep -c onFailure "$B/s.json")" = 0 ] && [ "$(grep -o ' #readback"' "$B/s.json" | wc -l | tr -d ' ')" = 6 ] || return 1
   done; return 0; }
 f_i70() { fresh; out=$(PATH=$NE "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' 2>/dev/null); rc=$?
-  [ $rc = 4 ] && [ "$(printf '%s\n' "$out" | grep -c ' #readback", "timeout"')" = 5 ] && [ "$(printf '%s\n' "$out" | grep -c onFailure)" = 0 ]; }
+  [ $rc = 4 ] && [ "$(printf '%s\n' "$out" | grep -c ' #readback", "timeout"')" = 6 ] && [ "$(printf '%s\n' "$out" | grep -c onFailure)" = 0 ]; }
 f_i71() { fresh; printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"sh /x/hooks/foo.sh #supercharger"}]}]}}' > "$B/s.json"
   "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' >/dev/null 2>&1 || return 1
   "$BASH_BIN" "$MS" remove "$B/s.json" >/dev/null 2>&1 || return 1
@@ -697,8 +709,8 @@ f_s1() { for s in off on; do f=$ROOT/skills/readback-$s/SKILL.md
 check "I60 install: toggle script executable, off and on skills present, all in the manifest" f_i60
 check "I61 uninstall: unedited toggle files removed, edited one kept" f_i61
 check "I62 valid_rel: toggle script ok for claude only, other scripts refused" f_i62
-check "I69 settings-merge add (python3, then jq): no onFailure, five tagged commands" f_i69
-check "I70 settings-merge fallback paste: exit 4, five tagged lines, no onFailure" f_i70
+check "I69 settings-merge add (python3, then jq): no onFailure, six tagged commands" f_i69
+check "I70 settings-merge fallback paste: exit 4, six tagged lines, no onFailure" f_i70
 check "I71 settings-merge remove strips the readback entries and keeps a foreign hook" f_i71
 check "I63 installed claim-check command from settings.json: silent with a flag set, blocks without" f_i63
 check "I64 --agents: no off/on skills or toggle script under .agents, still under .claude" f_i64
@@ -715,6 +727,23 @@ imut "X32 mut: probe without -I" scripts/settings-merge.sh 's/python3 -I -c/pyth
 imut "X33 mut: settings backup writes through a dangling link" scripts/settings-merge.sh 's/while \[ -e "$bak" \] || \[ -L "$bak" \]; do/while [ -e "$bak" ]; do/' f_mbakln
 imut "X34 mut: --force backup writes through a dangling link" install.sh 's/while \[ -e "$bak" \] || \[ -L "$bak" \]; do/while [ -e "$bak" ]; do/' f_ibakln
 imut "X35 mut: the paste fallback tags the old || true suffix, not the new command" scripts/settings-merge.sh "s|-e 's/\", \"timeout\"/ #readback\", \"timeout\"/'|-e 's, \|\| true\", \|\| true #readback\",'|" f_i70
+
+# I72-I76 (docs/plans/pr-e2.md D5): the ConfigChange hook installs, uninstalls, merges beside a foreign group, in both scopes and in the paste
+f_i72() { fresh; runi --project "$PP" >/dev/null 2>&1 && cmp -s "$PP/.claude/hooks/readback/config-check.sh" "$ROOT/hooks/config-check.sh" && grep -qx "claude	hooks/readback/config-check.sh" "$PP/.claude/.readback-installed"; }
+f_i73() { fresh; runi --project "$PP" >/dev/null 2>&1; runi --project "$PP" --uninstall >/dev/null 2>&1; [ "$(grep -c ConfigChange "$SJ")" = 0 ] && [ ! -e "$PP/.claude/hooks/readback/config-check.sh" ]; }
+f_i74() { fresh; mkdir -p "$B"; printf '%s' '{"hooks":{"ConfigChange":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}' > "$B/s.json"
+  "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' >/dev/null 2>&1 || return 1
+  grep -q 'echo mine' "$B/s.json" && [ "$(grep -o ' #readback"' "$B/s.json" | wc -l | tr -d ' ')" = 6 ] || return 1
+  "$BASH_BIN" "$MS" remove "$B/s.json" >/dev/null 2>&1 || return 1
+  grep -q 'echo mine' "$B/s.json" && [ "$(grep -c '#readback' "$B/s.json")" = 0 ]; }
+f_i75() { fresh; runi --user >/dev/null 2>&1; grep -qF 'bash \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/config-check.sh\" || true #readback' "$CC/settings.json"; }
+f_i76() { fresh; out=$(PATH=$NE "$BASH_BIN" "$MS" add "$B/s.json" "$ROOT/hooks/hooks.json" 'R/' 2>/dev/null); case $out in *'config-check.sh\" || true #readback", "timeout": 5'*) true ;; *) false ;; esac; }
+check "I72 install --project: config-check.sh copied, in the manifest" f_i72
+check "I73 uninstall removes the ConfigChange entry and config-check.sh" f_i73
+check "I74 a foreign ConfigChange group is kept through add and remove" f_i74
+check "I75 install --user writes the user-shaped ConfigChange command" f_i75
+check "I76 the no-python paste holds the ConfigChange command" f_i76
+imut "M275 mut: HOOK_NAMES without config-check" install.sh 's/^HOOK_NAMES="\(.*\) config-check"/HOOK_NAMES="\1"/' f_i72
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

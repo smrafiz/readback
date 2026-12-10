@@ -4,6 +4,7 @@ set -u
 . "$(dirname "$0")/lib.sh" || exit 0
 rb_on claim-check || exit 0
 rb_read || exit 0
+cfgnote Stop # before stop_hook_active and sc_covers: the notice is not claim evidence, and a claimed marker cannot loop
 printf '%s' "$IN" | grep -qE '"stop_hook_active":[[:space:]]*true' && exit 0
 sc_covers claim-evidence-gate && exit 0
 msg=$(rb_field last_assistant_message | sed 's/\\[nrt]/ /g' | tr 'A-Z' 'a-z' |
