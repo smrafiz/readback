@@ -2362,6 +2362,20 @@ fmut() { # fmut NAME "ROWS" FILE EXPR [FILE EXPR]... : copy of hooks/ with FILE 
   if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
 }
 CC=config-check.sh
+# The quadratic mutants only run slow on an awk that re-copies or re-measures a string per operation (macOS awk 20200816).
+# On gawk/mawk they are not slow, so no timed row can fail: report n/a there instead of a false FAIL.
+awk_quad() { # awk_quad cat|len : true when this awk is measurably quadratic for that operation (>= 0.4 s CPU)
+  case $1 in
+    cat) _p='BEGIN { q = sprintf("%c", 34); for (i = 0; i < 130900; i++) t = t "x" q }' ;;
+    len) _p='BEGIN { s = sprintf("%262000s", ""); for (i = 0; i < 130900; i++) n += length(s) }' ;;
+  esac
+  _u=$( { TIMEFORMAT=%U; time awk "$_p" >/dev/null 2>&1; } 2>&1 )
+  awk -v u="$_u" 'BEGIN { exit !(u + 0 >= 0.4) }'
+}
+qmut() { # qmut cat|len NAME ROWS FILE EXPR... : fmut, or an n/a pass when this awk is not quadratic for that operation
+  _k=$1; shift
+  if awk_quad "$_k"; then fmut "$@"; else ok "$1 (n/a on this awk: the mutant is not slow here)"; fi
+}
 fmut "M254 mut: rule (a) removed" "cf1 cf3 cf5 cf6 cf8" $CC 's#^plugin_off() {$#plugin_off() { return 1#'
 fmut "M255 mut: rule (a) without the <cfg>/plugins/ condition" "cf7" $CC 's#case $pa in "$pc"/plugins/\*) ;; \*) return 1 ;; esac#:#'
 fmut "M256 mut: rule (a) reads only the changed file" "cf4" $CC 's#^  rb_plugin_on && return 1$#  grep -q "readback@[^,]*false" "$PROJ/.claude/settings.json" 2>/dev/null || return 1#'
@@ -2398,12 +2412,12 @@ fmut "M289 mut: session-start sweep without cfgnote-*" "ss5" session-start.sh 's
 fmut "M290 mut: DENY reason without the leading notice" "r1 r5 r11" lib.sh 's#"permissionDecisionReason":"%s readback refused#"permissionDecisionReason":"%.0s readback refused#'
 fmut "M291 mut: STOPBLK reason without the leading notice" "rc1 r9" lib.sh 's#"reason":"%s readback held#"reason":"%.0s readback held#'
 fmut "M292 mut: the notice is an ask, not a deny" "r1 r11" lib.sh 's#"permissionDecision":"deny"#"permissionDecision":"ask"#'
-fmut "M293 mut: trailing backslashes counted one by one again (quadratic)" "cf69 cf70" $CC 's|^        if (i < n \&\& ("x" seg) ~ .*$|        m = 0; while (m < length(seg) \&\& substr(seg, length(seg) - m, 1) == "\\\\") m++; if (m % 2 == 1 \&\& i < n) { buf = buf "\\""; continue }|'
-fmut "M294 mut: one record per line again (quadratic concatenation)" "cf71 cf72" $CC "s#tr .\\\\000\\\\002\\\\n. .\\\\001\\\\001\\\\002.#tr '\\\\000\\\\002' '\\\\001\\\\001'#;s#{ t = \$0 }#{ t = t \$0 \"\\\\n\" }#"
+qmut len "M293 mut: trailing backslashes counted one by one again (quadratic)" "cf69 cf70" $CC 's|^        if (i < n \&\& ("x" seg) ~ .*$|        m = 0; while (m < length(seg) \&\& substr(seg, length(seg) - m, 1) == "\\\\") m++; if (m % 2 == 1 \&\& i < n) { buf = buf "\\""; continue }|'
+qmut cat "M294 mut: one record per line again (quadratic concatenation)" "cf71 cf72" $CC "s#tr .\\\\000\\\\002\\\\n. .\\\\001\\\\001\\\\002.#tr '\\\\000\\\\002' '\\\\001\\\\001'#;s#{ t = \$0 }#{ t = t \$0 \"\\\\n\" }#"
 fmut "M295 mut: cnt() loops on the remainder again (quadratic)" "cf74 cf75" $CC 's@^      n = split(s, a, "hooks/readback/" nm .*$@      n = 0; re = "hooks/readback/" nm "\\\\.sh([^\\"\\\\\\\\]|\\\\\\\\.)* \#readback\\""; while (match(s, re)) { c++; s = substr(s, RSTART + RLENGTH) }@'
 fmut "M296 mut: an env token inside the env block ends it (the old split on \"env\")" "cf76 cf77" $CC 's#\(buf = substr(s, bs, cur + length(seg) - bs)\)#\1; if (buf == "env" \&\& envd > 0) { ND = 0; envd = 0 }#'
 fmut "M297 mut: trailing-backslash test without the sentinel" "cf80" $CC 's#("x" seg) ~#seg ~#'
-fmut "M298 mut: the string body is built by concatenation again (quadratic)" "cf82 cf83 cf86" $CC 's#inq = 1; bs = pos#inq = 1; buf = ""#;s#^        if (i < n \&\& ("x" seg) \(.*\) continue#        buf = buf seg; if (i < n \&\& ("x" seg) \1 { buf = buf "\\""; continue }#;s#buf = substr(s, bs, cur + length(seg) - bs)#buf = buf#'
+qmut cat "M298 mut: the string body is built by concatenation again (quadratic)" "cf82 cf83 cf86" $CC 's#inq = 1; bs = pos#inq = 1; buf = ""#;s#^        if (i < n \&\& ("x" seg) \(.*\) continue#        buf = buf seg; if (i < n \&\& ("x" seg) \1 { buf = buf "\\""; continue }#;s#buf = substr(s, bs, cur + length(seg) - bs)#buf = buf#'
 jmut "M272 mut: hooks.json ConfigChange tail back to no || true" 's#config-check.sh\\" || true"#config-check.sh\\""#' "cf63 cf64"
 HD=$HP; reset
 
