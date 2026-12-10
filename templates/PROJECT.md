@@ -19,7 +19,7 @@ Tier map format (scripts/readback-tier.sh reads column 3 and nothing else; any o
 | Domain hunt list | | the 5 mistakes this codebase makes most (e.g. missing auth check, missing escaping) |
 | Escalation triggers | | regex, input loop, timeout, exemption, task/spawn/async callback, shared mutable state, state machine (the defaults always run as a floor; your text is applied by reading the diff) |
 | Test-weakening rule | | a diff that deletes, skips or weakens tests is T1 at least, even under `tests/**` (T0) |
-| Hooks off | | `test-guard, claim-check` (names from test-guard, claim-check, gate-count, session-start; the env var READBACK_HOOKS_OFF wins; leave empty to keep all on) |
+| Hooks off | | `test-guard, claim-check` (names from test-guard, claim-check, gate-count, session-start, config-check; the env var READBACK_HOOKS_OFF wins; leave empty to keep all on) |
 | Models | | builder: Sonnet; reviewer/planner: Opus (substitute equivalents) |
 
 <!-- Local model policy (example, optional): never use model X unless the user explicitly asks in that request. -->

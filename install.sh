@@ -121,7 +121,7 @@ say() { printf '%s\n' "$*"; }
 # root_dir NAME : directory a manifest root name stands for
 root_dir() { case $1 in claude) printf '%s' "$CFG" ;; agents) printf '%s' "$AGENTS_ROOT" ;; *) return 1 ;; esac; }
 
-HOOK_NAMES="lib test-guard claim-check gate-count session-start"
+HOOK_NAMES="lib test-guard claim-check gate-count session-start config-check"
 SENT_TEXT="installed by readback install.sh; the hooks here stand down when the readback plugin is enabled"
 
 # valid_rel NAME REL : only the shipped rule, readback skill files, the tier script, the toggle script (claude root only) and the hook files are acceptable
@@ -131,7 +131,7 @@ valid_rel() {
   if [ "$1" = claude ]; then
     case $2 in
       hooks/readback/.installed) return 0 ;;
-      hooks/readback/lib.sh|hooks/readback/test-guard.sh|hooks/readback/claim-check.sh|hooks/readback/gate-count.sh|hooks/readback/session-start.sh) return 0 ;;
+      hooks/readback/lib.sh|hooks/readback/test-guard.sh|hooks/readback/claim-check.sh|hooks/readback/gate-count.sh|hooks/readback/session-start.sh|hooks/readback/config-check.sh) return 0 ;;
       scripts/readback-toggle.sh) return 0 ;;
     esac
   fi

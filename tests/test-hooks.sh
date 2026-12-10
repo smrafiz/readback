@@ -1244,7 +1244,8 @@ reset; printf '{"enabledPlugins":{"supercharger@claude-supercharger": true}}' > 
 if [ "$OUT" = "$RT" ]; then ok "S4 plugin enabled, no covers file: rule only"; else bad "S4 plugin enabled, no covers file: rule only"; fi
 reset; mkdir -p "$T/cfg/settings.json"
 OUT=$(env -u HOME CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); OUT=${OUT%x}
-if [ "$OUT" = "$RT" ]; then ok "S5 HOME unset, settings.json a directory: rule only"; else bad "S5 HOME unset, settings.json a directory: rule only"; fi
+EXP="${RT}readback: could not check a settings change (unreadable) in $T/cfg/settings.json. If Claude Code cannot read the file either, readback may be off after a restart. Check the file, then restart Claude Code. Tell the person once."$'\n'
+if [ "$OUT" = "$EXP" ]; then ok "S5 HOME unset, settings.json a directory: rule plus one unreadable notice"; else bad "S5 HOME unset, settings.json a directory: rule plus one unreadable notice"; fi
 reset
 HJ=$ROOT/hooks/hooks.json
 if command -v python3 >/dev/null 2>&1; then check "S6a hooks.json is valid JSON" python3 -m json.tool "$HJ"; fi
@@ -1253,7 +1254,7 @@ nc=$(grep -c '"command"' "$HJ"); nok=$(grep '"command"' "$HJ" | grep -c '|| true
 nr=$(grep '"command"' "$HJ" | grep -c 'CLAUDE_PLUGIN_ROOT}/hooks/')
 npc=$(grep '"command"' "$HJ" | grep -cF "[ \$? != 127 ] || { echo '$MSG' >&2; exit 2; }\", \"timeout\"")
 nof=$(grep -c onFailure "$HJ")
-if [ "$nc" = 5 ] && [ "$nok" = 4 ] && [ "$npc" = 1 ] && [ "$nr" = 5 ] && [ "$nof" = 0 ]; then ok "S6b five commands: four with || true, the PreToolUse one refuses on 127, no onFailure, all under CLAUDE_PLUGIN_ROOT/hooks/"; else bad "S6b commands ($nc/$nok/$npc/$nr/$nof)"; fi
+if [ "$nc" = 6 ] && [ "$nok" = 5 ] && [ "$npc" = 1 ] && [ "$nr" = 6 ] && [ "$nof" = 0 ]; then ok "S6b six commands: five with || true, the PreToolUse one refuses on 127, no onFailure, all under CLAUDE_PLUGIN_ROOT/hooks/"; else bad "S6b commands ($nc/$nok/$npc/$nr/$nof)"; fi
 for s in $(grep -o 'hooks/[a-z-]*\.sh' "$HJ" | sort -u); do check "S6c $s exists and parses" sh -c "test -f '$ROOT/$s' && bash -n '$ROOT/$s'"; done
 # S7-S15 (docs/plans/pr-e1.md D6): the PreToolUse command refuses (rc 2 + MSG) when test-guard.sh or lib.sh is missing, and nothing else
 STE=$(edit "$T/p/tests/test_a.py" 'assert x' 'pass')
@@ -1552,13 +1553,255 @@ yr "PV38 unborn HEAD: the working-copy Hooks off row counts" r_pv38
 yr "PV40 20 runs in a git repo without READBACK.md: quiet and under 3 s" r_pv40
 reset
 
+# ---- CF/R/RC/SS: config-check (ConfigChange) and its readers (docs/plans/pr-e2.md); runs against the plugin copy and the install.sh copy
+US=$T/cfg/settings.json; PS=$T/p/.claude/settings.json; LS=$T/p/.claude/settings.local.json
+cfr() { n=$1; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
+wf() { mkdir -p "$(dirname "$1")"; printf '%s' "$2" > "$1"; }
+ccin() { printf '{"session_id":"s1","transcript_path":"","cwd":"%s","hook_event_name":"ConfigChange","source":"%s","file_path":"%s"}' "$T/p" "$1" "${2:-x}"; }
+ccr() { rh config-check "$(ccin "$1" "${2:-x}")" "${@:3}"; ERR=$(cat "$T/err"); } # ccr SRC [FP] [VAR=val ...]
+note() { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/config-check.sh" --note </dev/null 2>"$T/err"); RC=$?; ERR=$(cat "$T/err"); }
+mk() { [ -e "$T/data/cfgnote-s1" ] || [ -L "$T/data/cfgnote-s1" ]; }
+MO() { printf 'readback: a settings change switches readback off (%s) in %s. The change is already saved: a plugin disable applies within seconds, other settings when Claude Code restarts; readback cannot stop it. If you did not mean it: undo it in %s (for a disabled plugin run /plugin and enable readback, or reinstall readback), then restart Claude Code. If you meant it: restart Claude Code.' "$1" "$2" "$2"; }
+MC() { printf 'readback: could not check a settings change (%s) in %s. If Claude Code cannot read the file either, readback may be off after a restart. Check the file, then restart Claude Code.' "$1" "$2"; }
+DENY() { printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s readback refused this one tool call only so that this notice reaches the person; the call itself is fine. Tell the person this notice in your reply, then retry the call."}}' "$1" "$1"; }
+STOPBLK() { printf '{"decision":"block","reason":"%s readback held the end of this turn once so that this notice reaches the person. Tell the person this notice in your reply.","systemMessage":"%s"}' "$1" "$1"; }
+cfsilent() { [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ]; }
+cfx() { ccr "$1"; cfsilent && mk || return 1; note; [ "$RC" = 0 ] && [ "$OUT" = "$2" ]; } # TELL/CHK: cc silent + marker, then note prints exactly $2
+cfn() { cfsilent && ! mk; } # after a run: silent and no marker
+cfq() { ccr "$1"; cfn || return 1; note; [ "$RC" = 0 ] && [ -z "$OUT" ]; } # Q
+cfnm() { ccr "$1"; cfn; } # cc only: silent, no marker
+cfrbm() { printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n%s\n' "$GATE_ROW" "$1" > "$T/p/READBACK.md"; }
+cfrbm ''
+TGB='{"session_id":"s1","cwd":"'"$T"'/p","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
+STP='{"session_id":"s1","transcript_path":"","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"hello"}'
+mkm() { mkdir -p "$T/data"; : > "$T/data/cfgnote-s1"; }
+cft() { tcpu; c0=$TCPU; t0=$(now_ms); "$@"; r=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); [ $r = 0 ] && fast "$FB" "$FT"; }
+CCD='{"disableAllHooks": true}'
+r_cf9() { reset; wf "$US" '{"disableAllHooks":true}'; cfnm policy_settings; }
+r_cf10() { reset; wf "$US" '{"disableAllHooks":true}'; cfnm skills || return 1; rh config-check '{"session_id":"s1","hook_event_name":"ConfigChange"}'; ERR=$(cat "$T/err"); cfn || return 1; cfnm ../x; }
+r_cf11() { reset; wf "$US" "$CCD"; cfx user_settings "$(MO disableAllHooks "$US")"; }
+r_cf12() { reset; wf "$US" '{"disableAllHooks":false}'; cfq user_settings; }
+r_cf13() { reset; wf "$PS" '{"allowManagedHooksOnly":true}'; cfx project_settings "$(MO allowManagedHooksOnly "$PS")"; }
+r_cf14() { reset; wf "$US" "$(printf '{"model":"x",\r\n"disableAllHooks"\r\n:\r\ntrue}')"; cfx user_settings "$(MO disableAllHooks "$US")"; }
+r_cf15() { reset; wf "$US" '{"permissions":{"allow":["Bash(echo disableAllHooks)"]}}'; cfq user_settings; }
+r_cf16() { reset; wf "$US" '{"DisableAllHooks": true}'; cfq user_settings; }
+r_cf17() { reset; wf "$US" '{"env":{"READBACK_HOOKS":"0"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+cf17k() { reset; wf "$US" '{"env":{"'"$1"'":"v"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf17a() { cf17k READBACK_HOOKS_OFF; }; r_cf17b() { cf17k GIT_DIR; }; r_cf17c() { cf17k git_config_global; }; r_cf17d() { cf17k PATH; }
+r_cf17e() { cf17k Path; }; r_cf17f() { cf17k HOME; }; r_cf17g() { cf17k BASH_ENV; }; r_cf17h() { cf17k 'BASH_FUNC_git%%'; }
+r_cf17i() { cf17k CLAUDE_CONFIG_DIR; }; r_cf17j() { cf17k CLAUDE_PROJECT_DIR; }; r_cf17k() { cf17k CLAUDE_PLUGIN_ROOT; }
+r_cf18() { reset; wf "$US" '{"env":{"NODE_ENV":"x","MYPATH":"/x","HOMEBREW_X":"1"}}'; cfq user_settings; }
+r_cf19() { reset; wf "$US" '{"env":{"\u0050ATH":"/x"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf20() { reset; wf "$US" '{"env":{"X":"}","PATH":"/x"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf21() { reset; wf "$US" '{"env":{"X":"\"PATH\": 1"}}'; cfq user_settings; }
+r_cf22() { reset; wf "$US" '{"statusLine":{"path":"/x"},"home":"x"}'; cfq user_settings; }
+r_cf23() { reset; wf "$US" '{"\u0064isableAllHooks": true}'; cfx user_settings "$(MO 'escaped key' "$US")"; }
+r_cf24() { reset; wf "$US" '{"model":"caf\u00e9"}'; cfq user_settings; }
+r_cf36() { reset; wf "$US" "$CCD"; mv "$T/p/READBACK.md" "$T/rb.cf"; cfq user_settings; r=$?; mv "$T/rb.cf" "$T/p/READBACK.md"; return $r; }
+r_cf37() { reset; wf "$US" "$CCD"; flagp; cfq user_settings; }
+r_cf38() { reset; wf "$US" "$CCD"; ccr user_settings x READBACK_HOOKS=0; cfn || return 1; note READBACK_HOOKS=0; [ -z "$OUT" ]; }
+r_cf39() { reset; wf "$US" "$CCD"; cfrbm '| Hooks off | config-check | x |'; cfq user_settings; r=$?; ss; cfrbm ''; case $OUT in *"unknown hook name"*) return 1 ;; esac; return $r; }
+r_cf40() { reset; wf "$US" "$CCD"; wflag "p-$(fkey "$PR")" "$PR" s-a u-off-1; cfx user_settings "$(MO disableAllHooks "$US")"; }
+r_cf40b() { reset; wf "$US" "$CCD"; cov s1 config-check; cfx user_settings "$(MO disableAllHooks "$US")"; }
+r_cf41() { reset; printf '{"disableAllHooks":true}' > "$T/real.json"; mkdir -p "$T/cfg"; ln -s "$T/real.json" "$US"; cfx user_settings "$(MO disableAllHooks "$US")"; }
+r_cf42() { reset; rm -f "$T/ff"; mkfifo "$T/ff"; ln -s "$T/ff" "$US"; ( sleep 3; i=0; while [ $i -lt 30 ]; do : > "$T/ff"; i=$((i+1)); done ) 2>/dev/null & wp=$!; FB=999999; FT=2000; cft cfx user_settings "$(MC unreadable "$US")"; r=$?; kill $wp 2>/dev/null; return $r; } # the background writer only frees a reader that wrongly opened the fifo
+r_cf43() { reset; ln -s "$T/nonexistent-target" "$US"; cfq user_settings; }
+r_cf44() { [ "$(id -u)" = 0 ] && return 0; reset; wf "$US" '{"disableAllHooks":true}'; chmod 000 "$US"; cfx user_settings "$(MC unreadable "$US")"; r=$?; chmod 600 "$US"; return $r; }
+r_cf45() { reset; mkdir -p "$US"; cfx user_settings "$(MC unreadable "$US")"; }
+r_cf46() { reset; { printf '{"model":"'; head -c 299980 /dev/zero | tr '\0' a; printf '"}'; } > "$US"; mkdir -p "$T/cfg"; FB=1000; FT=2000; cft cfx user_settings "$(MC 'over 262144 bytes' "$US")"; }
+r_cf48() { reset; wf "$US" '{"disableAllHooks": true'; cfx user_settings "$(MO disableAllHooks "$US")
+$(MC 'not valid JSON' "$US")"; }
+r_cf49() { reset; wf "$US" 'garbage'; cfx user_settings "$(MC 'not valid JSON' "$US")"; }
+r_cf50() { reset; printf '\357\273\277{"disableAllHooks":true}' > "$US"; cfx user_settings "$(MO disableAllHooks "$US")"; }
+r_cf51() { reset; { printf '{'; head -c 100 /dev/zero; printf '}'; } > "$US"; cfx user_settings "$(MC 'not valid JSON' "$US")"; }
+r_cf52() { reset; : > "$US"; cfq user_settings; }
+r_cf53() { reset; wf "$US" "$(printf '{"model":"x"}\n\n\n\n\n\n\n\n\n\n   ')"; cfq user_settings; }
+r_cf54() { reset; { printf '{"model":"'; printf '\033'; printf '[31m"}'; } > "$US"; cfx user_settings "$(MC 'not valid JSON' "$US")" && [ -z "$(printf '%s' "$OUT" | tr -cd '\033')" ]; }
+r_cf55() { reset; wf "$US" "$CCD"; rh config-check ''; ERR=$(cat "$T/err"); cfn; }
+r_cf56() { reset; wf "$US" "$CCD"; { printf '{"source":"user_settings","session_id":"s1","x":"'; head -c 70000 /dev/zero | tr '\0' a; printf '"}'; } > "$T/big.in"; OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/config-check.sh" < "$T/big.in" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err"); cfn; }
+r_cf57() { reset; wf "$US" "$CCD"; head -c 4096 /dev/urandom > "$T/rnd.in"; OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/config-check.sh" < "$T/rnd.in" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err"); cfn; }
+r_cf58() { reset; wf "$US" "$CCD"; wf "$PS" '{"model":"x"}'; rh config-check '{"session_id":"s1","source":"project_settings","source":"user_settings"}'; ERR=$(cat "$T/err"); cfn; }
+r_cf59() { reset; wf "$US" "$CCD"; ccr user_settings '/x\u001b[2J\nEvil'; cfsilent && mk || return 1; note; [ "$OUT" = "$(MO disableAllHooks "$US")" ] && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ]; }
+r_cf61() { reset; wf "$US" "$CCD"; mv "$T/p/READBACK.md" "$T/rb.cf"; FB=500; FT=1000; cft cfq user_settings; r=$?; mv "$T/rb.cf" "$T/p/READBACK.md"; return $r; }
+r_cf62() { reset; wf "$US" "$CCD"; ccr user_settings; r1=$RC; ccr user_settings; [ "$r1" = 0 ] && [ "$RC" = 0 ] && [ "$(ls "$T/data" | grep -c '^cfgnote-')" = 1 ] && mk; }
+r_cf62b() { reset; wf "$US" "$CCD"; rh config-check '{"source":"user_settings"}'; [ "$RC" = 0 ] && [ -z "$OUT" ] && ! ls "$T/data"/cfgnote-* >/dev/null 2>&1; }
+r_cf62c() { reset; wf "$US" "$CCD"; rh config-check '{"session_id":"../../x\"y","source":"user_settings"}'; [ "$RC" = 0 ] && [ -e "$T/data/cfgnote-xy" ] && [ "$(ls "$T/data" | wc -l | tr -d ' ')" = 1 ] && [ ! -e "$T/x\"y" ] && [ ! -e "$T/cfgnote-x" ]; }
+cfr "CF9 policy_settings is not checked" r_cf9
+cfr "CF10 skills, no source, ../x are not checked" r_cf10
+cfr "CF11 disableAllHooks: marker, then the notice" r_cf11
+cfr "CF12 disableAllHooks false" r_cf12
+cfr "CF13 allowManagedHooksOnly in the project file" r_cf13
+cfr "CF14 CRLF between key, colon and value" r_cf14
+cfr "CF15 term inside a string value" r_cf15
+cfr "CF16 key case" r_cf16
+cfr "CF17 env READBACK_HOOKS" r_cf17
+for k in a b c d e f g h i j k; do cfr "CF17$k env term $k" r_cf17$k; done
+cfr "CF18 env names that only contain a term" r_cf18
+cfr "CF19 env key spelled with a \\u escape" r_cf19
+cfr "CF20 a } inside an env value" r_cf20
+cfr "CF21 a term inside an env value" r_cf21
+cfr "CF22 a term outside an env block" r_cf22
+cfr "CF23 escaped key outside env" r_cf23
+cfr "CF24 escape in a value" r_cf24
+cfr "CF36 no READBACK.md" r_cf36
+cfr "CF37 off flag" r_cf37
+cfr "CF38 READBACK_HOOKS=0" r_cf38
+cfr "CF39 Hooks off config-check, no unknown-name warning" r_cf39
+cfr "CF40 flag without witness does not stand down" r_cf40
+cfr "CF40b Supercharger covers file is not consulted" r_cf40b
+cfr "CF41 settings symlink to a file is followed" r_cf41
+cfr "CF42 fifo behind a symlink: unreadable, fast" r_cf42
+cfr "CF43 dangling symlink" r_cf43
+cfr "CF44 mode 000: unreadable" r_cf44
+cfr "CF45 directory: unreadable" r_cf45
+cfr "CF46 over 262144 bytes, fast" r_cf46
+cfr "CF48 no closing brace: OFF and CHK lines" r_cf48
+cfr "CF49 garbage" r_cf49
+cfr "CF50 BOM" r_cf50
+cfr "CF51 NUL bytes" r_cf51
+cfr "CF52 empty file" r_cf52
+cfr "CF53 trailing whitespace" r_cf53
+cfr "CF54 ESC byte in the file" r_cf54
+cfr "CF55 empty stdin" r_cf55
+cfr "CF56 stdin over 65536 bytes" r_cf56
+cfr "CF57 random stdin" r_cf57
+cfr "CF58 first source wins" r_cf58
+cfr "CF59 file_path never printed, one line" r_cf59
+cfr "CF61 no READBACK.md is fast" r_cf61
+cfr "CF62 two fires, one marker" r_cf62
+cfr "CF62b no session_id, no marker" r_cf62b
+cfr "CF62c session_id is sanitised" r_cf62c
+# CF69-CF72: hostile files that are linear in size (docs/plans/pr-e2.md, review round 1): a 5 s hook budget, bound 2000 ms CPU
+cfbs() { { printf '{"disableAllHooks":true,"env":{"X":"'; head -c 262000 /dev/zero | tr '\0' '\\'; printf '"}}'; } > "$US"; }
+cflf() { { printf '{"disableAllHooks":true'; head -c 262000 /dev/zero | tr '\0' '\n'; printf '}'; } > "$US"; }
+cfhit() { ccr user_settings; cfsilent && mk; } # cc mode: silent, marker written
+cfnotehit() { note; [ "$RC" = 0 ] && case $OUT in "readback: a settings change switches readback off (disableAllHooks"*) true ;; *) false ;; esac; }
+r_cf69() { reset; mkdir -p "$T/cfg"; cfbs; FB=2000; FT=4000; cft cfhit; }
+r_cf70() { reset; mkdir -p "$T/cfg"; cfbs; FB=2000; FT=4000; cft cfnotehit; }
+r_cf71() { reset; mkdir -p "$T/cfg"; cflf; FB=2000; FT=4000; cft cfhit; }
+r_cf72() { reset; mkdir -p "$T/cfg"; cflf; FB=2000; FT=4000; cft cfnotehit; }
+r_cf73() { reset; mkdir -p "$T/cfg"; ln -s settings.json "$US"; cfq user_settings; }
+cfr "CF69 262000 backslashes in an env value, cc mode: marker, fast" r_cf69
+cfr "CF70 262000 backslashes in an env value, --note: notice, fast" r_cf70
+cfr "CF71 262000 LF inside the file, cc mode: marker, fast" r_cf71
+cfr "CF72 262000 LF inside the file, --note: notice, fast" r_cf72
+cfr "CF73 looping symlink settings.json is treated as absent" r_cf73
+# CF82-CF86: an escaped quote per piece must not make the scan quadratic (backslash + quote x 130900, valid JSON)
+cfeq() { i=0; while [ $i -lt 130900 ]; do printf '\\"'; i=$((i+1)); done; }
+cfeqv() { { printf '{"env":{"PATH":"/evil","X":"'; cfeq; printf '"}}'; } > "$1"; }
+cfeqk() { { printf '{"env":{"PATH'; cfeq; printf '":"x"}}'; } > "$1"; }
+r_cf82() { reset; mkdir -p "$T/cfg"; cfeqv "$US"; FB=2000; FT=4000; cft cfhit; }
+r_cf83() { reset; mkdir -p "$T/cfg"; cfeqv "$US"; FB=2000; FT=4000; cft cfeqnote; }
+cfeqnote() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(MO 'hook settings env' "$US")" ]; }
+r_cf84() { reset; mkdir -p "$T/cfg"; cfeqk "$US"; FB=2000; FT=4000; cft cfnm user_settings; } # a key that only starts with path is no term: nothing to say
+r_cf85() { reset; mkdir -p "$T/cfg"; cfeqk "$US"; FB=2000; FT=4000; cft cfeqquiet; }
+cfeqquiet() { note; [ "$RC" = 0 ] && [ -z "$OUT" ]; }
+r_cf86() { reset; mkdir -p "$T/cfg" "$T/p/.claude"; cfeqv "$US"; cp "$US" "$PS"; cp "$US" "$LS"; FB=6000; FT=4000; cft cfeq3; }
+cfeq3() { note; [ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 3 ]; }
+cfr "CF82 escaped-quote run as an env value, cc mode: marker, fast" r_cf82
+cfr "CF83 escaped-quote run as an env value, --note: the env notice, fast" r_cf83
+cfr "CF84 escaped-quote run in a key that only starts with PATH, cc mode: quiet, fast" r_cf84
+cfr "CF85 the same key, --note: nothing, fast" r_cf85
+cfr "CF86 the value file in user, project and local settings: three notices, wall under 4000 ms" r_cf86
+r_cf76() { reset; wf "$US" '{"env":{"PATH":"/x","A":"env"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf77() { reset; wf "$US" '{"env":{"A":"env","PATH":"/x"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf78() { reset; wf "$US" '{"x":{"env":{"PATH":"/x"}}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf79() { reset; wf "$US" '{"env":{"env":"1","PATH":"/x"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf80() { reset; wf "$US" '{"env":{"\\\"x":"1","PATH":"/x"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
+r_cf81() { reset; wf "$US" '{"env":{"A":"1"},"PATH":"/x"}'; cfq user_settings; }
+cfr "CF76 env value token \"env\" after a term key does not hide it" r_cf76
+cfr "CF77 env value token \"env\" before a term key does not hide it" r_cf77
+cfr "CF78 an env block nested in another object is still checked" r_cf78
+cfr "CF79 a key named env inside the env block does not end it" r_cf79
+cfr "CF80 odd run of backslashes at the very start of a string segment" r_cf80
+cfr "CF81 a term key after the env block closed is not an env key" r_cf81
+# readers
+r_r1() { reset; wf "$US" "$CCD"; mkm; rh test-guard "$TGB"; [ "$RC" = 0 ] && [ "$OUT" = "$(DENY "$(MO disableAllHooks "$US")")" ] && ! mk; }
+r_r2() { r_r1 && { rh test-guard "$TGB"; [ "$RC" = 0 ] && [ -z "$OUT" ]; }; }
+r_r3() { reset; wf "$US" '{}'; mkm; rh test-guard "$TGB"; [ "$RC" = 0 ] && [ -z "$OUT" ] && ! mk; }
+r_r4() { reset; wf "$US" "$CCD"; rh test-guard "$TGB"; [ "$RC" = 0 ] && [ -z "$OUT" ] && ! mk; }
+r_r5() { reset; wf "$US" "$CCD"; mkdir -p "$T/data"; printf '%s\n' 'evil","permissionDecision":"allow' > "$T/data/cfgnote-s1"; rh test-guard "$TGB"; [ "$OUT" = "$(DENY "$(MO disableAllHooks "$US")")" ] && case $OUT in *evil*) false ;; *) true ;; esac; }
+r_r6() { reset; wf "$US" "$CCD"; mkdir -p "$T/data"; printf keep > "$T/victim"; ln -s "$T/victim" "$T/data/cfgnote-s1"; ccr user_settings; rh test-guard "$TGB"; [ "$(cat "$T/victim")" = keep ] && [ "$OUT" = "$(DENY "$(MO disableAllHooks "$US")")" ] && [ ! -L "$T/data/cfgnote-s1" ] && [ -e "$T/victim" ]; }
+r_r7() { reset; wf "$US" "$CCD"; mkdir -p "$T/data"; : > "$T/data/cfgnote-s2"; rh test-guard "$TGB"; [ -z "$OUT" ] && [ -e "$T/data/cfgnote-s2" ]; }
+r_r8() { reset; wf "$US" "$CCD"; mkm; for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    mkm; rm -f "$T/o1" "$T/o2"
+    ( printf '%s' "$TGB" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" > "$T/o1" 2>/dev/null ) &
+    ( printf '%s' "$TGB" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" > "$T/o2" 2>/dev/null ) &
+    wait; [ "$(cat "$T/o1" "$T/o2" | grep -c systemMessage)" = 1 ] || return 1; done; }
+r_r9() { reset; wf "$US" "$CCD"; mkm; cfrbm '| Hooks off | test-guard | x |'; rh test-guard "$TGB"; r=1; [ -z "$OUT" ] && mk && { rh claim-check "$STP"; [ "$OUT" = "$(STOPBLK "$(MO disableAllHooks "$US")")" ] && ! mk && r=0; }; cfrbm ''; return $r; }
+r_r10() { reset; wf "$US" "$CCD"; mkm; rm -rf "$T/nocc"; cp -R "$HD" "$T/nocc"; rm -f "$T/nocc/config-check.sh"; d=$HD; HD=$T/nocc; rh test-guard "$TGB"; HD=$d; [ "$RC" = 0 ] && [ -z "$OUT" ] && ! mk; }
+r_r11() { reset; wf "$US" "$CCD"; mkm; printf 'assert x == 1\n' > "$tp"; E11=$(edit "$tp" 'assert x' 'pass' | sed 's/^{/{"session_id":"s1",/'); rh test-guard "$E11"; [ "$OUT" = "$(DENY "$(MO disableAllHooks "$US")")" ] || return 1; rh test-guard "$E11"; [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ]; }
+r_r12() { reset; D="$T/c\"q\\x"; wf "$D/settings.json" "$CCD"; mkm; rh test-guard "$TGB" CLAUDE_CONFIG_DIR="$D"; case $OUT in *'c\"q\\x'*) ;; *) return 1 ;; esac; case $OUT in *'c"q\x'*) return 1 ;; esac; jvalid "$OUT"; }
+r_r13() { reset; D="$T/c
+x"; wf "$D/settings.json" "$CCD"; mkm; rh test-guard "$TGB" CLAUDE_CONFIG_DIR="$D"; [ -n "$OUT" ] && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ] && [ -z "$(printf '%s' "$OUT" | tr -d '\040-\176')" ]; }
+r_r14() { reset; wf "$US" "$CCD"; mkdir -p "$T/data/cfgnote-s1"; rh test-guard "$TGB"; [ "$OUT" = "$(DENY "$(MO disableAllHooks "$US")")" ] && [ ! -e "$T/data/cfgnote-s1" ]; }
+r_r15() { reset; wf "$US" "$CCD"; rm -rf "$T/data"; FB=300; FT=1000; cft r_r15b; }
+r_r15b() { rh test-guard "$TGB"; [ "$RC" = 0 ] && [ -z "$OUT" ]; }
+r_rc1() { reset; wf "$US" "$CCD"; mkm; rh claim-check "$STP"; [ "$OUT" = "$(STOPBLK "$(MO disableAllHooks "$US")")" ] && ! mk && { rh claim-check "$STP"; [ -z "$OUT" ]; }; }
+r_rc2() { reset; wf "$US" "$CCD"; mkm; P2=$(printf '%s' "$STP" | sed 's/"stop_hook_active":false/"stop_hook_active":true/'); rh claim-check "$P2"; [ "$OUT" = "$(STOPBLK "$(MO disableAllHooks "$US")")" ] && { rh claim-check "$P2"; [ -z "$OUT" ]; }; }
+r_rc3() { reset; wf "$US" "$CCD"; mkm; cov s1 'claim-evidence-gate
+'; rh claim-check "$STP"; [ "$OUT" = "$(STOPBLK "$(MO disableAllHooks "$US")")" ]; }
+r_rc4() { reset; wf "$US" '{}'; mkm; rh claim-check "$STP"; [ -z "$OUT" ] && ! mk; }
+r_rc5() { reset; wf "$US" "$CCD"; mkm; flagp; rh claim-check "$STP"; [ -z "$OUT" ] || return 1; rh test-guard "$TGB"; [ -z "$OUT" ] && mk; }
+r_ss1() { reset; wf "$US" '{"env":{"PATH":"/x"}}'; ss; case $OUT in *"$(MO 'hook settings env' "$US") Tell the person once."*) true ;; *) false ;; esac; }
+r_ss2() { reset; wf "$US" '{}'; ss; case $OUT in *"settings change"*) false ;; *) true ;; esac; }
+r_ss3() { reset; wf "$US" '{"env":{"PATH":"/x"}}'; flagp; ss; case $OUT in "readback is OFF"*) case $OUT in *"settings change"*) false ;; *) true ;; esac ;; *) false ;; esac; }
+r_ss4() { reset; wf "$US" '{"env":{"PATH":"/x"}}'; ss READBACK_HOOKS=0; case $OUT in *"settings change"*) false ;; *) true ;; esac; }
+r_ss5() { reset; mkdir -p "$T/data"; : > "$T/data/cfgnote-old"; : > "$T/data/cfgnote-new"; touch -t 200001010000 "$T/data/cfgnote-old"; ss; [ ! -e "$T/data/cfgnote-old" ] && [ -e "$T/data/cfgnote-new" ]; }
+cfr "R1 marker: the next tool call is denied with the notice, marker gone" r_r1
+cfr "R2 shown once" r_r2
+cfr "R3 healthy settings: marker consumed, nothing shown" r_r3
+cfr "R4 no marker: no scan" r_r4
+cfr "R5 marker content is never printed" r_r5
+cfr "R6 a symlink marker is never followed" r_r6
+cfr "R7 another session's marker is left alone" r_r7
+cfr "R8 two parallel calls: one notice (x20)" r_r8
+cfr "R9 test-guard off: claim-check shows it" r_r9
+cfr "R10 config-check.sh missing: no notice, not 127" r_r10
+cfr "R11 the notice comes before the test ask, then the ask" r_r11
+cfr "R12 JSON escaping of the config dir" r_r12
+cfr "R13 control bytes stripped, one line" r_r13
+cfr "R14 a directory marker is claimed" r_r14
+cfr "R15 no state dir: fast, silent" r_r15
+cfr "RC1 Stop block with the notice, once" r_rc1
+cfr "RC2 stop_hook_active still shows it once" r_rc2
+cfr "RC3 shown although Supercharger covers claim-evidence-gate" r_rc3
+cfr "RC4 healthy settings: nothing" r_rc4
+cfr "RC5 off flag: both stay silent, marker kept" r_rc5
+cfr "SS1 session-start tells without a marker" r_ss1
+cfr "SS2 healthy: nothing" r_ss2
+cfr "SS3 off flag: the OFF line only" r_ss3
+cfr "SS4 READBACK_HOOKS=0: nothing" r_ss4
+cfr "SS5 session-start sweeps old cfgnote-* only" r_ss5
+reset
+
+# CF63-CF68: the ConfigChange command in hooks.json (docs/plans/pr-e2.md D1): every outcome is rc 0, never 2
+hjcc() { grep config-check "$HJ" | sed 's/.*"command": "//; s/", "timeout".*//; s/\\"/"/g'; }
+ccs() { # ccs ROOT [VAR=val ...] : the hooks.json ConfigChange command, written to a file and run by /bin/sh; sets OUT, RC, ERR
+  r=$1; shift; hjcc > "$T/hjcc.sh"
+  OUT=$(ccin user_settings | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" CLAUDE_PLUGIN_ROOT="$r" "$@" /bin/sh "$T/hjcc.sh" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err")
+}
+r_cf63() { reset; mkdir -p "$T/empty"; ccs "$T/empty"; [ "$RC" = 0 ]; }
+r_cf64() { reset; wf "$US" "$CCD"; hcmk; printf 'if\n' >> "$T/hcr/hooks/config-check.sh"; ccs "$T/hcr"; [ "$RC" = 0 ]; }
+r_cf65() { reset; wf "$US" "$CCD"; hcmk; ccs "$T/hcr"; [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ] && mk; }
+r_cf66() { reset; wf "$US" '{}'; hcmk; ccs "$T/hcr"; [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ] && ! mk; }
+r_cf67() { [ "$(grep -c '"ConfigChange"' "$HJ")" = 1 ] && [ "$(grep -c '"matcher": "user_settings|project_settings|local_settings"' "$HJ")" = 1 ] \
+  && [ "$(grep -cF 'bash \"${CLAUDE_PLUGIN_ROOT}/hooks/config-check.sh\" || true", "timeout": 5 }' "$HJ")" = 1 ] && [ "$(grep -c onFailure "$HJ")" = 0 ]; }
+r_cf68() { reset; wf "$US" "$CCD"; hcmk; rm -f "$T/hcr/hooks/lib.sh"; ccs "$T/hcr"; [ "$RC" = 0 ] && [ -z "$OUT" ] && ! mk; }
+cfr "CF63 ConfigChange command, plugin root without hooks: rc 0" r_cf63
+cfr "CF64 ConfigChange command, syntax error in config-check.sh: rc 0, never 2" r_cf64
+cfr "CF65 ConfigChange command, real copy: rc 0, no output, marker" r_cf65
+cfr "CF66 ConfigChange command, healthy settings: rc 0, no marker" r_cf66
+cfr "CF67 hooks.json holds one ConfigChange group, tail || true, no onFailure" r_cf67
+cfr "CF68 ConfigChange command, lib.sh missing: rc 0, no marker" r_cf68
+
 # ---- H: Hooks off, plugin stand-down, install.sh copy (outer run only; the installed copy gets every case above via RB_HOOKS_DIR)
 if [ -z "${RB_HOOKS_DIR:-}" ]; then
 HP=$ROOT/hooks
 IP=$T/inst; mkdir -p "$IP"
 HOME=$T/home CLAUDE_CONFIG_DIR=$T/icfg "$BASH_BIN" "$ROOT/install.sh" --project "$IP" >/dev/null 2>&1
 IH=$IP/.claude/hooks/readback
-check "H0 installed copy has the sentinel and every hook" sh -c "test -f '$IH/.installed' && test -f '$IH/lib.sh' && test -f '$IH/test-guard.sh' && test -f '$IH/claim-check.sh' && test -f '$IH/gate-count.sh' && test -f '$IH/session-start.sh'"
+check "H0 installed copy has the sentinel and every hook" sh -c "test -f '$IH/.installed' && test -f '$IH/lib.sh' && test -f '$IH/test-guard.sh' && test -f '$IH/claim-check.sh' && test -f '$IH/gate-count.sh' && test -f '$IH/session-start.sh' && test -f '$IH/config-check.sh'"
 TE=$(edit "$tp" 'assert x' 'pass')
 plug() { mkdir -p "$1/plugins"; printf '{"version":2,"plugins":{"readback@readback":[{"scope":"user"}]}}' > "$1/plugins/installed_plugins.json"; } # the plugin is installed
 rbm() { printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n%s\n' "$GATE_ROW" "$1" > "$T/p/READBACK.md"; }
@@ -1711,6 +1954,70 @@ hmut "M15 mut: enabled counts without the installed proof" "s/ \&\& grep -qs '\"
 hmut "M16 mut: a user sentinel alone makes the project copy stand down" 's/^  grep -F .*$/  true/' r_dup_a
 hmut "M17 mut: user entries without the sentinel stand down" 's/^  \[ -f "$rb_uc\/hooks\/readback\/.installed" \] || return 1$//' r_dup_b
 hmut "M18 mut: any #readback entry in the user dir counts" "s/grep -F \"[^\"]*\"/grep -F ' #readback\"'/" r_dup_c
+# ---- CF (outer run only): rule (a) on a plugin-cache copy, rule (b) on install copies, timing rows (docs/plans/pr-e2.md)
+PCD=$T/cfg/plugins/cache/readback-marketplace/readback/1.0.0/hooks
+pcset() { rm -rf "$T/cfg/plugins/cache"; mkdir -p "$(dirname "$PCD")"; cp -R "$HD" "$PCD"; plug "$T/cfg"; } # plugin-cache copy (PC); run it with HD=$PCD (cfh)
+cfh() { d=$HD; HD=$PCD; "$@"; r=$?; HD=$d; return $r; }
+ENF='{"enabledPlugins":{"readback@readback-marketplace":false}}'; ENT='{"enabledPlugins":{"readback@readback-marketplace":true}}'
+r_cf1() { reset; pcset; wf "$US" "$ENF"; cfh cfx user_settings "$(MO 'plugin disabled' "$US")"; }
+r_cf2() { reset; pcset; wf "$US" "$ENT"; cfh cfq user_settings; }
+r_cf3() { reset; pcset; wf "$US" "$ENT"; wf "$LS" "$ENF"; cfh cfx local_settings "$(MO 'plugin disabled' "$LS")"; }
+r_cf4() { reset; pcset; wf "$US" "$ENT"; wf "$PS" "$ENF"; wf "$LS" "$ENT"; cfh cfq project_settings; }
+r_cf5() { reset; pcset; wf "$US" '{"model":"opus"}'; cfh cfx user_settings "$(MO 'plugin disabled' "$US")"; }
+r_cf6() { reset; pcset; wf "$US" "$ENT"; printf '{"version":2,"plugins":{}}' > "$T/cfg/plugins/installed_plugins.json"; cfh cfx user_settings "$(MO 'plugin disabled' "$US")"; }
+r_cf7() { reset; rm -rf "$T/dev"; mkdir -p "$T/dev"; cp -R "$HD" "$T/dev/hooks"; plug "$T/cfg"; wf "$US" "$ENF"; d=$HD; HD=$T/dev/hooks; cfq user_settings; r=$?; HD=$d; return $r; }
+r_cf8() { reset; pcset; wf "$US" "$ENF"; d=$HD; HD=$PCD; ccr user_settings /etc/passwd; cfsilent && mk || { HD=$d; return 1; }; note; HD=$d; [ "$OUT" = "$(MO 'plugin disabled' "$US")" ] && case $OUT in */etc/passwd*) false ;; *) true ;; esac; }
+r_cf25() { reset; pcset; wf "$US" '{"enabledPlugins":{"readback@readback-marketplace":false},"env":{"PATH":"/x"},"disableAllHooks":true,"\u0041":1}'; cfh cfx user_settings "$(MO 'plugin disabled, disableAllHooks, hook settings env, escaped key' "$US")"; }
+# install copies: UC at <cfg>/hooks/readback, PJ at <project>/.claude/hooks/readback, from install.sh; config-check.sh and lib.sh come from HD so a mutated copy is the one that runs
+ucset() { reset; HOME=$T/home CLAUDE_CONFIG_DIR=$T/cfg "$BASH_BIN" "$ROOT/install.sh" --user >/dev/null 2>&1; cp "$HD/config-check.sh" "$T/cfg/hooks/readback/config-check.sh"; cp "$HD/lib.sh" "$T/cfg/hooks/readback/lib.sh"; UCD=$T/cfg/hooks/readback; cp "$US" "$T/us.E"; }
+cfu() { d=$HD; HD=$UCD; "$@"; r=$?; HD=$d; return $r; }
+ALLN='hook entries removed: session-start, test-guard, claim-check, gate-count, config-check'
+r_cf26() { ucset; cfu cfq user_settings; }
+r_cf27() { ucset; grep -v 'readback/test-guard.sh' "$T/us.E" > "$US"; cfu cfx user_settings "$(MO 'hook entries removed: test-guard' "$US")"; }
+r_cf28() { ucset; n=$(grep -n 'readback/gate-count.sh' "$T/us.E" | tail -1 | cut -d: -f1); sed "${n}d" "$T/us.E" > "$US"; cfu cfx user_settings "$(MO 'hook entries removed: gate-count' "$US")"; }
+r_cf29() { ucset; wf "$US" '{}'; cfu cfx user_settings "$(MO "$ALLN" "$US")"; }
+r_cf30() { ucset; rm -f "$US"; cfu cfx user_settings "$(MO "$ALLN" "$US")"; }
+r_cf31() { ucset; wf "$PS" '{}'; cfu cfq project_settings; }
+r_cf32() { rm -rf "$T/pj"; mkdir -p "$T/pj"; cp "$T/p/READBACK.md" "$T/pj/READBACK.md"; reset; HOME=$T/home CLAUDE_CONFIG_DIR=$T/icfg "$BASH_BIN" "$ROOT/install.sh" --project "$T/pj" >/dev/null 2>&1; cp "$HD/config-check.sh" "$T/pj/.claude/hooks/readback/config-check.sh"; cp "$HD/lib.sh" "$T/pj/.claude/hooks/readback/lib.sh"
+  grep -v 'readback/claim-check.sh' "$T/pj/.claude/settings.json" > "$T/pj/ps.new"; mv "$T/pj/ps.new" "$T/pj/.claude/settings.json"
+  d=$HD; HD=$T/pj/.claude/hooks/readback; ccr project_settings x CLAUDE_PROJECT_DIR="$T/pj"; cfsilent && mk || { HD=$d; return 1; }; note CLAUDE_PROJECT_DIR="$T/pj"; HD=$d
+  [ "$OUT" = "$(MO 'hook entries removed: claim-check' "$T/pj/.claude/settings.json")" ]; }
+r_cf33() { ucset; grep -v 'readback/test-guard.sh' "$T/us.E" | tr -d '\n' > "$US"; cfu cfx user_settings "$(MO 'hook entries removed: test-guard' "$US")"; }
+r_cf34() { ucset; sed '/readback\/test-guard.sh/s/ #readback"/ #readbackx"/' "$T/us.E" > "$US"; cfu cfx user_settings "$(MO 'hook entries removed: test-guard' "$US")"; }
+r_cf35() { ucset; sed '1s/^{/{"enabledPlugins":{"readback@readback-marketplace":true},/' "$T/us.E" | grep -v 'readback/test-guard.sh' > "$US"; plug "$T/cfg"; cfu cfq user_settings; }
+r_cf35b() { ucset; rm -rf "$T/pj"; mkdir -p "$T/pj"; cp "$T/p/READBACK.md" "$T/pj/READBACK.md"; HOME=$T/home CLAUDE_CONFIG_DIR=$T/icfg "$BASH_BIN" "$ROOT/install.sh" --project "$T/pj" >/dev/null 2>&1; wf "$T/pj/.claude/settings.json" '{}'
+  d=$HD; HD=$T/pj/.claude/hooks/readback; ccr project_settings x CLAUDE_PROJECT_DIR="$T/pj" CLAUDE_CONFIG_DIR="$T/cfg"; cfn; r=$?; HD=$d; return $r; }
+r_cf47() { reset; pcset; { printf '{"enabledPlugins":{"readback@readback-marketplace":true},"model":"'; head -c 20000000 /dev/zero | tr '\0' a; printf '"}'; } > "$US"; FB=999999; FT=4000; cft cfh cfx user_settings "$(MC 'over 262144 bytes' "$US")"; }
+r_cf60() { reset; pcset; { printf '{"permissions":{"allow":['; i=0; while [ $i -lt 300 ]; do printf '"Bash(npm run test:unit -- --grep case%s)",' "$i"; i=$((i+1)); done; printf '"Read"]},"env":{"NODE_ENV":"x"},"enabledPlugins":{"readback@readback-marketplace":true}}'; } > "$US"; wf "$PS" '{"model":"x"}'; wf "$LS" '{"model":"y"}'; FB=1000; FT=2000; cft cfh cfq user_settings; }
+cfr "CF1 plugin disabled in user settings" r_cf1
+cfr "CF2 plugin enabled" r_cf2
+cfr "CF3 local scope disables, narrowest wins" r_cf3
+cfr "CF4 local enable beats project disable" r_cf4
+cfr "CF5 enabledPlugins dropped" r_cf5
+cfr "CF6 plugin not installed" r_cf6
+cfr "CF7 dev copy outside <cfg>/plugins" r_cf7
+cfr "CF8 the input file_path is never read or printed" r_cf8
+cfr "CF25 four kinds in one notice" r_cf25
+cfr "CF26 install copy with all entries" r_cf26
+cfr "CF27 test-guard entry removed" r_cf27
+cfr "CF28 second gate-count entry removed" r_cf28
+cfr "CF29 empty settings, all entries gone" r_cf29
+cfr "CF30 settings deleted, all entries gone" r_cf30
+cfr "CF31 entries check is tied to the user file" r_cf31
+cfr "CF32 project copy loses claim-check" r_cf32
+cfr "CF33 minified file, test-guard removed" r_cf33
+cfr "CF34 tag changed" r_cf34
+cfr "CF35 plugin enabled: the install copy stands down" r_cf35
+cfr "CF35b project copy stands down for the user copy" r_cf35b
+cfr "CF47 20 MB settings file is bounded" r_cf47
+cfr "CF60 realistic 20 KB settings are fast and quiet" r_cf60
+cfrep() { { printf '{"disableAllHooks":true,"x":"'; i=0; while [ $i -lt 8190 ]; do printf 'hooks/readback/session-start.sh '; i=$((i+1)); done; printf '"}'; } > "$US"; }
+r_cf74() { ucset; cfrep; FB=2000; FT=4000; cfu cft cfhit; }
+r_cf75() { ucset; cfrep; FB=2000; FT=4000; cfu cft cfnotehitB; }
+cfnotehitB() { note; [ "$RC" = 0 ] && case $OUT in "readback: a settings change switches readback off (hook entries removed: "*"disableAllHooks"*) true ;; *) false ;; esac; }
+cfr "CF74 262111-byte file repeating a hook path, install copy, cc mode: marker, fast" r_cf74
+cfr "CF75 the same file, --note: notice, fast" r_cf75
+reset
 HD=$HP; reset; cp "$T/rb.bak" "$T/p/READBACK.md" 2>/dev/null
 
 
@@ -2040,6 +2347,78 @@ jmut "M248 mut: hooks.json test-guard command is back to || true" 's/; \[ \$? !=
 jmut "M249 mut: hooks.json command refuses on any failure, not only 127" 's/\[ \$? != 127 \]/[ $? = 0 ]/' "s12 s13"
 tgmut "M250 mut: test-guard.sh fails open on a missing lib.sh again" 's/lib.sh" || exit 127/lib.sh" || exit 0/' "s8 s9 s10"
 reset
+# ---- mutation rows for config-check and its readers (docs/plans/pr-e2.md M254-M292; M268 and M274 cannot be built, see the PR report)
+fmut() { # fmut NAME "ROWS" FILE EXPR [FILE EXPR]... : copy of hooks/ with FILE edited by sed EXPR; every listed row must stop passing
+  name=$1; rows=$2; shift 2
+  rm -rf "$T/fm"; cp -R "$HP" "$T/fm"
+  while [ $# -ge 2 ]; do
+    sed "$2" "$HP/$1" > "$T/fm/$1.new"
+    if cmp -s "$HP/$1" "$T/fm/$1.new"; then bad "$name (sed changed nothing in $1)"; return; fi
+    mv "$T/fm/$1.new" "$T/fm/$1"; shift 2
+  done
+  HD=$T/fm; SRCH=$T/fm; still=
+  for jr in $rows; do if "r_$jr"; then still="$still $jr"; fi; done
+  HD=$HP; SRCH=
+  if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
+}
+CC=config-check.sh
+# The quadratic mutants only run slow on an awk that re-copies or re-measures a string per operation (macOS awk 20200816).
+# On gawk/mawk they are not slow, so no timed row can fail: report n/a there instead of a false FAIL.
+awk_quad() { # awk_quad cat|len : true when this awk is measurably quadratic for that operation (>= 0.4 s CPU)
+  case $1 in
+    cat) _p='BEGIN { q = sprintf("%c", 34); for (i = 0; i < 130900; i++) t = t "x" q }' ;;
+    len) _p='BEGIN { s = sprintf("%262000s", ""); for (i = 0; i < 130900; i++) n += length(s) }' ;;
+  esac
+  _u=$( { TIMEFORMAT=%U; time awk "$_p" >/dev/null 2>&1; } 2>&1 )
+  awk -v u="$_u" 'BEGIN { exit !(u + 0 >= 0.4) }'
+}
+qmut() { # qmut cat|len NAME ROWS FILE EXPR... : fmut, or an n/a pass when this awk is not quadratic for that operation
+  _k=$1; shift
+  if awk_quad "$_k"; then fmut "$@"; else ok "$1 (n/a on this awk: the mutant is not slow here)"; fi
+}
+fmut "M254 mut: rule (a) removed" "cf1 cf3 cf5 cf6 cf8" $CC 's#^plugin_off() {$#plugin_off() { return 1#'
+fmut "M255 mut: rule (a) without the <cfg>/plugins/ condition" "cf7" $CC 's#case $pa in "$pc"/plugins/\*) ;; \*) return 1 ;; esac#:#'
+fmut "M256 mut: rule (a) reads only the changed file" "cf4" $CC 's#^  rb_plugin_on && return 1$#  grep -q "readback@[^,]*false" "$PROJ/.claude/settings.json" 2>/dev/null || return 1#'
+fmut "M257 mut: rule (b) removed" "cf27 cf28 cf29 cf30 cf32" $CC 's#^  if \[ -f "$RB_LIBDIR/.installed" \]; then$#  if false; then#'
+fmut "M258 mut: rule (b) gate-count needs 1" "cf28" $CC 's#"1 1 1 2 1"#"1 1 1 1 1"#'
+fmut "M259 mut: rule (b) ignores the #readback tag" "cf34" $CC 's|)\* #readback\\""|)*\\""|'
+fmut "M260 mut: rule (b) not tied to the source" "cf31" $CC 's#^      project_settings) .*$#      project_settings) ck_b=1 ;;#'
+fmut "M261 mut: rule (c) only disableAllHooks" "cf13" $CC '/"allowManagedHooksOnly"\[/d'
+fmut "M262 mut: rule (c) without [ \\t\\r\\n]*" "cf14" $CC 's#"disableAllHooks"\[ \\t\\r\\n\\002\]\*:\[ \\t\\r\\n\\002\]\*true#"disableAllHooks":true#'
+fmut "M263 mut: rule (d) env block ends at the first } even inside a string" "cf20" $CC 's#\(buf = substr(s, bs, cur + length(seg) - bs)\)#\1; if (envd > 0 \&\& index(buf, "}") > 0) envd = 0#'
+fmut "M264 mut: rule (d) without tolower" "cf17e" $CC 's#k = tolower(buf)#k = buf#'
+fmut "M265 mut: the \\u rules removed" "cf19 cf23" $CC 's#index(k, "\\\\u") > 0)) ND++#0)) ND++#;s#if (k ~ /\\\\u00\[0-7\]\[0-9a-f\]/) { NESC++; if (envd > 0) NESCE++ }##'
+fmut "M266 mut: rule (d) terms matched in the whole text" "cf22" $CC 's#if (ND > 0) off#if (ND > 0 || t ~ /"(path|home)"/) off#'
+fmut "M267 mut: rb_on gate removed" "cf36 cf37 cf38 cf39" $CC 's#^rb_on config-check || exit 0$#:#'
+fmut "M268 mut: ConfigChange scans the input file_path, not the allow-listed file" "cf59" $CC 's#f=$(file_of "$1") || return 1; cks#file_of "$1" >/dev/null || return 1; f=$(rb_field file_path); cks#'
+fmut "M269 mut: the regular-readable-file check removed" "cf42 cf45" $CC 's#if \[ -f "$2" \] && \[ -r "$2" \]; then ck_src=$2#if true; then ck_src=$2#'
+fmut "M270 mut: size cap removed" "cf46" $CC 's#if \[ "${ck_n:-0}" -gt 262144 \]; then#if false; then#'
+fmut "M271 mut: validity check removed" "cf49 cf51 cf54" $CC 's#chk = "not valid JSON"#chk = ""#'
+fmut "M273 mut: lib.sh name lists without config-check" "cf39" lib.sh 's#test-guard|claim-check|gate-count|session-start|config-check)#test-guard|claim-check|gate-count|session-start)#'
+fmut "M276 mut: marker written with plain > (no noclobber)" "r6" $CC 's#( set -C; : > "$STATE/cfgnote-$sid" )#( : > "$STATE/cfgnote-$sid" )#'
+fmut "M277 mut: session id not sanitised" "cf62c" $CC "s#sid=\$(rb_field session_id | tr -cd .A-Za-z0-9-.)#sid=\$(rb_field session_id)#"
+fmut "M278 mut: the reader does not remove the marker" "r2 rc1" lib.sh 's#^  mv -f "$rb_cm" "$rb_cm.$$" 2>/dev/null || return 0$#  :#'
+fmut "M279 mut: the reader prints the marker content" "r5" lib.sh 's#^  mv -f \(.*\)$#  rb_mc=$(cat "$rb_cm" 2>/dev/null); mv -f \1#;s#\[ -n "$rb_ct" \] || return 0#rb_ct="$rb_ct$rb_mc"; [ -n "$rb_ct" ] || return 0#'
+fmut "M280 mut: the reader scans on every call (no marker test)" "r4" lib.sh 's# && { \[ -e "$rb_cm" \] || \[ -L "$rb_cm" \]; }##;s#^  mv -f "$rb_cm" "$rb_cm.$$" 2>/dev/null || return 0$#  mv -f "$rb_cm" "$rb_cm.$$" 2>/dev/null#' test-guard.sh 's|^for m in .*$|cfgnote PreToolUse|'
+fmut "M281 mut: the reader without JSON escaping" "r12" lib.sh "s# -e .s/\\\\\\\\/\\\\\\\\\\\\\\\\/g. -e .s/\"/\\\\\\\\\"/g.##"
+fmut "M282 mut: the reader without the control-byte strip" "r13" lib.sh "s#tr -d .\\\\000-\\\\011\\\\013-\\\\037. | tr .\\\\n. . . | ##"
+fmut "M283 mut: the reader takes any cfgnote-* entry" "r7" lib.sh 's#; rb_cm=$STATE/cfgnote-$rb_cs$#; rb_cm=$(ls -d "$STATE"/cfgnote-* 2>/dev/null | head -1)#'
+fmut "M284 mut: the reader tests then removes instead of claiming by rename" "r8" lib.sh 's#^  mv -f "$rb_cm" "$rb_cm.$$" 2>/dev/null || return 0$#  sleep 0.2; rm -f "$rb_cm"#'
+fmut "M285 mut: the reader exits 127 when config-check.sh is missing" "r10" lib.sh 's#\[ -n "$rb_ct" \] || return 0#[ -n "$rb_ct" ] || exit 127#'
+fmut "M286 mut: Stop reader after the stop_hook_active exit" "rc2" claim-check.sh 's#^cfgnote Stop .*$#printf "%s" "$IN" | grep -qE "stop_hook_active.:.*true" || cfgnote Stop#'
+fmut "M287 mut: Stop reader removed" "r9 rc1" claim-check.sh 's#^cfgnote Stop .*$#:#'
+fmut "M288 mut: session-start --note call removed" "ss1" session-start.sh 's#^  bash "$D/config-check.sh" --note .*$#  :#'
+fmut "M289 mut: session-start sweep without cfgnote-*" "ss5" session-start.sh 's#\\( -name .fails-\*. -o -name .cfgnote-\*. \\)#-name "fails-*"#'
+fmut "M290 mut: DENY reason without the leading notice" "r1 r5 r11" lib.sh 's#"permissionDecisionReason":"%s readback refused#"permissionDecisionReason":"%.0s readback refused#'
+fmut "M291 mut: STOPBLK reason without the leading notice" "rc1 r9" lib.sh 's#"reason":"%s readback held#"reason":"%.0s readback held#'
+fmut "M292 mut: the notice is an ask, not a deny" "r1 r11" lib.sh 's#"permissionDecision":"deny"#"permissionDecision":"ask"#'
+qmut len "M293 mut: trailing backslashes counted one by one again (quadratic)" "cf69 cf70" $CC 's|^        if (i < n \&\& ("x" seg) ~ .*$|        m = 0; while (m < length(seg) \&\& substr(seg, length(seg) - m, 1) == "\\\\") m++; if (m % 2 == 1 \&\& i < n) { buf = buf "\\""; continue }|'
+qmut cat "M294 mut: one record per line again (quadratic concatenation)" "cf71 cf72" $CC "s#tr .\\\\000\\\\002\\\\n. .\\\\001\\\\001\\\\002.#tr '\\\\000\\\\002' '\\\\001\\\\001'#;s#{ t = \$0 }#{ t = t \$0 \"\\\\n\" }#"
+fmut "M295 mut: cnt() loops on the remainder again (quadratic)" "cf74 cf75" $CC 's@^      n = split(s, a, "hooks/readback/" nm .*$@      n = 0; re = "hooks/readback/" nm "\\\\.sh([^\\"\\\\\\\\]|\\\\\\\\.)* \#readback\\""; while (match(s, re)) { c++; s = substr(s, RSTART + RLENGTH) }@'
+fmut "M296 mut: an env token inside the env block ends it (the old split on \"env\")" "cf76 cf77" $CC 's#\(buf = substr(s, bs, cur + length(seg) - bs)\)#\1; if (buf == "env" \&\& envd > 0) { ND = 0; envd = 0 }#'
+fmut "M297 mut: trailing-backslash test without the sentinel" "cf80" $CC 's#("x" seg) ~#seg ~#'
+qmut cat "M298 mut: the string body is built by concatenation again (quadratic)" "cf82 cf83 cf86" $CC 's#inq = 1; bs = pos#inq = 1; buf = ""#;s#^        if (i < n \&\& ("x" seg) \(.*\) continue#        buf = buf seg; if (i < n \&\& ("x" seg) \1 { buf = buf "\\""; continue }#;s#buf = substr(s, bs, cur + length(seg) - bs)#buf = buf#'
+jmut "M272 mut: hooks.json ConfigChange tail back to no || true" 's#config-check.sh\\" || true"#config-check.sh\\""#' "cf63 cf64"
 HD=$HP; reset
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled

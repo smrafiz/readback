@@ -17,7 +17,7 @@ Pick one route. Using the plugin and install.sh together loads the rule and skil
 | Other agents | No | `--agents` also copies the skills for Codex, Cursor and Gemini CLI |
 | Needs | Claude Code (and git access while the repo is private) | bash and a clone of this repo |
 
-If you skip install.sh, nothing is missing. The plugin alone has the rule, the seven skills and the four hooks.
+If you skip install.sh, nothing is missing. The plugin alone has the rule, the seven skills and the five hooks.
 
 Use the plugin for yourself. It is the simplest, updates easily and leaves your repo and `settings.json` alone. Use `install.sh --project` when you want the setup committed so teammates need no step, or when you use other agents. Its costs: you update by hand, it edits `settings.json` (backed up, tagged and removable), and it needs python3 or jq.
 
@@ -48,7 +48,7 @@ cd your-project
 ../readback/install.sh
 ```
 
-- It installs `.claude/rules/readback.md`, `.claude/skills/readback/`, `.claude/skills/readback-*/` and `.claude/scripts/readback-tier.sh`. It also installs `.claude/scripts/readback-toggle.sh` and the `readback-off` and `readback-on` skills (Claude Code only; `--agents` leaves them out).  It also installs the four hooks in `.claude/hooks/readback/` with their `settings.json` entries (see [Hooks](hooks.md); `--no-hooks` skips them). If you have no `READBACK.md`, it adds one from the template. Commit these files to share them.
+- It installs `.claude/rules/readback.md`, `.claude/skills/readback/`, `.claude/skills/readback-*/` and `.claude/scripts/readback-tier.sh`. It also installs `.claude/scripts/readback-toggle.sh` and the `readback-off` and `readback-on` skills (Claude Code only; `--agents` leaves them out).  It also installs the five hooks in `.claude/hooks/readback/` with their `settings.json` entries (see [Hooks](hooks.md); `--no-hooks` skips them). If you have no `READBACK.md`, it adds one from the template. Commit these files to share them.
 - Skills run readback's scripts from the plugin or your user install first; a repo's own .claude/scripts copy runs only when neither exists, and the agent says so. With both a user and a project install, the user copy runs.
 - `--project DIR` targets another project. `--user` installs into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` for every project.
 - `--dry-run` changes nothing. `--force` replaces a file you edited, after saving it as `<file>.bak.<timestamp>`. Without `--force`, edited files are skipped and reported.

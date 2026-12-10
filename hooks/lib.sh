@@ -70,7 +70,7 @@ rb_headcut() {
   rb_qs=${rb_qs#*:}; [ "${rb_qs%\]}" = 0 ] || rb_qr=
   rb_qh=
   while IFS= read -r rb_n; do
-    case $rb_n in test-guard|claim-check|gate-count|session-start) rb_qh="$rb_qh $rb_n " ;; esac
+    case $rb_n in test-guard|claim-check|gate-count|session-start|config-check) rb_qh="$rb_qh $rb_n " ;; esac
   done <<EOL
 $(printf '%s' "$rb_qr" | tr -d '`' | tr ', ;' '\n\n\n')
 EOL
@@ -78,7 +78,7 @@ EOL
   while IFS= read -r rb_n; do
     case $rb_n in
       '') ;;
-      test-guard|claim-check|gate-count|session-start)
+      test-guard|claim-check|gate-count|session-start|config-check)
         case $rb_qh in *" $rb_n "*) rb_qk="$rb_qk $rb_n" ;; *) rb_qd="$rb_qd${rb_qd:+, }$rb_n" ;; esac ;;
       *) rb_qk="$rb_qk $rb_n" ;;
     esac
@@ -101,7 +101,7 @@ rb_offset() {
   while IFS= read -r rb_n; do
     case $rb_n in
       '') ;;
-      test-guard|claim-check|gate-count|session-start) RB_OFF="$RB_OFF $rb_n " ;;
+      test-guard|claim-check|gate-count|session-start|config-check) RB_OFF="$RB_OFF $rb_n " ;;
       *) RB_OFFWARN="$RB_OFFWARN${RB_OFFWARN:+; }unknown hook name in Hooks off: $(printf '%s' "$rb_n" | tr -cd 'A-Za-z0-9_-')" ;;
     esac
   done <<EOL
@@ -263,6 +263,24 @@ rb_read() {
   rb_cap=${1:-8388608}
   IN=$(head -c $((rb_cap+1)) 2>/dev/null)
   [ -n "$IN" ] && [ "${#IN}" -le "$rb_cap" ]
+}
+
+# cfgnote EV : EV is PreToolUse or Stop. When this session has a config-check marker ($STATE/cfgnote-<sid>, any entry type, content ignored),
+# claim it (rename, so of two parallel calls one wins) and print the settings notice as a deny / a Stop block, then exit 0. The notice is
+# re-derived from the settings on disk by `config-check.sh --note`; no marker byte is printed. Nothing to say (or no script): return 0, marker consumed.
+cfgnote() {
+  rb_cs=$(rb_field session_id | tr -cd 'A-Za-z0-9-'); rb_cm=$STATE/cfgnote-$rb_cs
+  [ -n "$rb_cs" ] && { [ -e "$rb_cm" ] || [ -L "$rb_cm" ]; } || return 0
+  mv -f "$rb_cm" "$rb_cm.$$" 2>/dev/null || return 0
+  rm -f "$rb_cm.$$" 2>/dev/null || rmdir "$rb_cm.$$" 2>/dev/null
+  rb_ct=$(bash "$RB_LIBDIR/config-check.sh" --note </dev/null 2>/dev/null | head -c 4096 | tr -d '\000-\011\013-\037' | tr '\n' ' ' | sed -e 's/ *$//' -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+  [ -n "$rb_ct" ] || return 0
+  if [ "$1" = Stop ]; then
+    printf '{"decision":"block","reason":"%s readback held the end of this turn once so that this notice reaches the person. Tell the person this notice in your reply.","systemMessage":"%s"}\n' "$rb_ct" "$rb_ct"
+  else
+    printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s readback refused this one tool call only so that this notice reaches the person; the call itself is fine. Tell the person this notice in your reply, then retry the call."}}\n' "$rb_ct" "$rb_ct"
+  fi
+  exit 0
 }
 
 # sc_covers NAME : 0 if Supercharger will run hooks/NAME.sh in this session: the per-session covers file
