@@ -9,9 +9,13 @@ bdeny() { # bdeny KIND : print the Bash deny and stop
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command names readback'"'"'s records, its off switch or the config directory (%s), so it is denied. Agents may not change them; the person can, outside the agent (the off switch is the readback-off command). To read them, run one simple cat, ls, head, tail, grep, wc or stat with no pipe, redirect, ; & $ or backquote. If the command only names the path in text, put that text in a file (git commit -F <file>)."}}\n' "$1"
   exit 0
 }
+szdeny() { # size deny: the payload is too big to scan in the hook timeout
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command is too large to check (command too large to check): its hook input is over 1 MB (1048576 bytes). Write the command to a script file and run that file."}}\n'
+  exit 0
+}
 d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d /tmp/readback-tg.XXXXXX 2>/dev/null) || {
   # no temp dir: judge the head of the payload by the strong terms alone, so the guard does not fail open
-  IN=$(head -c 524289 2>/dev/null); printf '%s' "$IN" | tr 'A-Z' 'a-z' | tr -d "\"'\\\\" | grep -qF -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off && bdeny "config directory"; exit 0; }
+  IN=$(head -c 1048577 2>/dev/null; echo x); IN=${IN%x}; [ "$(printf '%s' "$IN" | wc -c | tr -d ' ')" -le 1048576 ] || [ "$(IN=$(printf '%s' "$IN" | head -c 524289); rb_field tool_name)" != Bash ] || szdeny; printf '%s' "$IN" | tr 'A-Z' 'a-z' | tr -d "\"'\\\\" | grep -qF -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off && bdeny "config directory"; exit 0; }
 trap 'rm -rf "$d"' EXIT
 cat > "$d/in" 2>/dev/null
 PS=$(wc -c < "$d/in" | tr -d ' ')
@@ -114,7 +118,8 @@ pdis() {
   sed -E 's/[0-9]*&?[<>]+[&|]?[0-9-]*/ /g' "$d/U" | grep -aqE "$PT"
 }
 bashcheck() {
-  [ "$PS" -le 8388608 ] || bdeny "command too large to check"
+  # payload over 1 MB: denied unscanned; the scan is linear (about 0.7 s CPU per hostile MB) and a hook past its 5 s timeout fails open (docs/plans/bash-scan-cap.md)
+  [ "$PS" -le 1048576 ] || szdeny
   # (a regex grep -o of a 7 MB command is slow on BSD grep: cut the value out with sed instead; the first unescaped quote ends it)
   off=$(grep -aob '"command":' "$d/in" | head -1); off=${off%%:*}; [ -n "$off" ] || return 0
   tail -c +$((off + 11)) "$d/in" | head -1 | sed -e 's/^[[:space:]]*"//' -e 's/\\\\//g' -e 's/\\"//g' -e 's/".*$//' -e 's,\\/,/,g' -e 's/\\u[0-9a-fA-F]\{4\}/?/g' \

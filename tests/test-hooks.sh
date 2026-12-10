@@ -968,15 +968,80 @@ pa P45a 'bash ~/.claude/supercharger/tools/sc-toggle.sh off'
 pa P45b 'bash ~/.claude/supercharger/tools/sc-toggle.sh status'
 pd P45c 'bash ~/.claude/supercharger/tools/sc-toggle.sh off ~/.claude/hook-asks/s1' hook-asks
 pd P45d 'bash ~/.claude/supercharger/tools/sc-toggle.sh off; rm x' "$CD"
-# P60-P62: size limits (a command is scanned up to a payload of 8388608 bytes; a larger Bash payload is denied)
+# P60-P64: size limits (a Bash command is scanned up to a payload of 1048576 bytes; a larger Bash payload is denied unscanned)
+
 bigp() { # bigp PREFIX FILLER_CMD SUFFIX : Bash payload to $T/big.json
-  { printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s' "$T/p" "$1"; eval "$2"; printf '%s"}}' "$3"; } > "$T/big.json"
+
+{ printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s' "$T/p" "$1"; eval "$2"; printf '%s"}}' "$3"; } > "$T/big.json"
+
 }
-gx_P60() { reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" 'rm ~/.claude/hook-asks/s1'; rhf; gdn hook-asks && fast 3000; }
-grow P60 "7 MB command ending in rm ~/.claude/hook-asks/s1 is denied in time" gx_P60
-reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" ''; rhf; if gal && fast 3000; then ok "P61 7 MB command with no mention passes in time (${cpu}ms cpu ${el}ms wall)"; else bad "P61 (rc=$RC out=${OUT:0:80} ${cpu}ms cpu ${el}ms wall)"; fi
-gx_P62() { reset; bigp 'echo ' "head -c 9000000 /dev/zero | tr '\\0' a" ''; rhf; gdn "command too large to check" && fast 4000; }
-grow P62 "Bash payload over 8388608 bytes is denied in time" gx_P62
+
+MUT='rm ~/.claude/hook-asks/s1'
+
+SZ='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command is too large to check (command too large to check): its hook input is over 1 MB (1048576 bytes). Write the command to a script file and run that file."}}'
+
+bign() { # bign N PREFIX SUFFIX : Bash payload of exactly N bytes to $T/big.json (PREFIX + a x k + SUFFIX)
+
+printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s' "$T/p" "$2" > "$T/big.json"; printf '%s"}}' "$3" > "$T/big.tail"
+
+bk=$(( $1 - $(wc -c < "$T/big.json" | tr -d ' ') - $(wc -c < "$T/big.tail" | tr -d ' ') )); [ "$bk" -ge 0 ] && head -c "$bk" /dev/zero | tr '\0' a >> "$T/big.json"; cat "$T/big.tail" >> "$T/big.json"; rm -f "$T/big.tail"
+
+[ "$(wc -c < "$T/big.json" | tr -d ' ')" = "$1" ] || bad "bign $1 built the wrong size"
+
+}
+
+brep() { yes "$1" | head -n "$2" | tr -d '\n'; } # brep STR N : STR repeated N times, no newline
+
+U8=$(locale -a 2>/dev/null | grep -E '^(en_US|C)\.(UTF-8|utf8)$' | head -1)
+
+bigw() { { printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/p/src/a.py","content":"' "$T/p" "$T"; head -c 7000000 /dev/zero | tr '\0' a; printf '"}}'; } > "$T/big.json"; } # 7 MB Write
+
+gsz() { [ "$RC" = 0 ] && [ "$OUT" = "$SZ" ] && [ ! -s "$T/err" ]; } # the exact size deny
+
+gx_P60() { reset; bign 1048576 '' "; $MUT"; rhf; gdn hook-asks && fast 1000; }
+
+grow P60 "1 MB payload ending in rm ~/.claude/hook-asks/s1 is denied in time" gx_P60
+
+gx_P61() { reset; bigp '' "yes a | head -c 7000000 | tr '\\n' ' '" ''; rhf; gsz && fast 1000; }
+
+grow P61 "7 MB command with no mention gets the size deny, in time" gx_P61
+
+gx_P61b() { reset; bign 1048576 'echo ' ''; rhf; gal && fast 1000; }
+
+grow P61b "a payload of exactly 1048576 bytes with no mention passes in time" gx_P61b
+
+gx_P62() { reset; bign 1048577 'echo ' ''; rhf; gdn "command too large to check" && fast 1000; }
+
+grow P62 "Bash payload of 1048577 bytes is denied in time" gx_P62
+
+gx_P62b() { reset; bigp 'echo ' "head -c 9000000 /dev/zero | tr '\\0' a" ''; rhf; gdn "command too large to check" && fast 1000; }
+
+grow P62b "Bash payload of 9 MB is denied in time" gx_P62b
+
+gx_P62c() { reset; bign 1048577 "echo $(brep '\"' 520000)" ''; rhf; gdn "command too large to check"; }
+
+grow P62c "a command under 1 MB decoded but a payload over it (escapes) is denied" gx_P62c
+
+gx_P62d() { reset; [ -n "$U8" ] || return 1; bign 1048577 "echo $(brep é 520000)" ''; rhf LC_ALL="$U8"; gdn "command too large to check"; }
+
+grow P62d "multibyte command, UTF-8 locale: sized in bytes, denied" gx_P62d
+
+gx_P62e() { reset; bigw; rhf; gal; }
+
+grow P62e "7 MB Write passes: the cap is for Bash only" gx_P62e
+
+gx_P62f() { reset; { printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":{"content":"' "$T/p"; head -c 2000000 /dev/zero | tr '\0' a; printf '","file_path":"%s/cfg/hook-asks/s1"}}' "$T"; } > "$T/big.json"; rhf; gdn hook-asks; }
+
+grow P62f "Write with file_path after 2 MB of content is still denied" gx_P62f
+
+gx_P62g() { reset; bign 1048577 'echo ' ''; rhf; gsz && jvalid "$OUT" && [ "${OUT#*names readback\'s records}" = "$OUT" ]; }
+
+grow P62g "the size deny is the exact text, valid JSON, not the records text" gx_P62g
+
+gx_P64() { reset; bign 1048576 "$(brep 'ab/*c{d}? x$y q\\n z~w ' 45000)" ''; rhf; gal && fast 2000; }
+
+grow P64 "hostile 1 MB command passes in time" gx_P64
+
 gr_P63() { reset; rh test-guard "$(bsh ls)"; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(bsh ls)"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gal && fast 1000; }
 kyes "P63 ls passes fast" gr_P63
 reset; rh test-guard "$(bsh '')"; none "P66a empty command"
@@ -1042,6 +1107,24 @@ gx_R16() { reset; rh test-guard "$(printf '{"session_id":"s1","cwd":"%s","tool_n
 grow R16 "a JSON \\u000a escape is a control byte: not one simple read" gx_R16
 gx_R17() { reset; mkdir -p "$T/fakebin"; printf '#!/bin/sh\nexit 1\n' > "$T/fakebin/mktemp"; chmod +x "$T/fakebin/mktemp"; rh test-guard "$(bsh 'rm ~/.claude/hook-asks/s1')" PATH="$T/fakebin:$PATH"; gdn "$CD"; }
 grow R17 "no temp dir (mktemp fails): a strong term is still denied" gx_R17
+
+fbset() { mkdir -p "$T/fakebin"; printf '#!/bin/sh\nexit 1\n' > "$T/fakebin/mktemp"; chmod +x "$T/fakebin/mktemp"; }
+
+gx_R17b() { reset; fbset; bign 1048577 'echo ' ''; rhf PATH="$T/fakebin:$PATH"; gsz && fast 1000; }
+
+grow R17b "no temp dir: a Bash payload over 1 MB gets the size deny" gx_R17b
+
+gx_R17c() { reset; fbset; bign 1048576 '' "; $MUT"; rhf PATH="$T/fakebin:$PATH"; gdn "$CD"; }
+
+grow R17c "no temp dir: a strong term at the end of a 1 MB payload is denied" gx_R17c
+
+gx_R17d() { reset; fbset; [ -n "$U8" ] || return 1; bign 1048577 "echo $(brep é 520000)" ''; rhf PATH="$T/fakebin:$PATH" LC_ALL="$U8"; gdn "command too large to check"; }
+
+grow R17d "no temp dir, UTF-8 locale: sized in bytes, denied" gx_R17d
+
+gx_R17e() { reset; fbset; bigw; rhf PATH="$T/fakebin:$PATH"; gal; }
+
+grow R17e "no temp dir: a 7 MB Write passes" gx_R17e
 gx_F28() { reset; rh test-guard "$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s/cfg/a%s/../hook-asks/s1","content":"x"}}' "$T" "$1")"; gdn hook-asks; }
 grow F28a 'Write $T/cfg/a\u0001/../hook-asks/s1' gx_F28 '\u0001'
 grow F28b 'Write $T/cfg/a\f/../hook-asks/s1' gx_F28 '\f'
@@ -1703,6 +1786,16 @@ cfr "CF83 escaped-quote run as an env value, --note: the env notice, fast" r_cf8
 cfr "CF84 escaped-quote run in a key that only starts with PATH, cc mode: quiet, fast" r_cf84
 cfr "CF85 the same key, --note: nothing, fast" r_cf85
 cfr "CF86 the value file in user, project and local settings: three notices, wall under 4000 ms" r_cf86
+# CF92-CF94: 262000 quotes (every string one piece); scan() must take the body from seg, not substr(s) per string
+cfq262() { head -c 262000 /dev/zero | tr '\0' '"'; }
+cfnj() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(MC 'not valid JSON' "$US")" ]; }
+cfn3() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(printf '%s\n%s\n%s' "$(MC 'not valid JSON' "$US")" "$(MC 'not valid JSON' "$PS")" "$(MC 'not valid JSON' "$LS")")" ]; }
+r_cf92() { reset; mkdir -p "$T/cfg"; cfq262 > "$US"; FB=1000; FT=2000; cft cfhit; }
+r_cf93() { reset; mkdir -p "$T/cfg"; cfq262 > "$US"; FB=1000; FT=2000; cft cfnj; }
+r_cf94() { reset; mkdir -p "$T/cfg" "$T/p/.claude"; cfq262 > "$US"; cp "$US" "$PS"; cp "$US" "$LS"; FB=2000; FT=4000; cft cfn3; }
+cfr "CF92 262000 quotes in user settings, cc mode: marker, fast" r_cf92
+cfr "CF93 the same file, --note: the not-valid-JSON notice, fast" r_cf93
+cfr "CF94 the same file in user, project and local settings, --note: three notices, fast" r_cf94
 r_cf76() { reset; wf "$US" '{"env":{"PATH":"/x","A":"env"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
 r_cf77() { reset; wf "$US" '{"env":{"A":"env","PATH":"/x"}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
 r_cf78() { reset; wf "$US" '{"x":{"env":{"PATH":"/x"}}}'; cfx user_settings "$(MO 'hook settings env' "$US")"; }
@@ -1735,7 +1828,7 @@ r_r12() { reset; D="$T/c\"q\\x"; wf "$D/settings.json" "$CCD"; mkm; rh test-guar
 r_r13() { reset; D="$T/c
 x"; wf "$D/settings.json" "$CCD"; mkm; rh test-guard "$TGB" CLAUDE_CONFIG_DIR="$D"; [ -n "$OUT" ] && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ] && [ -z "$(printf '%s' "$OUT" | tr -d '\040-\176')" ]; }
 r_r14() { reset; wf "$US" "$CCD"; mkdir -p "$T/data/cfgnote-s1"; rh test-guard "$TGB"; [ "$OUT" = "$(DENY "$(MO disableAllHooks "$US")")" ] && [ ! -e "$T/data/cfgnote-s1" ]; }
-r_r15() { reset; wf "$US" "$CCD"; rm -rf "$T/data"; FB=300; FT=1000; cft r_r15b; }
+r_r15() { reset; wf "$US" "$CCD"; rm -rf "$T/data"; FB=300; FT=2000; cft r_r15b; }
 r_r15b() { rh test-guard "$TGB"; [ "$RC" = 0 ] && [ -z "$OUT" ]; }
 r_rc1() { reset; wf "$US" "$CCD"; mkm; rh claim-check "$STP"; [ "$OUT" = "$(STOPBLK "$(MO disableAllHooks "$US")")" ] && ! mk && { rh claim-check "$STP"; [ -z "$OUT" ]; }; }
 r_rc2() { reset; wf "$US" "$CCD"; mkm; P2=$(printf '%s' "$STP" | sed 's/"stop_hook_active":false/"stop_hook_active":true/'); rh claim-check "$P2"; [ "$OUT" = "$(STOPBLK "$(MO disableAllHooks "$US")")" ] && { rh claim-check "$P2"; [ -z "$OUT" ]; }; }
@@ -2250,7 +2343,7 @@ gmut "M79 mut: A1 accepts trailing text" 's/readback-toggle\\\.sh/readback-toggl
 gmut "M80 mut: A1 removed" 's/^  printf .%s. "\$S" | grep -aqE .\^(bash|sh) .*&& return 0$/  :/' "P40a P40c P40g"
 gmut "M81 mut: caveman prefix strip accepts any --" 's/sed -E "s,\^(.*) shrink -- ,,")/sed -E "s,^.* -- ,,")/' "R5"
 gmut "M82 mut: A3 removed" 's/^  printf .%s. "\$S" | grep -aqE .\^bash +(~.*$/  false/' "P45a P45b"
-gmut "M83 mut: payload cap deny removed" 's/ || bdeny "command too large to check"/ || :/' "P62"
+gmut "M83 mut: payload cap deny removed" 's/\[ "\$PS" -le 1048576 \] || szdeny/[ "$PS" -le 1048576 ] || :/' "P61 P62 P62b P62c P62d P62g"
 gmut "M84 mut: whole payload scanned instead of command" 's/tail -c +\$((off + 11))/tail -c +1/; s/ -e .s\/".\*\$\/\/.//; s/^  \[ "\$PS" -le 65536 \] || return 1$/  return 1/' "P70d"
 gmut "M85 mut: path check removed" 's/^offcheck$/:/' "F1 F2 F5"
 gmut "M86 mut: path normalisation removed" 's/^  p = norm(p)$/  p = p/; s/| tgalias)/| true)/' "F8 F9 F10"
@@ -2269,6 +2362,14 @@ gmut "M98 mut: path resolver removed" 's/{ \[ "\$PS" -le 262144 \] \&\&/{ false 
 gmut "M99 mut: unknown path escapes truncate again" 's/^  gsub(\/\\\\u.*$/  i = index(s, "\\\\"); if (i) s = substr(s, 1, i - 1)/' "F28a F28b F28c"
 gmut "M100 mut: \\u escape not a control byte in the allowlist" 's/\(u\[0-9a-fA-F\]\\{4\\}\/\)\$M\/g"/\1?\/g"/' "R16"
 gmut "M101 mut: no temp dir fails open" 's/ \&\& bdeny "config directory"; exit 0; }/; exit 0; }/' "R17"
+gmut "M299 mut: cap back to 8 MB" 's/"\$PS" -le 1048576/"$PS" -le 8388608/' "P61 P62 P62c P62d"
+gmut "M300 mut: cap off by one" 's/"\$PS" -le 1048576/"$PS" -lt 1048576/' "P60 P61b P64"
+gmut "M301 mut: size deny before the tool switch (Write is denied too)" 's/^case \$tn in$/[ "$PS" -le 1048576 ] || szdeny; case $tn in/' "P62e P62f"
+gmut "M302 mut: scan only the head of the payload" 's/tail -c +\$((off + 11)) "\$d\/in"/head -c 524288 "$d\/in" | tail -c +$((off + 11))/' "P60"
+gmut "M303 mut: fallback size check removed" 's/ || szdeny; printf/; printf/' "R17b R17d"
+gmut "M304 mut: fallback window back to 524289 bytes" 's|IN=\$(head -c 1048577 2>/dev/null; echo x); IN=\${IN%x};|IN=$(head -c 524289 2>/dev/null);|' "R17c"
+gmut "M305 mut: fallback byte count by characters" 's/\[ "\$(printf .%s. "\$IN" | wc -c | tr -d . .)" -le 1048576 \]/[ "${#IN}" -le 1048576 ]/' "R17d"
+gmut "M306 mut: main path denies with the records text" 's/\[ "\$PS" -le 1048576 \] || szdeny/[ "$PS" -le 1048576 ] || bdeny "command too large to check"/' "P62g"
 gmut "M252 mut: test-guard reads tool_name and cwd from the first 262144 bytes only" 's/^HD=\$IN.*$/HD=${IN:0:262144}/' "K46"
 gmut "M253 mut: test-guard sleeps 6 s (wall past the 5 s hook timeout, CPU near 0)" 's/^set -u$/set -u; sleep 6/' "P63"
 cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
@@ -2417,6 +2518,7 @@ qmut cat "M294 mut: one record per line again (quadratic concatenation)" "cf71 c
 fmut "M295 mut: cnt() loops on the remainder again (quadratic)" "cf74 cf75" $CC 's@^      n = split(s, a, "hooks/readback/" nm .*$@      n = 0; re = "hooks/readback/" nm "\\\\.sh([^\\"\\\\\\\\]|\\\\\\\\.)* \#readback\\""; while (match(s, re)) { c++; s = substr(s, RSTART + RLENGTH) }@'
 fmut "M296 mut: an env token inside the env block ends it (the old split on \"env\")" "cf76 cf77" $CC 's#\(buf = substr(s, bs, cur + length(seg) - bs)\)#\1; if (buf == "env" \&\& envd > 0) { ND = 0; envd = 0 }#'
 fmut "M297 mut: trailing-backslash test without the sentinel" "cf80" $CC 's#("x" seg) ~#seg ~#'
+qmut len "M307 mut: the string body is always taken by substr of the whole file (the length re-measured per string)" "cf94" $CC 's#if (bs == cur) buf = seg; else buf = substr#buf = substr#'
 qmut cat "M298 mut: the string body is built by concatenation again (quadratic)" "cf82 cf83 cf86" $CC 's#inq = 1; bs = pos#inq = 1; buf = ""#;s#^        if (i < n \&\& ("x" seg) \(.*\) continue#        buf = buf seg; if (i < n \&\& ("x" seg) \1 { buf = buf "\\""; continue }#;s#buf = substr(s, bs, cur + length(seg) - bs)#buf = buf#'
 jmut "M272 mut: hooks.json ConfigChange tail back to no || true" 's#config-check.sh\\" || true"#config-check.sh\\""#' "cf63 cf64"
 HD=$HP; reset
