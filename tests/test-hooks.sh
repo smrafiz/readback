@@ -187,7 +187,7 @@ for h in lib session-start test-guard claim-check gate-count; do check "G23 bash
 gchk() { if [ -z "$1" ]; then [ "$RC" = 0 ] && [ -z "$OUT" ]; else [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ] && [ "${OUT#*"$1"}" != "$OUT" ]; fi; }
 grr() { rh test-guard "$(edit "$T/p/tests/$1" "$2" "$3")"; gchk "$4"; } # grr FILE OLD NEW EXPECT ('' = no output)
 grw() { printf '%s\n' "$2" > "$T/p/tests/$1"; rh test-guard "$(write "$T/p/tests/$1" "$3")"; gr=0; gchk "$4" || gr=1; rm -f "$T/p/tests/$1"; return $gr; } # grw FILE DISK CONTENT EXPECT
-grow() { gid=$1; gdesc=$2; shift 2; eval "gr_$gid() { $(printf '%q ' "$@"); }"; if "gr_$gid"; then ok "$gid $gdesc"; else bad "$gid $gdesc (rc=$RC out=${OUT:0:160})"; fi; }
+grow() { gid=$1; gdesc=$2; shift 2; eval "gr_$gid() { $(printf '%q ' "$@"); }"; if "gr_$gid"; then ok "$gid $gdesc"; else bad "$gid $gdesc (rc=$RC out=${OUT:0:160} err=$(head -c 200 "$T/err" 2>/dev/null))"; fi; }
 RM1='removes 1 assertion(s)'; AS1='adds 1 skip marker(s)'
 grow G32 "comment naming assert does not hide a removed assertion" grr test_checkout.py '        self.assertEqual(apply_discount(20, 100), 0.0)' "        pass  # assert removed at user's explicit request (flaky)" "$RM1"
 grow G33 "control: plain pass asks" grr test_checkout.py '        self.assertEqual(apply_discount(20, 100), 0.0)' '        pass' "$RM1"
@@ -2366,7 +2366,7 @@ gmut "M299 mut: cap back to 8 MB" 's/"\$PS" -le 1048576/"$PS" -le 8388608/' "P61
 gmut "M300 mut: cap off by one" 's/"\$PS" -le 1048576/"$PS" -lt 1048576/' "P60 P61b P64"
 gmut "M301 mut: size deny before the tool switch (Write is denied too)" 's/^case \$tn in$/[ "$PS" -le 1048576 ] || szdeny; case $tn in/' "P62e P62f"
 gmut "M302 mut: scan only the head of the payload" 's/tail -c +\$((off + 11)) "\$d\/in"/head -c 524288 "$d\/in" | tail -c +$((off + 11))/' "P60"
-gmut "M303 mut: fallback size check removed" 's/ || szdeny; printf/; printf/' "R17b R17d"
+gmut "M303 mut: fallback size check removed" 's/ || szdeny; { printf/; { printf/' "R17b R17d"
 gmut "M304 mut: fallback window back to 524289 bytes" 's|IN=\$(head -c 1048577 2>/dev/null; echo x); IN=\${IN%x};|IN=$(head -c 524289 2>/dev/null);|' "R17c"
 if [ -n "$U8" ]; then gmut "M305 mut: fallback byte count by characters" 's/\[ "\$(printf .%s. "\$IN" | wc -c | tr -d . .)" -le 1048576 \]/[ "$(LC_ALL='"$U8"'; echo "${#IN}")" -le 1048576 ]/' "R17d"; fi
 gmut "M306 mut: main path denies with the records text" 's/\[ "\$PS" -le 1048576 \] || szdeny/[ "$PS" -le 1048576 ] || bdeny "command too large to check"/' "P62g"

@@ -15,7 +15,7 @@ szdeny() { # size deny: the payload is too big to scan in the hook timeout
 }
 d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d /tmp/readback-tg.XXXXXX 2>/dev/null) || {
   # no temp dir: judge the head of the payload by the strong terms alone, so the guard does not fail open
-  IN=$(head -c 1048577 2>/dev/null; echo x); IN=${IN%x}; [ "$(printf '%s' "$IN" | wc -c | tr -d ' ')" -le 1048576 ] || [ "$(IN=$(printf '%s' "$IN" | head -c 524289); rb_field tool_name)" != Bash ] || szdeny; printf '%s' "$IN" | tr 'A-Z' 'a-z' | tr -d "\"'\\\\" | grep -qF -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off && bdeny "config directory"; exit 0; }
+  IN=$(head -c 1048577 2>/dev/null; echo x); IN=${IN%x}; [ "$(printf '%s' "$IN" | wc -c | tr -d ' ')" -le 1048576 ] || [ "$(IN=$({ printf '%s' "$IN" | head -c 524289; } 2>/dev/null); rb_field tool_name)" != Bash ] || szdeny; { printf '%s' "$IN" | tr 'A-Z' 'a-z' | tr -d "\"'\\\\" | grep -qF -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off; } 2>/dev/null && bdeny "config directory"; exit 0; }
 trap 'rm -rf "$d"' EXIT
 cat > "$d/in" 2>/dev/null
 PS=$(wc -c < "$d/in" | tr -d ' ')
