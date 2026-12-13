@@ -2368,7 +2368,7 @@ gmut "M301 mut: size deny before the tool switch (Write is denied too)" 's/^case
 gmut "M302 mut: scan only the head of the payload" 's/tail -c +\$((off + 11)) "\$d\/in"/head -c 524288 "$d\/in" | tail -c +$((off + 11))/' "P60"
 gmut "M303 mut: fallback size check removed" 's/ || szdeny; printf/; printf/' "R17b R17d"
 gmut "M304 mut: fallback window back to 524289 bytes" 's|IN=\$(head -c 1048577 2>/dev/null; echo x); IN=\${IN%x};|IN=$(head -c 524289 2>/dev/null);|' "R17c"
-gmut "M305 mut: fallback byte count by characters" 's/\[ "\$(printf .%s. "\$IN" | wc -c | tr -d . .)" -le 1048576 \]/[ "${#IN}" -le 1048576 ]/' "R17d"
+if [ -n "$U8" ]; then gmut "M305 mut: fallback byte count by characters" 's/\[ "\$(printf .%s. "\$IN" | wc -c | tr -d . .)" -le 1048576 \]/[ "$(LC_ALL='"$U8"'; echo "${#IN}")" -le 1048576 ]/' "R17d"; fi
 gmut "M306 mut: main path denies with the records text" 's/\[ "\$PS" -le 1048576 \] || szdeny/[ "$PS" -le 1048576 ] || bdeny "command too large to check"/' "P62g"
 gmut "M252 mut: test-guard reads tool_name and cwd from the first 262144 bytes only" 's/^HD=\$IN.*$/HD=${IN:0:262144}/' "K46"
 gmut "M253 mut: test-guard sleeps 6 s (wall past the 5 s hook timeout, CPU near 0)" 's/^set -u$/set -u; sleep 6/' "P63"
