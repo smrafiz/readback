@@ -50,7 +50,7 @@ Planner: Opus, 2026-12-09, read-only against `2e40741` (main). Sources: `docs/pl
 5. **Rule (a), plugin disabled.** It applies only when there is no `$RB_LIBDIR/.installed` AND the physical `$RB_LIBDIR/..` is under the physical `<cfg>/plugins/`. Then `rb_plugin_on || K="plugin disabled"`. ConfigChange fires after the write, so the files on disk ARE the new content; `rb_plugin_on` re-reads all three scopes, and the narrowest scope wins.
 6. **Text rules (b), (c), (d), escape, validity and size.** They run on `F` only:
    - `[ -e "$F" ] || [ -L "$F" ]` is false (file absent): only (b) can fire, with all five names missing.
-   - Else, when `[ -f "$F" ] && [ -r "$F" ]` fails (fifo, directory, dangling or looping link, mode 000): kind `unreadable` (MSG_CHK). Nothing is read.
+   - Else, when `[ -f "$F" ] && [ -r "$F" ]` fails (fifo, directory, mode 000; a dangling or looping link counts as absent, see CF43 and CF73, which win over this step): kind `unreadable` (MSG_CHK). Nothing is read.
    - Else run `head -c 262145 "$F" | tr '\0' '\001' | awk -v B="$b" '…'`, which is 3 forks. The awk prints the kinds in fixed order. `B` is set only when this is an install copy and `F` is the file that holds its entries: the user copy (physical `$RB_LIBDIR` = `<cfg>/hooks/readback`) needs `user_settings`; the project copy (`$PROJ/.claude/hooks/readback`) needs `project_settings`.
    - The awk joins the lines with `\n`, drops a leading UTF-8 BOM, and does the following:
      - **size**: more than 262144 bytes → `over 262144 bytes` (MSG_CHK). No other text rule runs then.
