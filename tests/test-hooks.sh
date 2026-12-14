@@ -68,8 +68,8 @@ under() { if [ "$PREC" = 1 ]; then [ "$1" -lt "$2" ]; else [ "$1" -lt $(( $2 - 1
 tcpu() { times > "$T/times"; TCPU=$(awk 'NR == 2 { t = 0; for (i = 1; i <= 2; i++) { split($i, a, "m"); sub(/s$/, "", a[2]); gsub(/[.,]/, "", a[2]); t += a[1] * 60000 + a[2] } printf "%d\n", t }' "$T/times"); }
 # fast BOUND [TIMEOUT_MS] : cpu (ms, set by tcpu deltas) under BOUND (the row's old wall number) and wall el under the hook's own timeout (hooks.json: 5 s, claim-check 10 s); the wall check catches a hang that costs no CPU
 fast() { if [ "$cpu" -lt "$1" ] && under "$el" "${2:-5000}"; then return 0; fi; echo "note: ${cpu}ms cpu (bound $1) ${el}ms wall (bound ${2:-5000})"; return 1; }
-tcpu; c0=$TCPU; x=$( ( yes | head -c 30000000 | tr y n | wc -c ) ); tcpu; tc1=$((TCPU - c0)); x=$(printf '%s' "$x" | tr -d ' ')
-if [ "$tc1" -gt 50 ] && [ "$x" = 30000000 ]; then ok "TC1 tcpu counts a grandchild's CPU (${tc1}ms)"; else bad "TC1 tcpu counts a grandchild's CPU (${tc1}ms x=$x)"; fi
+tcpu; c0=$TCPU; x=$( ( yes | head -c 60000000 | tr y n | wc -c ) ); tcpu; tc1=$((TCPU - c0)); x=$(printf '%s' "$x" | tr -d ' ')
+if [ "$tc1" -gt 50 ] && [ "$x" = 60000000 ]; then ok "TC1 tcpu counts a grandchild's CPU (${tc1}ms)"; else bad "TC1 tcpu counts a grandchild's CPU (${tc1}ms x=$x)"; fi
 jvalid() { if command -v python3 >/dev/null 2>&1; then printf '%s' "$1" | python3 -m json.tool >/dev/null 2>&1; else true; fi; }
 
 edit() { printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"%s","new_string":"%s"}}' "$1" "$2" "$3"; }
