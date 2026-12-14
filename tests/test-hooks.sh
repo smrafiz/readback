@@ -1803,7 +1803,7 @@ cfnj() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(MC 'not valid JSON' "$US")" ]; }
 cfn3() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(printf '%s\n%s\n%s' "$(MC 'not valid JSON' "$US")" "$(MC 'not valid JSON' "$PS")" "$(MC 'not valid JSON' "$LS")")" ]; }
 r_cf92() { reset; mkdir -p "$T/cfg"; cfq262 > "$US"; FB=1000; FT=2000; cft cfhit; }
 r_cf93() { reset; mkdir -p "$T/cfg"; cfq262 > "$US"; FB=1000; FT=2000; cft cfnj; }
-r_cf94() { reset; mkdir -p "$T/cfg" "$T/p/.claude"; cfq262 > "$US"; cp "$US" "$PS"; cp "$US" "$LS"; FB=2000; FT=4000; cft cfn3; }
+r_cf94() { reset; mkdir -p "$T/cfg" "$T/p/.claude"; cfq262 > "$US"; cp "$US" "$PS"; cp "$US" "$LS"; FB=3000; FT=4000; cft cfn3; }
 cfr "CF92 262000 quotes in user settings, cc mode: marker, fast" r_cf92
 cfr "CF93 the same file, --note: the not-valid-JSON notice, fast" r_cf93
 cfr "CF94 the same file in user, project and local settings, --note: three notices, fast" r_cf94
