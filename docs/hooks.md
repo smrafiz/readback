@@ -21,6 +21,7 @@ They act only when `READBACK.md` is at the repo root, or is missing there but co
 - Install refuses a second scope. It also refuses `--project` on a directory whose `.claude` is your user config directory. Use `--user` there.
 - If the plugin is enabled later, the installed copy stands down on its own.
 - A settings file over 256 KB (262144 bytes) is not read for this: the installed copy keeps acting, and config-check reports the file as not checked.
+- With the plugin (not install.sh), a settings file over 256 KB also hides whether readback is still enabled, when no narrower settings file names readback first (the order is local, project, user settings). While that lasts, every settings change, in any of the three files, leaves a notice: the next Edit, Write or Bash call (test-guard) is refused once (or the turn end held once), naming the oversized file even when another file changed. It is once per change, not a loop. Shrinking the file under 256 KB stops it.
 - A `--plugin-dir` session next to an `install.sh` copy runs both. Use one route.
 - If hooks are installed in both the user and the project scope, the project copy stands down.
 - A reinstall re-adds an entry you deleted by hand.

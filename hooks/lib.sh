@@ -6,7 +6,7 @@ STATE=${CLAUDE_PLUGIN_DATA:-${HOME:-/nonexistent}/.cache/readback}
 
 RB_LIBDIR=$(dirname "${BASH_SOURCE[0]}")
 
-# rb_plugin_on : 0 when the readback plugin is enabled; the narrowest scope that names it wins (local > project > user), false does not count; 2 when a settings file is over 262144 bytes (not read: unknown, the walk stops)
+# rb_plugin_on : 0 when the readback plugin is enabled and installed_plugins.json names it; the narrowest scope that names it wins (local > project > user), false does not count; 1 otherwise (installed_plugins.json missing or unreadable is 1 too); 2 only when a settings file is over 262144 bytes (not read: unknown, the walk stops)
 rb_plugin_on() {
   rb_u=${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}; rb_p=$PROJ/.claude
   for rb_f in "$rb_p/settings.local.json" "$rb_p/settings.json" "$rb_u/settings.json"; do
@@ -14,7 +14,7 @@ rb_plugin_on() {
     rb_n=$(head -c 262145 "$rb_f" 2>/dev/null | wc -c | tr -d ' '); [ "${rb_n:-0}" -le 262144 ] || return 2
     rb_v=$(head -c 262144 "$rb_f" 2>/dev/null | tr -d '\r' | grep -oE '"readback@[^"]*"[[:space:]]*:[[:space:]]*(true|false)' | head -1 | grep -oE '(true|false)$')
     # enabled counts only with proof the plugin is installed
-    if [ -n "$rb_v" ]; then [ "$rb_v" = true ] && grep -qs '"readback@' "$rb_u/plugins/installed_plugins.json"; return; fi
+    if [ -n "$rb_v" ]; then [ "$rb_v" = true ] && grep -qs '"readback@' "$rb_u/plugins/installed_plugins.json" && return 0; return 1; fi
   done
   return 1
 }
