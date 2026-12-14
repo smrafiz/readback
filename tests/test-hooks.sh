@@ -1796,7 +1796,7 @@ cfpad() { # cfpad FILE N HEAD : HEAD + ,"model":" + a x k + "} , exactly N bytes
   [ "$(wc -c < "$1" | tr -d ' ')" = "$2" ] || bad "cfpad $2 built the wrong size"
 }
 host20() { # host20 FILE HEAD : HEAD + ,"x":[ + "readback@x" , repeated to 20000000 bytes + ""]}
-  { printf '%s,"x":[' "$2"; yes '"readback@x" ,' | tr -d '\n' | head -c 20000000; printf '""]}'; } > "$1"
+  { printf '%s,"x":[' "$2"; awk 'BEGIN { for (i = 0; i < 1428572; i++) printf "\"readback@x\" ," }'; printf '""]}'; } > "$1"
   [ "$(wc -c < "$1" | tr -d ' ')" -gt 20000000 ] || bad "host20 built the wrong size"
 }
 cfnj() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(MC 'not valid JSON' "$US")" ]; }
