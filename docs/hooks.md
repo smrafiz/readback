@@ -20,6 +20,7 @@ They act only when `READBACK.md` is at the repo root, or is missing there but co
 - Install skips the hooks when the readback plugin is enabled and installed. `enabledPlugins` alone is not enough.
 - Install refuses a second scope. It also refuses `--project` on a directory whose `.claude` is your user config directory. Use `--user` there.
 - If the plugin is enabled later, the installed copy stands down on its own.
+- A settings file over 256 KB (262144 bytes) is not read for this: the installed copy keeps acting, and config-check reports the file as not checked.
 - A `--plugin-dir` session next to an `install.sh` copy runs both. Use one route.
 - If hooks are installed in both the user and the project scope, the project copy stands down.
 - A reinstall re-adds an entry you deleted by hand.

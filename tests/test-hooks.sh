@@ -1788,6 +1788,17 @@ cfr "CF85 the same key, --note: nothing, fast" r_cf85
 cfr "CF86 the value file in user, project and local settings: three notices, wall under 4000 ms" r_cf86
 # CF92-CF94: 262000 quotes (every string one piece); scan() must take the body from seg, not substr(s) per string
 cfq262() { head -c 262000 /dev/zero | tr '\0' '"'; }
+# Part C helpers: a settings file of exactly N bytes, and a 20 MB one that names readback in its first bytes
+ENFH='{"enabledPlugins":{"readback@readback-marketplace":false}'; ENTH='{"enabledPlugins":{"readback@readback-marketplace":true}'; HTH='{"enabledPlugins":{"readback@readback":true}'
+cfpad() { # cfpad FILE N HEAD : HEAD + ,"model":" + a x k + "} , exactly N bytes
+  mkdir -p "$(dirname "$1")"
+  { printf '%s,"model":"' "$3"; head -c $(($2 - ${#3} - 12)) /dev/zero | tr '\0' a; printf '"}'; } > "$1"
+  [ "$(wc -c < "$1" | tr -d ' ')" = "$2" ] || bad "cfpad $2 built the wrong size"
+}
+host20() { # host20 FILE HEAD : HEAD + ,"x":[ + "readback@x" , repeated to 20000000 bytes + ""]}
+  { printf '%s,"x":[' "$2"; yes '"readback@x" ,' | tr -d '\n' | head -c 20000000; printf '""]}'; } > "$1"
+  [ "$(wc -c < "$1" | tr -d ' ')" -gt 20000000 ] || bad "host20 built the wrong size"
+}
 cfnj() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(MC 'not valid JSON' "$US")" ]; }
 cfn3() { note; [ "$RC" = 0 ] && [ "$OUT" = "$(printf '%s\n%s\n%s' "$(MC 'not valid JSON' "$US")" "$(MC 'not valid JSON' "$PS")" "$(MC 'not valid JSON' "$LS")")" ]; }
 r_cf92() { reset; mkdir -p "$T/cfg"; cfq262 > "$US"; FB=1000; FT=2000; cft cfhit; }
@@ -1946,6 +1957,13 @@ yes_ "H15 plugin false does not count" r_false
 yes_ "H16 local false beats user true" r_local
 yes_ "H17 local true beats user false" r_localon
 yes_ "H18 project settings enable the plugin" r_projon
+r_h58() { reset; rbm ''; plug "$T/cfg"; cfpad "$T/cfg/settings.json" 262144 "$HTH"; rh test-guard "$TE"; isnone; }
+r_h59() { reset; rbm ''; plug "$T/cfg"; cfpad "$T/cfg/settings.json" 262145 "$HTH"; rh test-guard "$TE"; isask; }
+r_h60() { reset; rbm ''; plug "$T/cfg"; host20 "$T/cfg/settings.json" "$HTH"; FB=1000; FT=2000; cft rh_h60; }
+rh_h60() { rh test-guard "$TE"; isask; }
+yes_ "H58 settings file of exactly 262144 bytes is read: the installed copy stands down" r_h58
+yes_ "H59 settings file of 262145 bytes is unknown: the installed copy acts" r_h59
+yes_ "H60 20 MB settings file: the installed copy acts, fast" r_h60
 HD=$HP; r_stand; if [ "$?" != 0 ] && isask; then ok "H19 plugin copy still acts with the plugin enabled"; else bad "H19 plugin copy still acts with the plugin enabled"; fi
 # double copy: plugin copy (CLAUDE_PLUGIN_DATA) and installed copy (none) get one event in parallel; one actor
 reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; printf '%s' "$TE" > "$T/dc.json"; rm -f "$T/dc1" "$T/dc2"
@@ -2041,7 +2059,9 @@ wait
 if [ ! -s "$T/dc1" ] && [ -s "$T/dc2" ]; then ok "H31 project and user copy: exactly one actor (the user copy)"; else bad "H31 project and user copy: exactly one actor"; fi
 rm -f "$T/dc1"; ( env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/no-ucfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$IH/test-guard.sh" < "$T/dc.json" > "$T/dc1" 2>/dev/null )
 if [ -s "$T/dc1" ]; then ok "H32 only the project scope installed: the project copy acts"; else bad "H32 only the project scope installed: the project copy acts"; fi
-hmut "M13 mut: stderr noise from a missing settings file" 's/^    \[ -f "$rb_f" \] || continue$//' r_stderr
+hmut "M309 mut: settings size cap removed (installed copy)" 's/ -le 262144 \] || return 2/ -le 262144 ] || :/' r_h59
+hmut "M313 mut: settings cap off by one (installed copy)" 's/ -le 262144 \] || return 2/ -lt 262144 ] || return 2/' r_h58
+hmut "M13 mut: stderr noise from a missing settings file" 's/^    \[ -f "$rb_f" \] || continue$//; s/ "$rb_f" 2>\/dev\/null/ "$rb_f"/' r_stderr
 hmut "M14 mut: project copy never stands down for the user scope" 's/^  grep -F .*$/  return 1/' r_dup
 hmut "M15 mut: enabled counts without the installed proof" "s/ \&\& grep -qs '\"readback@' \"\$rb_u\/plugins\/installed_plugins.json\"//" r_notinst
 hmut "M16 mut: a user sentinel alone makes the project copy stand down" 's/^  grep -F .*$/  true/' r_dup_a
@@ -2080,7 +2100,13 @@ r_cf34() { ucset; sed '/readback\/test-guard.sh/s/ #readback"/ #readbackx"/' "$T
 r_cf35() { ucset; sed '1s/^{/{"enabledPlugins":{"readback@readback-marketplace":true},/' "$T/us.E" | grep -v 'readback/test-guard.sh' > "$US"; plug "$T/cfg"; cfu cfq user_settings; }
 r_cf35b() { ucset; rm -rf "$T/pj"; mkdir -p "$T/pj"; cp "$T/p/READBACK.md" "$T/pj/READBACK.md"; HOME=$T/home CLAUDE_CONFIG_DIR=$T/icfg "$BASH_BIN" "$ROOT/install.sh" --project "$T/pj" >/dev/null 2>&1; wf "$T/pj/.claude/settings.json" '{}'
   d=$HD; HD=$T/pj/.claude/hooks/readback; ccr project_settings x CLAUDE_PROJECT_DIR="$T/pj" CLAUDE_CONFIG_DIR="$T/cfg"; cfn; r=$?; HD=$d; return $r; }
-r_cf47() { reset; pcset; { printf '{"enabledPlugins":{"readback@readback-marketplace":true},"model":"'; head -c 20000000 /dev/zero | tr '\0' a; printf '"}'; } > "$US"; FB=999999; FT=4000; cft cfh cfx user_settings "$(MC 'over 262144 bytes' "$US")"; }
+r_cf47() { reset; pcset; { printf '{"enabledPlugins":{"readback@readback-marketplace":true},"model":"'; head -c 20000000 /dev/zero | tr '\0' a; printf '"}'; } > "$US"; FB=1000; FT=2000; cft cfh cfx user_settings "$(MC 'over 262144 bytes' "$US")"; }
+r_cf87() { reset; pcset; cfpad "$US" 262143 "$ENFH"; cfh cfx user_settings "$(MO 'plugin disabled' "$US")"; }
+r_cf88() { reset; pcset; cfpad "$US" 262144 "$ENFH"; cfh cfx user_settings "$(MO 'plugin disabled' "$US")"; }
+r_cf89() { reset; pcset; cfpad "$US" 262145 "$ENFH"; cfh cfx user_settings "$(MC 'over 262144 bytes' "$US")"; }
+r_cf90() { reset; pcset; wf "$US" "$ENF"; cfpad "$LS" 262145 "$ENTH"; cfh cfx local_settings "$(MC 'over 262144 bytes' "$LS")"; }
+r_cf91() { reset; pcset; host20 "$US" "$ENTH"; FB=1000; FT=2000; cft cfh cfx user_settings "$(MC 'over 262144 bytes' "$US")"; }
+r_cf95() { reset; pcset; cfpad "$LS" 262145 '{"model":"m"'; wf "$US" "$ENF"; cfh cfx user_settings "$(MC 'over 262144 bytes' "$LS")"; }
 r_cf60() { reset; pcset; { printf '{"permissions":{"allow":['; i=0; while [ $i -lt 300 ]; do printf '"Bash(npm run test:unit -- --grep case%s)",' "$i"; i=$((i+1)); done; printf '"Read"]},"env":{"NODE_ENV":"x"},"enabledPlugins":{"readback@readback-marketplace":true}}'; } > "$US"; wf "$PS" '{"model":"x"}'; wf "$LS" '{"model":"y"}'; FB=1000; FT=2000; cft cfh cfq user_settings; }
 cfr "CF1 plugin disabled in user settings" r_cf1
 cfr "CF2 plugin enabled" r_cf2
@@ -2103,6 +2129,12 @@ cfr "CF34 tag changed" r_cf34
 cfr "CF35 plugin enabled: the install copy stands down" r_cf35
 cfr "CF35b project copy stands down for the user copy" r_cf35b
 cfr "CF47 20 MB settings file is bounded" r_cf47
+cfr "CF87 settings file of 262143 bytes naming a disabled plugin: read" r_cf87
+cfr "CF88 settings file of exactly 262144 bytes: read" r_cf88
+cfr "CF89 settings file of 262145 bytes: unknown, no plugin disabled line" r_cf89
+cfr "CF90 oversized local settings: the walk stops, the user false is not used" r_cf90
+cfr "CF91 20 MB settings file naming readback: unknown, fast" r_cf91
+cfr "CF95 oversized local settings not naming readback, user false changed: marker written, note names the big file" r_cf95
 cfr "CF60 realistic 20 KB settings are fast and quiet" r_cf60
 cfrep() { { printf '{"disableAllHooks":true,"x":"'; i=0; while [ $i -lt 8190 ]; do printf 'hooks/readback/session-start.sh '; i=$((i+1)); done; printf '"}'; } > "$US"; }
 r_cf74() { ucset; cfrep; FB=2000; FT=4000; cfu cft cfhit; }
@@ -2479,7 +2511,7 @@ qmut() { # qmut cat|len NAME ROWS FILE EXPR... : fmut, or an n/a pass when this 
 }
 fmut "M254 mut: rule (a) removed" "cf1 cf3 cf5 cf6 cf8" $CC 's#^plugin_off() {$#plugin_off() { return 1#'
 fmut "M255 mut: rule (a) without the <cfg>/plugins/ condition" "cf7" $CC 's#case $pa in "$pc"/plugins/\*) ;; \*) return 1 ;; esac#:#'
-fmut "M256 mut: rule (a) reads only the changed file" "cf4" $CC 's#^  rb_plugin_on && return 1$#  grep -q "readback@[^,]*false" "$PROJ/.claude/settings.json" 2>/dev/null || return 1#'
+fmut "M256 mut: rule (a) reads only the changed file" "cf4" $CC 's#^  rb_plugin_on; rc=$?; \[ $rc = 2 \] \&\& return 2; \[ $rc = 1 \] || return 1.*$#  grep -q "readback@[^,]*false" "$PROJ/.claude/settings.json" 2>/dev/null || return 1#'
 fmut "M257 mut: rule (b) removed" "cf27 cf28 cf29 cf30 cf32" $CC 's#^  if \[ -f "$RB_LIBDIR/.installed" \]; then$#  if false; then#'
 fmut "M258 mut: rule (b) gate-count needs 1" "cf28" $CC 's#"1 1 1 2 1"#"1 1 1 1 1"#'
 fmut "M259 mut: rule (b) ignores the #readback tag" "cf34" $CC 's|)\* #readback\\""|)*\\""|'
@@ -2517,6 +2549,11 @@ qmut len "M293 mut: trailing backslashes counted one by one again (quadratic)" "
 qmut cat "M294 mut: one record per line again (quadratic concatenation)" "cf71 cf72" $CC "s#tr .\\\\000\\\\002\\\\n. .\\\\001\\\\001\\\\002.#tr '\\\\000\\\\002' '\\\\001\\\\001'#;s#{ t = \$0 }#{ t = t \$0 \"\\\\n\" }#"
 fmut "M295 mut: cnt() loops on the remainder again (quadratic)" "cf74 cf75" $CC 's@^      n = split(s, a, "hooks/readback/" nm .*$@      n = 0; re = "hooks/readback/" nm "\\\\.sh([^\\"\\\\\\\\]|\\\\\\\\.)* \#readback\\""; while (match(s, re)) { c++; s = substr(s, RSTART + RLENGTH) }@'
 fmut "M296 mut: an env token inside the env block ends it (the old split on \"env\")" "cf76 cf77" $CC 's#\(buf = substr(s, bs, cur + length(seg) - bs)\)#\1; if (buf == "env" \&\& envd > 0) { ND = 0; envd = 0 }#'
+fmut "M308 mut: rb_plugin_on size cap removed" "cf89" lib.sh 's/ -le 262144 \] || return 2/ -le 262144 ] || :/'
+fmut "M310 mut: oversized file skipped, the walk goes on" "cf90" lib.sh 's/ -le 262144 \] || return 2/ -le 262144 ] || continue/'
+fmut "M311 mut: rule (a) treats unknown as disabled" "cf89 cf47" $CC 's#rb_plugin_on; rc=$?; \[ $rc = 2 \] \&\& return 2; \[ $rc = 1 \] || return 1#rb_plugin_on \&\& return 1#'
+fmut "M312 mut: settings cap off by one" "cf88" lib.sh 's/ -le 262144 \] || return 2/ -lt 262144 ] || return 2/'
+fmut "M314 mut: rule (a) unknown (rc 2) not passed on to the marker decision" "cf95" $CC 's#rb_plugin_on; rc=$?; \[ $rc = 2 \] \&\& return 2; \[ $rc = 1 \] || return 1#rb_plugin_on; [ $? = 1 ] || return 1#'
 fmut "M297 mut: trailing-backslash test without the sentinel" "cf80" $CC 's#("x" seg) ~#seg ~#'
 qmut len "M307 mut: the string body is always taken by substr of the whole file (the length re-measured per string)" "cf94" $CC 's#if (bs == cur) buf = seg; else buf = substr#buf = substr#'
 qmut cat "M298 mut: the string body is built by concatenation again (quadratic)" "cf82 cf83 cf86" $CC 's#inq = 1; bs = pos#inq = 1; buf = ""#;s#^        if (i < n \&\& ("x" seg) \(.*\) continue#        buf = buf seg; if (i < n \&\& ("x" seg) \1 { buf = buf "\\""; continue }#;s#buf = substr(s, bs, cur + length(seg) - bs)#buf = buf#'

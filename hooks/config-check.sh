@@ -31,7 +31,7 @@ plugin_off() {
   pa=$(phys "$RB_LIBDIR/..") || return 1; pc=$(phys "$CFG")
   [ -n "$pa" ] && [ -n "$pc" ] || return 1
   case $pa in "$pc"/plugins/*) ;; *) return 1 ;; esac
-  rb_plugin_on && return 1
+  rb_plugin_on; rc=$?; [ $rc = 2 ] && return 2; [ $rc = 1 ] || return 1 # 2: a settings file is too big to read, unknown: print nothing, the caller still leaves a marker
   for pf in "$PROJ/.claude/settings.local.json" "$PROJ/.claude/settings.json"; do
     [ -f "$pf" ] && grep -q '"readback@' "$pf" 2>/dev/null && { printf '%s' "$pf"; return 0; }
   done
@@ -154,8 +154,8 @@ rb_read 65536 || exit 0
 src=$(rb_field source)
 file_of "$src" >/dev/null || exit 0
 sid=$(rb_field session_id | tr -cd 'A-Za-z0-9-'); [ -n "$sid" ] || exit 0
-hit=$(plugin_off); r=$(kinds_of "$src")
-[ -n "$hit" ] || [ -n "$(printf '%s' "$r" | tr -d '\n')" ] || exit 0
+hit=$(plugin_off); hr=$?; r=$(kinds_of "$src")
+[ -n "$hit" ] || [ "$hr" = 2 ] || [ -n "$(printf '%s' "$r" | tr -d '\n')" ] || exit 0
 mkdir -p "$STATE" 2>/dev/null
 ( set -C; : > "$STATE/cfgnote-$sid" ) 2>/dev/null
 : # last command, so rc 0 (and a syntax error after it is reached: the hooks.json tail || true maps it to 0)
