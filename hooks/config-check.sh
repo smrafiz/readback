@@ -74,7 +74,7 @@ cks() {
           continue
         }
         if (i < n && ("x" seg) ~ /[^\\](\\\\)*\\$/) continue # the trailing run of backslashes is odd: the quote is escaped
-        inq = 0; buf = substr(s, bs, cur + length(seg) - bs) # the string body, taken once (no per-piece concatenation: that is quadratic)
+        inq = 0; if (bs == cur) buf = seg; else buf = substr(s, bs, cur + length(seg) - bs) # the string body, taken once (no per-piece concatenation: that is quadratic) (one piece, no escaped quote: seg is the body; macOS awk substr re-measures s per call)
         isk = (i < n && p[i + 1] ~ /^[ \t\r\n\002]*:/)
         if (isk) {
           k = tolower(buf)
