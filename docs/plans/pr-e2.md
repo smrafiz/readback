@@ -218,7 +218,7 @@ Reader rows (CF block, so they also run against the install copy):
 | M271 | validity check removed | CF49 CF51 CF54 |
 | M272 | j: tail `\|\| true` removed | CF63 CF64 |
 | M273 | h: lib.sh name lists without `config-check` | CF39 |
-| M274 | `--note` prints the input `file_path` | CF8 CF59 |
+| M274 | retired: covered by M279 and M268 (M268 reads "CC scans the input file_path", CF59) | none |
 | M275 | i: `HOOK_NAMES` without `config-check` | I72 |
 | M276 | marker written with plain `>` (no `set -C`) | R6 |
 | M277 | sid not sanitised | CF62c |
@@ -339,3 +339,9 @@ As revision 1: PR-c2 dropped (detection here, prevention tier H); PR-c3a and PR-
 - **RISK:** one tool call is refused per notice; Q3 nag for legitimate `PATH`/`HOME`/`GIT_*` env entries.
 - **RISK:** detect-only; an agent editing config-check.sh (A5) or deleting it (Q7) silences E1. Tier H is the only lock.
 - **Pre-existing:** `rb_plugin_on` reads settings files without a byte cap (`lib.sh:14`).
+
+## Corrections after the build (2026-12-14)
+- Rows added during review rounds and not in the table above: CF84 (escaped-quote run in a key that only starts with PATH, cc mode: quiet, fast) and CF85 (the same key, `--note`: nothing, fast). See tests/test-hooks.sh.
+- A dangling or looping symlink `settings.json` counts as absent (CF43, CF73); rev-1 step 6 ("unreadable") is corrected accordingly in pr-e2-rev1.md.
+- M274 is retired (covered by M279 and M268).
+- Q8: the U35 probe prints a JSON deny on stdout and exits 0, not exit 2.
