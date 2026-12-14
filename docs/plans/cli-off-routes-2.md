@@ -123,7 +123,7 @@ Mutation rows (`gmut NAME SED "ROWS"`; each listed row must stop passing). Ids t
 - Gate commands (orchestrator, one at a time, unpiped, rc checked, `timeout 600000`): `bash tests/test-hooks.sh`, `bash tests/test-toggle.sh`, `bash tests/test-install.sh`.
 
 ### Failure path
-Fails CLOSED: a command over 8388608 bytes is denied before any arm (existing, test-guard.sh:108). Fails OPEN: a grep error or a missing temp file (no match, the arm is skipped), the hook timeout (5 s), readback off for the project (`rb_on` exits first), and the D7 residuals. Stated, not fixed: these are text speed bumps.
+Fails CLOSED: a command over 1048576 bytes is denied before any arm (test-guard.sh:122, bash-scan-cap). Fails OPEN: a grep error or a missing temp file (no match, the arm is skipped), the hook timeout (5 s), readback off for the project (`rb_on` exits first), and the D7 residuals. Stated, not fixed: these are text speed bumps.
 
 ### Unknown rows (person-run, live; doc wording only, no row depends on them)
 - U30: `claude purge -y` run from an agent's Bash call on the running session's own project: is the live transcript deleted, is it recreated on the next write, and does claim-check then exit 0 (claim-check.sh:13) or lose the turn start for the rest of the session?
