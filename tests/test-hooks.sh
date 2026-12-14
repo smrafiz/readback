@@ -1964,6 +1964,15 @@ rh_h60() { rh test-guard "$TE"; isask; }
 yes_ "H58 settings file of exactly 262144 bytes is read: the installed copy stands down" r_h58
 yes_ "H59 settings file of 262145 bytes is unknown: the installed copy acts" r_h59
 yes_ "H60 20 MB settings file: the installed copy acts, fast" r_h60
+pon() { PON=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" -c '. "$1/lib.sh" || exit 9; rb_plugin_on; echo $?' _ "$HD" </dev/null 2>/dev/null); } # pon : PON = rb_plugin_on's exit code from $HD/lib.sh
+r_h61() { reset; wf "$T/cfg/settings.json" "$HTH}"; pon; [ "$PON" = 1 ]; }
+r_h62() { [ "$(id -u)" = 0 ] && return 0; reset; plug "$T/cfg"; wf "$T/cfg/settings.json" "$HTH}"; chmod 000 "$T/cfg/plugins/installed_plugins.json"; pon; r=$PON; chmod 600 "$T/cfg/plugins/installed_plugins.json"; [ "$r" = 1 ]; }
+r_h63() { reset; plug "$T/cfg"; wf "$T/cfg/settings.json" "$HTH}"; pon; [ "$PON" = 0 ]; }
+r_h64() { reset; plug "$T/cfg"; cfpad "$T/cfg/settings.json" 262145 "$HTH"; pon; [ "$PON" = 2 ]; }
+yes_ "H61 enabled, installed_plugins.json missing: rb_plugin_on is 1, not 2" r_h61
+yes_ "H62 enabled, installed_plugins.json unreadable: rb_plugin_on is 1" r_h62
+yes_ "H63 enabled and installed: rb_plugin_on is 0" r_h63
+yes_ "H64 settings file of 262145 bytes: rb_plugin_on is 2" r_h64
 HD=$HP; r_stand; if [ "$?" != 0 ] && isask; then ok "H19 plugin copy still acts with the plugin enabled"; else bad "H19 plugin copy still acts with the plugin enabled"; fi
 # double copy: plugin copy (CLAUDE_PLUGIN_DATA) and installed copy (none) get one event in parallel; one actor
 reset; rbm ''; plug "$T/cfg"; printf '{"enabledPlugins":{"readback@readback":true}}' > "$T/cfg/settings.json"; printf '%s' "$TE" > "$T/dc.json"; rm -f "$T/dc1" "$T/dc2"
@@ -2061,6 +2070,10 @@ rm -f "$T/dc1"; ( env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/no-ucfg" CLAUDE_PROJE
 if [ -s "$T/dc1" ]; then ok "H32 only the project scope installed: the project copy acts"; else bad "H32 only the project scope installed: the project copy acts"; fi
 hmut "M309 mut: settings size cap removed (installed copy)" 's/ -le 262144 \] || return 2/ -le 262144 ] || :/' r_h59
 hmut "M313 mut: settings cap off by one (installed copy)" 's/ -le 262144 \] || return 2/ -lt 262144 ] || return 2/' r_h58
+hmut "M317 mut: grep's exit status passed through again (rc)" 's#installed_plugins.json" \&\& return 0; return 1; fi#installed_plugins.json"; return; fi#' r_h61
+[ "$(id -u)" = 0 ] || hmut "M318 mut: grep's exit status passed through again (rc, unreadable)" 's#installed_plugins.json" \&\& return 0; return 1; fi#installed_plugins.json"; return; fi#' r_h62
+hmut "M320 mut: enabled and installed returns 1" 's#\&\& return 0; return 1; fi#; return 1; fi#' r_h63
+hmut "M321 mut: oversized returns 1, not 2 (rc)" 's/ -le 262144 \] || return 2/ -le 262144 ] || return 1/' r_h64
 hmut "M13 mut: stderr noise from a missing settings file" 's/^    \[ -f "$rb_f" \] || continue$//; s/ "$rb_f" 2>\/dev\/null/ "$rb_f"/' r_stderr
 hmut "M14 mut: project copy never stands down for the user scope" 's/^  grep -F .*$/  return 1/' r_dup
 hmut "M15 mut: enabled counts without the installed proof" "s/ \&\& grep -qs '\"readback@' \"\$rb_u\/plugins\/installed_plugins.json\"//" r_notinst
@@ -2107,6 +2120,8 @@ r_cf89() { reset; pcset; cfpad "$US" 262145 "$ENFH"; cfh cfx user_settings "$(MC
 r_cf90() { reset; pcset; wf "$US" "$ENF"; cfpad "$LS" 262145 "$ENTH"; cfh cfx local_settings "$(MC 'over 262144 bytes' "$LS")"; }
 r_cf91() { reset; pcset; host20 "$US" "$ENTH"; FB=1000; FT=2000; cft cfh cfx user_settings "$(MC 'over 262144 bytes' "$US")"; }
 r_cf95() { reset; pcset; cfpad "$LS" 262145 '{"model":"m"'; wf "$US" "$ENF"; cfh cfx user_settings "$(MC 'over 262144 bytes' "$LS")"; }
+r_cf96() { reset; pcset; wf "$US" "$ENT"; rm -f "$T/cfg/plugins/installed_plugins.json"; cfh cfx user_settings "$(MO 'plugin disabled' "$US")"; }
+r_cf97() { [ "$(id -u)" = 0 ] && return 0; reset; pcset; wf "$US" "$ENT"; chmod 000 "$T/cfg/plugins/installed_plugins.json"; cfh cfx user_settings "$(MO 'plugin disabled' "$US")"; r=$?; chmod 600 "$T/cfg/plugins/installed_plugins.json"; return $r; }
 r_cf60() { reset; pcset; { printf '{"permissions":{"allow":['; i=0; while [ $i -lt 300 ]; do printf '"Bash(npm run test:unit -- --grep case%s)",' "$i"; i=$((i+1)); done; printf '"Read"]},"env":{"NODE_ENV":"x"},"enabledPlugins":{"readback@readback-marketplace":true}}'; } > "$US"; wf "$PS" '{"model":"x"}'; wf "$LS" '{"model":"y"}'; FB=1000; FT=2000; cft cfh cfq user_settings; }
 cfr "CF1 plugin disabled in user settings" r_cf1
 cfr "CF2 plugin enabled" r_cf2
@@ -2135,6 +2150,8 @@ cfr "CF89 settings file of 262145 bytes: unknown, no plugin disabled line" r_cf8
 cfr "CF90 oversized local settings: the walk stops, the user false is not used" r_cf90
 cfr "CF91 20 MB settings file naming readback: unknown, fast" r_cf91
 cfr "CF95 oversized local settings not naming readback, user false changed: marker written, note names the big file" r_cf95
+cfr "CF96 plugin enabled, installed_plugins.json missing: plugin disabled notice" r_cf96
+cfr "CF97 plugin enabled, installed_plugins.json unreadable: plugin disabled notice" r_cf97
 cfr "CF60 realistic 20 KB settings are fast and quiet" r_cf60
 cfrep() { { printf '{"disableAllHooks":true,"x":"'; i=0; while [ $i -lt 8190 ]; do printf 'hooks/readback/session-start.sh '; i=$((i+1)); done; printf '"}'; } > "$US"; }
 r_cf74() { ucset; cfrep; FB=2000; FT=4000; cfu cft cfhit; }
@@ -2554,6 +2571,9 @@ fmut "M310 mut: oversized file skipped, the walk goes on" "cf90" lib.sh 's/ -le 
 fmut "M311 mut: rule (a) treats unknown as disabled" "cf89 cf47" $CC 's#rb_plugin_on; rc=$?; \[ $rc = 2 \] \&\& return 2; \[ $rc = 1 \] || return 1#rb_plugin_on \&\& return 1#'
 fmut "M312 mut: settings cap off by one" "cf88" lib.sh 's/ -le 262144 \] || return 2/ -lt 262144 ] || return 2/'
 fmut "M314 mut: rule (a) unknown (rc 2) not passed on to the marker decision" "cf95" $CC 's#rb_plugin_on; rc=$?; \[ $rc = 2 \] \&\& return 2; \[ $rc = 1 \] || return 1#rb_plugin_on; [ $? = 1 ] || return 1#'
+fmut "M315 mut: grep's exit status passed through again (missing proof = unknown)" "cf96" lib.sh 's#installed_plugins.json" \&\& return 0; return 1; fi#installed_plugins.json"; return; fi#'
+[ "$(id -u)" = 0 ] || fmut "M316 mut: grep's exit status passed through again (unreadable proof)" "cf97" lib.sh 's#installed_plugins.json" \&\& return 0; return 1; fi#installed_plugins.json"; return; fi#'
+fmut "M319 mut: not on returns 2 (unknown)" "cf96 cf1" lib.sh 's#\&\& return 0; return 1; fi#\&\& return 0; return 2; fi#'
 fmut "M297 mut: trailing-backslash test without the sentinel" "cf80" $CC 's#("x" seg) ~#seg ~#'
 qmut len "M307 mut: the string body is always taken by substr of the whole file (the length re-measured per string)" "cf94" $CC 's#if (bs == cur) buf = seg; else buf = substr#buf = substr#'
 qmut cat "M298 mut: the string body is built by concatenation again (quadratic)" "cf82 cf83 cf86" $CC 's#inq = 1; bs = pos#inq = 1; buf = ""#;s#^        if (i < n \&\& ("x" seg) \(.*\) continue#        buf = buf seg; if (i < n \&\& ("x" seg) \1 { buf = buf "\\""; continue }#;s#buf = substr(s, bs, cur + length(seg) - bs)#buf = buf#'
