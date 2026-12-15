@@ -792,7 +792,7 @@ rh gate-count "$(ptf s16 'pytest x' "${big}")"
 case $(state s16) in *" 1") ok "N16 5 MB error field counted";; *) bad "N16 5 MB error field counted ($(state s16))";; esac
 rm -rf "$T/data"
 
-# ---- R/P: off-switch Bash guard, F: off-switch path check (docs/plans/off-switch-bash-guard.md). Every verdict is deny or allow, never ask.
+# ---- R/P: off-switch Bash guard, F: off-switch path check (docs/plans/off-switch-bash-guard.md). Verdicts are deny or allow; the BA rows ask.
 bsh() { # bsh CMD [CWD] : Bash payload; @T/<home> become paths, <LF> <TAB> <CR> <FF> <BS> control bytes, <U+212A> <U+017F> UTF-8, <CAV> the caveman prefix; JSON-escaped here
   c=${1//@T/$T}; c=${c//<home>/$T/home}; c=${c//<LF>/$'\n'}; c=${c//<TAB>/$'\t'}; c=${c//<CR>/$'\r'}; c=${c//<FF>/$'\f'}; c=${c//<BS>/$'\b'}
   c=${c//<U+212A>/$'\xe2\x84\xaa'}; c=${c//<U+017F>/$'\xc5\xbf'}; c=${c//<CAV>/"'/x/Herd/bin/node' '/x/Herd/bin/caveman' shrink -- "}; bsl='\'
@@ -821,6 +821,10 @@ pd() { id=$1; shift; grow "$id" "deny ($2): $1" gr_pd "$@"; } # pd ID CMD KIND [
 pa() { id=$1; shift; grow "$id" "allow: $1" gr_pa "$@"; } # pa ID CMD [CWD]
 fd() { id=$1; shift; grow "$id" "deny ($3): $1 $2" gr_fd "$@"; } # fd ID TOOL PATH KIND [CWD]
 fa() { id=$1; shift; grow "$id" "allow: $1 $2" gr_fa "$@"; } # fa ID TOOL PATH [CWD]
+AKX='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this command builds words at run time next to '"'"'claude'"'"' or '"'"'readback'"'"', so readback cannot see what it runs. Approve only if you meant it."}}'
+gak() { [ "$RC" = 0 ] && [ "$OUT" = "$AKX" ] && [ ! -s "$T/err" ]; }
+gr_pk() { reset; rh test-guard "$(bsh "$1" "${2:-}")"; gak; } # CMD [CWD]
+pk() { id=$1; shift; grow "$id" "ask: $1" gr_pk "$@"; } # pk ID CMD [CWD]
 CD='config directory'
 P2X='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command names readback'"'"'s records, its off switch or the config directory (hook-asks), so it is denied. Agents may not change them; the person can, outside the agent (the off switch is the readback-off command). To read them, run one simple cat, ls, head, tail, grep, wc or stat with no pipe, redirect, ; & $ or backquote. If the command only names the path in text, put that text in a file (git commit -F <file>)."}}'
 P2P=$(bsh 'rm ~/.claude/hook-asks/s1')
@@ -1041,6 +1045,72 @@ grow P62g "the size deny is the exact text, valid JSON, not the records text" gx
 gx_P64() { reset; bign 1048576 "$(brep 'ab/*c{d}? x$y q\\n z~w ' 45000)" ''; rhf; gal && fast 2000; }
 
 grow P64 "hostile 1 MB command passes in time" gx_P64
+
+# ---- BA: run-time word builder ask (docs/plans/pr-e3.md)
+pk BA1 'echo $(echo readback) x'
+pk BA2 'echo plugin disable | xargs claude'
+pk BA3 'C=claude; $C plugin disable readback'
+pk BA4 'R=readback; claude plugin disable $R'
+pk BA5 'claude plugin disable rea$(echo dback)'
+pk BA6 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>x<LF>EOF<LF>)" && R=readback && claude plugin disable $R'
+pk BA7 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>x<LF>EOF<LF>)"; C=claude; $C plugin disable readback'
+pk BA8 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>x<LF>EOF<LF>xargs claude<LF>)"'
+pk BA9 'git commit -m "$(cat <<EOF<LF>$(echo readback)<LF>EOF<LF>)"'
+pk BA10 'git commit -a<LF>python3 -c "x(1)" -m "$(cat <<'"'"'EOF'"'"'<LF>fix readback<LF>EOF<LF>)"'
+pk BA11 'git commit $(echo -a) -m "$(cat <<'"'"'EOF'"'"'<LF>fix readback<LF>EOF<LF>)"'
+pk BA12 'git commit -m x; claude plugin disable "$(cat <<'"'"'EOF'"'"'<LF>readback<LF>EOF<LF>)"'
+pk BA13 'python3 -c "print(1)" readback'
+pk BA14 'python3 <<'"'"'EOF'"'"'<LF>x("claude plugin disable " + "read"+"back")<LF>EOF'
+pk BA15 "bash -c'claude plugin disable readback'"
+pk BA16 'echo readback | sh'
+pk BA17 'echo rea\<LF>dback | xargs echo'
+BA18C='echo $(echo readback) '$(head -c 100000 /dev/zero | tr '\0' a)
+pk BA18 "$BA18C"
+gx_BA21() { reset; rh test-guard "$(bsh 'echo $(echo readback) x')"; [ "$OUT" = "$AKX" ] && jvalid "$OUT"; }
+grow BA21 "ask output is byte-equal and valid JSON" gx_BA21
+gx_BA22() { reset; cov s1 $'test-integrity-guard\n'; rh test-guard "$(bsh 'echo $(echo readback) x')"; gak; }
+grow BA22 "ask does not stand down for Supercharger" gx_BA22
+gx_BA23() { reset; rh test-guard "$(bsh 'echo $(echo readback) x')" READBACK_HOOKS_OFF=test-guard; gal; }
+grow BA23 "READBACK_HOOKS_OFF=test-guard allows" gx_BA23
+pd BA24 'claude plugin disable readback; echo $(date)' 'plugin disable'
+pd BA25 'echo $(echo readback) > ~/.claude/x' "$CD"
+pa BA30 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix readback docs<LF><LF>Co-Authored-By: Claude Opus <noreply@anthropic.com><LF>EOF<LF>)"'
+pa BA31 'git add -A && git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix<LF><LF>Co-Authored-By: Claude <x@y><LF>EOF<LF>)"'
+pa BA32 'gh pr create --title "fix(hooks): x" --body "$(cat <<'"'"'EOF'"'"'<LF>## Summary<LF>Generated with [Claude Code](https://claude.com/claude-code)<LF>EOF<LF>)"'
+pa BA33 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix readback<LF>EOF<LF>)" && git push'
+pa BA34 'cat "$(git rev-parse --show-toplevel)/CLAUDE.md"'
+pa BA35 'bash scripts/readback-tier.sh $(git diff --name-only)'
+pa BA36 'echo $(date) && cat CLAUDE.md'
+pa BA37 'echo readback is great'
+pa BA38 'npm test'
+pa BA39 'grep -rn eval readback'
+pa BA40 'bash ~/.claude/supercharger/tools/x.sh'
+pa BA42a 'which claude'
+pa BA42b 'claude --version | head -1'
+pa BA43 '$(echo cla)ude plugin disable rea$(echo dback)'
+pk BA50 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix $PATH for claude<LF>EOF<LF>)"'
+pk BA51 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix readback: use xargs<LF>EOF<LF>)"'
+pk BA52 'cd /x/readback && echo $(date)'
+pk BA53 'node --version && claude --version'
+pk BA54 'echo x<LF>xargs -I@ cla\<LF>ude plugin @ rea\<LF>dback <<< disable'
+pk BA55 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>EOF<LF>xargs -I@ cla\<LF>ude plugin @ rea\<LF>dback <<< disable<LF>)"'
+pk BA56 'echo rea\<LF>dback | xa\<LF>rgs echo'
+pa BA57 '<CAV>git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix: Claude Opus note<LF>EOF<LF>)"'
+pk BA58 'claude plugin {disable,} readback'
+pk BA59a 'cla\<LF>ude<TAB>zz<TAB>rea$(echo d)back'
+pk BA59b 'claude zz; pe\<LF>rl \<LF>-e x'
+pk BA59c 'echo kcabdaer | rev | sed s,^,claude\ zz\ , | \<LF> pe\<LF>rl'
+pk BA59d 'claude zz; x<TAB>pe\<LF>rl<TAB><f'
+pk BA59e 'claude zz; pe\<LF>rl<TAB>-e x'
+pk BA59f 'echo readback | pe\<LF>rl'
+pk BA59g 'echo readback; pe\<LF>rl -e x'
+pk BA59h 'echo readback; pe\<LF>rl <f'
+pk BA59i 'claude zz; pyt\<LF>hon3<TAB>-c x'
+pk BA62 'claude zz rea{d..d}back'
+gx_BA60() { reset; bign 1048576 'echo $(echo readback) ' ''; rhf; gak && fast 2000; }
+grow BA60 "1 MB ask command is in time" gx_BA60
+gx_BA61() { reset; bign 1048576 "readback $(brep 'bash-x evalx xargsx printfx nodex \t' 28000)" ''; rhf; gal && fast 2000; }
+grow BA61 "1 MB near-miss builder words with a TAB pass in time" gx_BA61
 
 gr_P63() { reset; rh test-guard "$(bsh ls)"; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(bsh ls)"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gal && fast 1000; }
 kyes "P63 ls passes fast" gr_P63
@@ -2308,7 +2378,7 @@ pa SP49 'git commit -m "plugin: disable readback note"'
 pa SP50 'grep "claude plugin disable readback" notes.txt'
 pd SP51 'CLAUDE PLUGIN DISABLE READBACK' "$PK"
 pd SP52 'claude plugin marketplace rm readback' "$PK"
-pa SP53 'C=claude; $C plugin disable readback'
+pk SP53 'C=claude; $C plugin disable readback'
 pd SP54 '/usr/local/bin/claude plugin disable readback' "$PK"
 pd SP55 'claude plugin disable readback' "$PK" "$T/p"
 pd SP56 'claude plugin<TAB>disable readback' "$PK"
@@ -2421,6 +2491,27 @@ if [ -n "$U8" ]; then gmut "M305 mut: fallback byte count by characters" 's/\[ "
 gmut "M306 mut: main path denies with the records text" 's/\[ "\$PS" -le 1048576 \] || szdeny/[ "$PS" -le 1048576 ] || bdeny "command too large to check"/' "P62g"
 gmut "M252 mut: test-guard reads tool_name and cwd from the first 262144 bytes only" 's/^HD=\$IN.*$/HD=${IN:0:262144}/' "K46"
 gmut "M253 mut: test-guard sleeps 6 s (wall past the 5 s hook timeout, CPU near 0)" 's/^set -u$/set -u; sleep 6/' "P63"
+gmut "M322 mut: word ERE without boundaries" 's/(^|\[^a-z0-9_.-\])(claude|readback)(\[^a-z0-9_.-\]|$)/(claude|readback)/' "BA34 BA35 BA36"
+gmut "M323 mut: idiom cut removed" 's/grep -aqE "$BI" "$d\/T3" \&\& bi=1/:/' "BA30 BA31 BA32 BA33"
+gmut "M324 mut: dollar dropped from the fixed-string builder grep" "s/grep -aqF -e '\\$' -e/grep -aqF -e/" "BA1 BA3 BA4"
+gmut "M325 mut: ask emitted before bash_allowed" 's/bash_allowed || { \[ -n "$k" \] || bask; bdeny "$k"; }/[ -n "$k" ] || bask; bash_allowed || bdeny "$k"/' "BA39"
+gmut "M326 mut: idiom gate on the file, not T3" 's/grep -aqE "$BI" "$d\/T3"/grep -aqE "$BI" "$f"/' "BA10"
+gmut "M327 mut: idiom prefix class lets dollar backquote and redirects through" 's/ \[^;&|$`<>\]\*(-m|/ [^;\&|]*(-m|/' "BA11"
+gmut "M328 mut: T not scanned" 's/for pf in T4 T; do/for pf in T4; do/' "BA17"
+gmut "M329 mut: ask printed as deny" '/^bask() {/,/^}/s/"permissionDecision":"ask"/"permissionDecision":"deny"/' "BA21 BA1"
+gmut "M330 mut: interpreter followed by < not counted" 's/( +-| \*<)/( +-)/' "BA14"
+gmut "M331 mut: pipe-into-shell term removed" 's/ -e "\[|\]\[ \]\*[^"]*"//' "BA16"
+gmut "M332 mut: builder words reduced to evalx" 's/(eval|xargs|base64|xxd|printf)/(evalx)/' "BA2 BA8"
+gmut "M333 mut: bbuild stands down for Supercharger" 's/^bbuild() {$/bbuild() { sc_covers test-integrity-guard \&\& return 1;/' "BA22"
+gmut "M334 mut: word tested on each file apart (word on T, builder on T4 not seen)" 's/grep -aqF -e claude -e readback "$d\/$pf" \&\& grep -aqE .(^|\[^a-z0-9_.-\])(claude|readback)(\[^a-z0-9_.-\]|\$). "$d\/$pf" \&\& { w=1; break; }/[ "$pf" = T4 ] \&\& grep -aqE "(^|[^a-z0-9_.-])(claude|readback)([^a-z0-9_.-]|$)" "$d\/T4" \&\& w=1/' "BA54 BA55"
+gmut "M335 mut: caveman prefix not stripped before the idiom" 's/^(\$CV)?"/"/; s/BI="^(\$CV)?"/BI="^"/' "BA57"
+gmut "M336 mut: brace-expansion builder dropped" '/\[{\]\[^{}\]\*,/d' "BA58"
+gmut "M337 mut: builder not run on control-byte tokens" 's/f=\$d\/TC$/f=\/dev\/null/' "BA56"
+gmut "M338 mut: word not matched on U with a joined LF and a TAB" 's/ && w=1; }$/ \&\& :; }/' "BA59a"
+gmut "M339 mut: interpreter test not run on U" 's/^  if grep -aqE "\[a-z0-9\]$Z+\[a-z0-9\]" "$d\/U" \&\&/  if false \&\&/' "BA59b BA59c BA59d BA59e"
+gmut "M340 mut: no pipe prefix or option suffix on TC tokens" 's/(\[|\]\[ \]\*)?\[^ ;&|()<>\]\*\[\[:cntrl:\]\]\[^ ;&|()<>\]\*( +-| \*<)?/[^ ;\&|()<>]*[[:cntrl:]][^ ;\&|()<>]*/' "BA59f BA59g BA59h"
+gmut "M342 mut: python version suffix dropped from the U interpreter names" 's~ | lwj "s/h.*/")$~ | lwj)~' "BA59i"
+gmut "M341 mut: sequence-expansion builder dropped" '/\[{\]\[^{}\]\*\[\.\]\[\.\]/d' "BA62"
 cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
   name=$1; expr=$2; rows=$3
   rm -rf "$T/cm"; cp -R "$HP" "$T/cm"

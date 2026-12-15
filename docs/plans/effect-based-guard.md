@@ -137,6 +137,7 @@ Out:
   - `onFailure` on Stop, PostToolUse or SessionStart: docs say it has no effect on Stop, and there is nothing to refuse elsewhere.
 
 **D7. B1, the Bash text layer, frozen and with one class-level ask arm.**
+Built as docs/plans/pr-e3.md (2026-12-15): EB29-EB36 become BA rows, M413-M416 become M322-M325.
 - Keep:
   - L1 and the glob, home and cwd rules (`test-guard.sh:139-146`).
   - The PR-c1 plugin arm (`:147`) exactly as it stands. The R3 residuals stay documented (`docs/enforcement.md:135`).
