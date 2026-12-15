@@ -13,6 +13,10 @@ szdeny() { # size deny: the payload is too big to scan in the hook timeout
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readback: this command is too large to check (command too large to check): its hook input is over 1 MB (1048576 bytes). Write the command to a script file and run that file."}}\n'
   exit 0
 }
+bask() { # the run-time word ask (docs/plans/pr-e3.md): the command builds words at run time next to claude or readback
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"readback: this command builds words at run time next to '"'"'claude'"'"' or '"'"'readback'"'"', so readback cannot see what it runs. Approve only if you meant it."}}\n'
+  exit 0
+}
 d=$(mktemp -d "${TMPDIR:-/tmp}/readback-tg.XXXXXX" 2>/dev/null) || d=$(mktemp -d /tmp/readback-tg.XXXXXX 2>/dev/null) || {
   # no temp dir: judge the head of the payload by the strong terms alone, so the guard does not fail open
   IN=$(head -c 1048577 2>/dev/null; echo x); IN=${IN%x}; [ "$(printf '%s' "$IN" | wc -c | tr -d ' ')" -le 1048576 ] || [ "$(IN=$({ printf '%s' "$IN" | head -c 524289; } 2>/dev/null); rb_field tool_name)" != Bash ] || szdeny; { printf '%s' "$IN" | tr 'A-Z' 'a-z' | tr -d "\"'\\\\" | grep -qF -e .claude -e claude_config_dir -e readback-covers -e hook-asks -e readback-off; } 2>/dev/null && bdeny "config directory"; exit 0; }
@@ -117,6 +121,45 @@ pdis() {
   PT="(^|[^a-z0-9_.-])$(lw claude)[^;&|()<>]*[ $Z]$(lw plugin)s?[ $Z][^;&|()<>]*(($(lw disable)|$(lw uninstall)|$(lw remove)|$(lw rm))[ $Z][^;&|()<>]*$(lw readback)|$(lw disable)[^;&|()<>]*( -[a-z$Z]*a[a-z$Z]*|$(lw --all))([ $Z;&|()<>]|\$))"
   sed -E 's/[0-9]*&?[<>]+[&|]?[0-9-]*/ /g' "$d/U" | grep -aqE "$PT"
 }
+# bbuild : 0 when the command names claude or readback as a word (on T4, or on T when it differs) and builds words at run time: a $, a backquote,
+# eval/xargs/base64/xxd/printf, a pipe into a shell or interpreter, or a shell or interpreter followed by an option or a <. A leading git commit or
+# gh pr|issue heredoc (-m/--body "$(cat <<'EOF' ...) is cut away first; the cut is decided on T3, where a newline is ";" and ends the prefix (docs/plans/pr-e3.md)
+bbuild() {
+  local pf f w= bi= CV='(/[a-z0-9._/+-]*/node )?/[a-z0-9._/+-]*/caveman shrink -- '
+  local BI="^($CV)?"'(git add [^;&|$`<>]* && )?(git commit|gh (pr|issue) (create|edit|comment)) [^;&|$`<>]*(-m|--message|-b|--body) [$][(]cat <<-?[a-z_]+'
+  local IP='(sh|bash|zsh|dash|ksh|python[0-9.]*|perl|ruby|node|php|osascript)'
+  # the word and the builder are tested apart: T4 can hold one and T the other. On T only the tokens that hold a control byte are tested (TC, control bytes
+  # deleted): a builder made of plain tokens is on T4 too, and a 1 MB T is not scanned a second time
+  for pf in T4 T; do
+    grep -aqF -e claude -e readback "$d/$pf" && grep -aqE '(^|[^a-z0-9_.-])(claude|readback)([^a-z0-9_.-]|$)' "$d/$pf" && { w=1; break; }
+  done
+  # a word split by a joined \<LF> and a TAB together (cla\<LF>ude<TAB>x) is gone from T and two words on T4: match it on U, \001 optional between its letters
+  Z=$(printf '\001'); lwj() { sed "s/./&$Z*/g; s/$Z\*\$//; ${1:-}" | paste -sd'|' -; } # lwj [SED] : the names on stdin, one per line, as one alternation
+  [ -n "$w" ] || { grep -aqE "$Z.*$Z" "$d/U" && ! grep -aqE '(^|[^a-z0-9_.-])(claude|readback)([^a-z0-9_.-]|$)' "$d/T" && grep -aqE "(^|[^a-z0-9_.-])($(printf 'claude\nreadback\n' | lwj))([^a-z0-9_.-]|\$)" "$d/U" && w=1; }
+  [ -n "$w" ] || return 1
+  [ -n "$bi" ] || { bi=0; grep -aqE "$BI" "$d/T3" && bi=1; }
+  for pf in T4 T; do
+    f=$d/$pf
+    if [ "$pf" = T ]; then
+      [ "$d/T" -ef "$d/T4" ] && continue
+      grep -aoE '([|][ ]*)?[^ ;&|()<>]*[[:cntrl:]][^ ;&|()<>]*( +-| *<)?' "$d/U" | tr -d '\001-\011\013-\037\177' > "$d/TC"; f=$d/TC
+    fi
+    [ "$bi" = 0 ] || { sed -E "s~$BI~~" "$f" > "$d/B" && f=$d/B; }
+    grep -aqF -e '$' -e '`' "$f" && return 0
+    grep -aqE '[{][^{}]*,[^{}]*[}]' "$f" && return 0
+    grep -aqE '[{][^{}]*[.][.][^{}]*[}]' "$f" && return 0
+    grep -aqF -e eval -e xargs -e base64 -e xxd -e printf -e sh -e perl -e ruby -e node -e php -e python -e osascript "$f" &&
+      grep -aqE -e '(^|[^a-z0-9_.-])(eval|xargs|base64|xxd|printf)([^a-z0-9_.-]|$)' -e "[|][ ]*([^ ;&|()<>]*/)?$IP([^a-z0-9_.-]|\$)" -e "(^|[^a-z0-9_.-])$IP( +-| *<)" "$f" && return 0
+  done
+  # the interpreter tests again on U (a TAB and a joined \<LF> are both \001), only when a \001 sits between two letters and only for what TC cannot see: a \001 in the gap
+  # after a pipe or before an option or a <, with \001 optional inside every name (the plain-space forms and \001 inside a name are TC's)
+  if grep -aqE "[a-z0-9]$Z+[a-z0-9]" "$d/U" && grep -aqF -e sh -e perl -e ruby -e node -e php -e python -e osascript "$d/T"; then
+    local I
+    I=$(printf 'sh\nbash\nzsh\ndash\nksh\npython\nperl\nruby\nnode\nphp\nosascript\n' | lwj "s/h$Z\\*o$Z\\*n\$/&[0-9.$Z]*/")
+    grep -aqE -e "[|][ ]*$Z[ $Z]*([^ ;&|()<>]*/)?($I)([^a-z0-9_.-]|\$)" -e "(^|[^a-z0-9_.-])($I)[ ]*$Z[ $Z]*[-<]" "$d/U" && return 0
+  fi
+  return 1
+}
 bashcheck() {
   # payload over 1 MB: denied unscanned; the scan is linear (about 0.7 s CPU per hostile MB) and a hook past its 5 s timeout fails open (docs/plans/bash-scan-cap.md)
   [ "$PS" -le 1048576 ] || szdeny
@@ -152,9 +195,10 @@ bashcheck() {
     for n in readback-covers hook-asks readback-off; do grep -aqE "(^|[^a-z0-9_.-])$n([^a-z0-9_.-]|\$)" "$d/T3" && { k=$n; break; }; done
   elif grep -aqF claude "$d/T" "$d/T4" && pdis; then k="plugin disable"
   elif grep -aqE '/[^ ;&|()<>]*[^[:print:]]|[^[:print:]][^ ;&|()<>]*/' "$d/T3"; then k="non-ASCII path"
+  elif bbuild; then k=
   else return 0
   fi
-  bash_allowed || bdeny "$k"
+  bash_allowed || { [ -n "$k" ] || bask; bdeny "$k"; }
 }
 # tgalias : prints the kind ("transcripts" for <config>/projects, else the state folder name) when the target path reaches <config>/projects, readback-off,
 # readback-covers or hook-asks through an alias the spelling check cannot see (a symlink, /System/Volumes/Data, /proc/self/root): walk up from the target; an
