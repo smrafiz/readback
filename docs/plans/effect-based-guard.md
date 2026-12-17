@@ -155,6 +155,7 @@ Built as docs/plans/pr-e3.md (2026-12-15): EB29-EB36 become BA rows, M413-M416 b
   - A parser dependency: no jq or python in hooks (`docs/hooks.md:3`).
 
 **D8. Bypass regression corpus `tests/test-bypass.sh` (bash 3.2, no jq, no python).**
+- Built as docs/plans/pr-e4.md; BP ids there supersede the D8 table.
 - Sandbox: `T=$(mktemp -d "${TMPDIR:-/tmp}/readback-bp.XXXXXX")`. Abort unless `$T` exists and is under the temp dir. Note the TMPDIR "//" fact.
   - `HOME=$T/home`, `CLAUDE_CONFIG_DIR=$T/home/.claude`, `CLAUDE_PROJECT_DIR=$T/p`.
   - `$T/p` is a git repo with a committed READBACK.md.

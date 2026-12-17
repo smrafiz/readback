@@ -27,6 +27,7 @@ jobs:
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-install.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-replay.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-hooks.sh 2>&1 | tee -a suites.log
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-bypass.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-toggle.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-tier.sh 2>&1 | tee -a suites.log
       # runs only where Supercharger is installed; elsewhere it prints "skipped" and exits 0
