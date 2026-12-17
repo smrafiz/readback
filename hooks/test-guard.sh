@@ -129,6 +129,7 @@ bbuild() {
   local pf f w= bi= CV='(/[a-z0-9._/+-]*/node )?/[a-z0-9._/+-]*/caveman shrink -- '
   local BI="^($CV)?"'(git add [^;&|$`<>]* && )?(git commit|gh (pr|issue) (create|edit|comment)) [^;&|$`<>]*(-m|--message|-b|--body) [$][(]cat <<-?[a-z_]+'
   local IP='(sh|bash|zsh|dash|ksh|python[0-9.]*|perl|ruby|node|php|osascript)'
+  local L; L=$(printf '\\\n.'); L=${L%.} # a backslash and a newline: a sed replacement that ends a line (BSD and GNU sed)
   # the word and the builder are tested apart: T4 can hold one and T the other. On T only the tokens that hold a control byte are tested (TC, control bytes
   # deleted): a builder made of plain tokens is on T4 too, and a 1 MB T is not scanned a second time
   for pf in T4 T; do
@@ -154,7 +155,9 @@ bbuild() {
       f=$d/$pf
       if [ "$pf" = T ]; then
         [ "$d/T" -ef "$d/T4" ] && continue
-        grep -aoE '([|][ ]*)?[^ ;&|()<>]*[[:cntrl:]][^ ;&|()<>]*( +-| *<)?' "$u" | tr -d '\001-\011\013-\037\177' > "$d/TC"; f=$d/TC
+        # a cntrl-free token of 8+ bytes is cut to its first byte before the grep: grep -o retries the pattern at every start and scans a long token to its end each time (quadratic on GNU grep); the first byte keeps the ` -` suffix and the token edges
+        sed "s/[^ ;&|()<>]\{8,\}/$L&$L/g" "$u" | sed '/[[:cntrl:]]/!s/^\([^ ;&|()<>]\)[^ ;&|()<>]\{7,\}$/\1/' | tr -d '\n' |
+          grep -aoE '([|][ ]*)?[^ ;&|()<>]*[[:cntrl:]][^ ;&|()<>]*( +-| *<)?' | tr -d '\001-\011\013-\037\177' > "$d/TC"; f=$d/TC
       fi
       [ "$bi" = 0 ] || { sed -E "s~$BI~~" "$f" > "$d/B" && f=$d/B; }
       grep -aqF -e '$' -e '`' "$f" && return 0

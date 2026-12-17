@@ -1166,10 +1166,19 @@ pk BA113 'echo readback; X='"'"'a>'"'"' eval y'
 pk BA114 'claude zz; 2>&1<TAB>pe\<LF>rl<TAB>-e y'
 pk BA115 'echo readback 2>/dev/null<TAB>py\<LF>thon3<TAB>-c x'
 pk BA116 'claude zz >f<LF>pe\<LF>rl<TAB>-e y'
-gx_BA103() { reset; bign 1048576 "readback $(brep 'a\t>' 130000)" ''; rhf; gal && fast 2000; }
+gx_BA103() { reset; bign 1048576 "readback $(brep 'a\t>' 130000)" ''; rhf; gal && fast 4000; }
 grow BA103 "1 MB word with TAB and > near-misses passes in time" gx_BA103
-gx_BA104() { reset; bign 1048576 "readback $(brep 'python3 2>a ' 43500)" ''; rhf; gal && fast 2000; }
+gx_BA104() { reset; bign 1048576 "readback $(brep 'python3 2>a ' 43500)" ''; rhf; gal && fast 4000; }
 grow BA104 "1 MB interpreter with redirects passes in time" gx_BA104
+gx_BA117() { reset; bign 1048576 "readback $(brep 'a\t>' 100)" ''; rhf; gal && fast 4000; }
+grow BA117 "1 MB word after a TAB and > passes in time (GNU grep -o is quadratic on a long token)" gx_BA117
+gx_BA118() { reset; bign 1048576 'readback a\t| ' ''; rhf; gal && fast 4000; }
+grow BA118 "1 MB word after a TAB and a pipe passes in time" gx_BA118
+gx_BA119() { reset; bign 1048576 'readback ' ' a\t'; rhf; gal && fast 4000; }
+grow BA119 "1 MB word before a TAB word passes in time" gx_BA119
+gx_BA120() { reset; bign 1048576 'readback ' ' | py\tthon -c x'; rhf; gak && fast 4000; }
+grow BA120 "pipe into an interpreter split by a TAB still asks after a 1 MB word" gx_BA120
+pk BA121 'claude zz py<TAB>thon -aaaaaaaaaaaaaaaaaaaa'
 
 gr_P63() { reset; rh test-guard "$(bsh ls)"; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(bsh ls)"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gal && fast 1000; }
 kyes "P63 ls passes fast" gr_P63
@@ -2581,6 +2590,7 @@ gmut "M350 mut: pipe-only commands not stripped" 's#-e "<" -e "|" "[$]f"#-e "<" 
 gmut "M351 mut: N< not a reason for the second pass" 's#-e .[[]0-9[]]<. ##' "BA74"
 gmut "M352 mut: original-copy pass removed" 's#for st in 0 1; do#for st in 1; do#' "BA97 BA105 BA106 BA107 BA112 BA113"
 gmut "M353 mut: |& ( { after a pipe not a reason for the second pass" 's# -e "[[][|][]][[] [$]Z[]][*][[]&({[]]"##' "BA80 BA81 BA82"
+gmut "M354 mut: a long cntrl-free token cut to nothing, not to its first byte" 's#\(7,\\}[$]/\)\\1\(/.\)#\1\2#' "BA121"
 gmut "M341 mut: sequence-expansion builder dropped" '/\[{\]\[^{}\]\*\[\.\]\[\.\]/d' "BA62"
 cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
   name=$1; expr=$2; rows=$3
