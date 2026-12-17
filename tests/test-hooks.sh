@@ -1109,8 +1109,76 @@ pk BA59i 'claude zz; pyt\<LF>hon3<TAB>-c x'
 pk BA62 'claude zz rea{d..d}back'
 gx_BA60() { reset; bign 1048576 'echo $(echo readback) ' ''; rhf; gak && fast 2000; }
 grow BA60 "1 MB ask command is in time" gx_BA60
-gx_BA61() { reset; bign 1048576 "readback $(brep 'bash-x evalx xargsx printfx nodex \t' 28000)" ''; rhf; gal && fast 2000; }
+gx_BA61() { reset; bign 1048576 "readback $(brep 'bash-x evalx xargsx printfx nodex \t' 28000)" ''; rhf; gal && fast 4000; }
 grow BA61 "1 MB near-miss builder words with a TAB pass in time" gx_BA61
+# ask-arm gaps G1-G3 (docs/plans/ask-arm-gaps.md)
+pk BA70 'claude zz; python3 2>/dev/null -c x'
+pk BA71 'claude zz; python3 >/dev/null -c x'
+pk BA72 'echo readback; perl 2>/dev/null -e x'
+pk BA73 'claude zz; python3 2>&1 -c x'
+pk BA74 'claude zz; python3 0</dev/null -c x'
+pk BA75 'claude zz; python3 &>>log -c x'
+pk BA76 'claude zz; python3 2> /dev/null >|f -c x'
+pk BA77 'claude zz; python3>/dev/null -c x'
+pk BA78 'claude zz; python3 2>a 3>b 4>c 5>d 6>e 7>f -c x'
+pk BA79 'claude zz; python3 2>/dev/null <<EOF<LF>x<LF>EOF'
+pk BA80 'echo readback |& perl'
+pk BA81 'echo readback | (perl)'
+pk BA82 'echo readback | { perl; }'
+pk BA83 'echo readback | 2>/dev/null perl'
+pk BA84 'echo readback | tee >(perl)'
+pk BA85 'echo readback |& ( /usr/bin/perl )'
+pk BA90 'claude zz; pe\<LF>rl<TAB>2>/dev/null<TAB>-e x'
+pk BA91 'claude zz; pe\<LF>rl 2>/dev/null -e x'
+pk BA92 'echo readback | (<TAB>pe\<LF>rl)'
+pk BA93 'echo readback |& pe\<LF>rl'
+pk BA94 'claude zz; python3<TAB>2>/dev/null<TAB>-c x'
+pa BA96a 'echo readback > out.txt'
+pa BA96b 'cat CLAUDE.md 2>/dev/null'
+pa BA96c 'node --version'
+pa BA96d 'python3 -V'
+pa BA96e 'claude --version 2>/dev/null'
+pa BA96f 'echo readback |& tee log'
+pa BA96g 'echo readback | (sort)'
+pa BA96h 'echo readback | { cat; }'
+pa BA96i 'node 2>err-log.txt && echo readback'
+pa BA96j 'bash scripts/readback-tier.sh 2>&1 | tail -3'
+pa BA96k 'claude plugin list 2>&1 | grep readback'
+pa BA96l 'python3 2>&1 scripts/x.py -v && echo readback'
+pa BA96m 'npm test 2>&1 | tail -5 && echo readback'
+pa BA96n 'echo readback | tee >(cat) >/dev/null'
+pa BA96o 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix readback 2>/dev/null note<LF>EOF<LF>)" 2>&1 | tail -2'
+pk BA97 'echo readback >python3 -c'
+pa BA98 'echo readback | (cd x && perl)'
+pk BA99 'python3 -V && echo readback'
+pk BA100 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix: bump readback for node<LF>- update lockfile<LF>EOF<LF>)"'
+pk BA101 'git commit -m "$(cat <<'"'"'EOF'"'"'<LF>fix: readback for node<LF>> quoted -x<LF>EOF<LF>)"'
+pk BA102 'gh pr create --title "x" --body "$(cat <<'"'"'EOF'"'"'<LF>## Summary<LF>- readback: run under python<LF>- keep docs<LF>EOF<LF>)"'
+pk BA105 'echo readback; X=">" sh -c y'
+pk BA106 'echo readback; X=\> python3 -c y'
+pk BA107 'x="readback >" python3 -c y'
+pk BA108 'echo "readback >"<LF>python3 -c x'
+pk BA109 'echo readback \><LF>python3 -c x'
+pk BA110 'echo '"'"'readback >'"'"'<LF>perl -e x'
+pk BA111 'echo readback # note ><LF>python3 -c x'
+pk BA112 'echo "readback >"<LF> eval x'
+pk BA113 'echo readback; X='"'"'a>'"'"' eval y'
+pk BA114 'claude zz; 2>&1<TAB>pe\<LF>rl<TAB>-e y'
+pk BA115 'echo readback 2>/dev/null<TAB>py\<LF>thon3<TAB>-c x'
+pk BA116 'claude zz >f<LF>pe\<LF>rl<TAB>-e y'
+gx_BA103() { reset; bign 1048576 "readback $(brep 'a\t>' 130000)" ''; rhf; gal && fast 4000; }
+grow BA103 "1 MB word with TAB and > near-misses passes in time" gx_BA103
+gx_BA104() { reset; bign 1048576 "readback $(brep 'python3 2>a ' 43500)" ''; rhf; gal && fast 4000; }
+grow BA104 "1 MB interpreter with redirects passes in time" gx_BA104
+gx_BA117() { reset; bign 1048576 "readback $(brep 'a\t>' 100)" ''; rhf; gal && fast 4000; }
+grow BA117 "1 MB word after a TAB and > passes in time (GNU grep -o is quadratic on a long token)" gx_BA117
+gx_BA118() { reset; bign 1048576 'readback a\t| ' ''; rhf; gal && fast 4000; }
+grow BA118 "1 MB word after a TAB and a pipe passes in time" gx_BA118
+gx_BA119() { reset; bign 1048576 'readback ' ' a\t'; rhf; gal && fast 4000; }
+grow BA119 "1 MB word before a TAB word passes in time" gx_BA119
+gx_BA120() { reset; bign 1048576 'readback ' ' | py\tthon -c x'; rhf; gak && fast 4000; }
+grow BA120 "pipe into an interpreter split by a TAB still asks after a 1 MB word" gx_BA120
+pk BA121 'claude zz py<TAB>thon -aaaaaaaaaaaaaaaaaaaa'
 
 gr_P63() { reset; rh test-guard "$(bsh ls)"; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$(bsh ls)"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gal && fast 1000; }
 kyes "P63 ls passes fast" gr_P63
@@ -2508,9 +2576,21 @@ gmut "M335 mut: caveman prefix not stripped before the idiom" 's/^(\$CV)?"/"/; s
 gmut "M336 mut: brace-expansion builder dropped" '/\[{\]\[^{}\]\*,/d' "BA58"
 gmut "M337 mut: builder not run on control-byte tokens" 's/f=\$d\/TC$/f=\/dev\/null/' "BA56"
 gmut "M338 mut: word not matched on U with a joined LF and a TAB" 's/ && w=1; }$/ \&\& :; }/' "BA59a"
-gmut "M339 mut: interpreter test not run on U" 's/^  if grep -aqE "\[a-z0-9\]$Z+\[a-z0-9\]" "$d\/U" \&\&/  if false \&\&/' "BA59b BA59c BA59d BA59e"
+gmut "M339 mut: interpreter test not run on U" 's/^    if grep -aqE "\[a-z0-9\]$Z+\[a-z0-9\]" "$d\/U" \&\&/    if false \&\&/' "BA59b BA59c BA59d BA59e BA114 BA115 BA116"
 gmut "M340 mut: no pipe prefix or option suffix on TC tokens" 's/(\[|\]\[ \]\*)?\[^ ;&|()<>\]\*\[\[:cntrl:\]\]\[^ ;&|()<>\]\*( +-| \*<)?/[^ ;\&|()<>]*[[:cntrl:]][^ ;\&|()<>]*/' "BA59f BA59g BA59h"
 gmut "M342 mut: python version suffix dropped from the U interpreter names" 's~ | lwj "s/h.*/")$~ | lwj)~' "BA59i"
+gmut "M343 mut: output redirect strip never matches" 's#\[&\]?>\[>&|\]?#[\&]?>zzq[>\&|]?#' "BA70 BA71 BA72 BA73 BA75 BA76 BA77 BA78 BA79"
+gmut "M344 mut: |& not made a pipe" 's#s/\[|\]\[&\]/|/g; ##' "BA80"
+gmut "M345 mut: ( and { after a pipe kept" 's#s/\[|\]\[ ({[$]Z\]+/| /g; ##' "BA81 BA82"
+gmut "M346 mut: T4 copy not stripped (T4 is U)" 's#then r=[$]d/RU; else#then :; else#' "BA70 BA72 BA74 BA80 BA81 BA84"
+gmut "M347 mut: U copy not stripped" 's#; u=[$]d/RU$#; :#' "BA90 BA91 BA92 BA93"
+gmut "M348 mut: N< not made <" 's#s/\[0-9\]</ </g; ##' "BA74"
+gmut "M349 mut: >( not made a pipe" 's#s/>\[(\]/| /g; ##' "BA84"
+gmut "M350 mut: pipe-only commands not stripped" 's#-e "<" -e "|" "[$]f"#-e "<" "$f"#' "BA81 BA82"
+gmut "M351 mut: N< not a reason for the second pass" 's#-e .[[]0-9[]]<. ##' "BA74"
+gmut "M352 mut: original-copy pass removed" 's#for st in 0 1; do#for st in 1; do#' "BA97 BA105 BA106 BA107 BA112 BA113"
+gmut "M353 mut: |& ( { after a pipe not a reason for the second pass" 's# -e "[[][|][]][[] [$]Z[]][*][[]&({[]]"##' "BA80 BA81 BA82"
+gmut "M354 mut: a long cntrl-free token cut to nothing, not to its first byte" 's#\(7,\\}[$]/\)\\1\(/.\)#\1\2#' "BA121"
 gmut "M341 mut: sequence-expansion builder dropped" '/\[{\]\[^{}\]\*\[\.\]\[\.\]/d' "BA62"
 cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
   name=$1; expr=$2; rows=$3

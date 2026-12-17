@@ -124,10 +124,12 @@ pdis() {
 # bbuild : 0 when the command names claude or readback as a word (on T4, or on T when it differs) and builds words at run time: a $, a backquote,
 # eval/xargs/base64/xxd/printf, a pipe into a shell or interpreter, or a shell or interpreter followed by an option or a <. A leading git commit or
 # gh pr|issue heredoc (-m/--body "$(cat <<'EOF' ...) is cut away first; the cut is decided on T3, where a newline is ";" and ends the prefix (docs/plans/pr-e3.md)
+# The pipe and interpreter tests read a copy with redirects cut and `|&`, `| (`, `| {`, `>(` made plain pipes (RX; docs/plans/ask-arm-gaps.md).
 bbuild() {
   local pf f w= bi= CV='(/[a-z0-9._/+-]*/node )?/[a-z0-9._/+-]*/caveman shrink -- '
   local BI="^($CV)?"'(git add [^;&|$`<>]* && )?(git commit|gh (pr|issue) (create|edit|comment)) [^;&|$`<>]*(-m|--message|-b|--body) [$][(]cat <<-?[a-z_]+'
   local IP='(sh|bash|zsh|dash|ksh|python[0-9.]*|perl|ruby|node|php|osascript)'
+  local L; L=$(printf '\\\n.'); L=${L%.} # a backslash and a newline: a sed replacement that ends a line (BSD and GNU sed)
   # the word and the builder are tested apart: T4 can hold one and T the other. On T only the tokens that hold a control byte are tested (TC, control bytes
   # deleted): a builder made of plain tokens is on T4 too, and a 1 MB T is not scanned a second time
   for pf in T4 T; do
@@ -138,26 +140,41 @@ bbuild() {
   [ -n "$w" ] || { grep -aqE "$Z.*$Z" "$d/U" && ! grep -aqE '(^|[^a-z0-9_.-])(claude|readback)([^a-z0-9_.-]|$)' "$d/T" && grep -aqE "(^|[^a-z0-9_.-])($(printf 'claude\nreadback\n' | lwj))([^a-z0-9_.-]|\$)" "$d/U" && w=1; }
   [ -n "$w" ] || return 1
   [ -n "$bi" ] || { bi=0; grep -aqE "$BI" "$d/T3" && bi=1; }
-  for pf in T4 T; do
-    f=$d/$pf
-    if [ "$pf" = T ]; then
-      [ "$d/T" -ef "$d/T4" ] && continue
-      grep -aoE '([|][ ]*)?[^ ;&|()<>]*[[:cntrl:]][^ ;&|()<>]*( +-| *<)?' "$d/U" | tr -d '\001-\011\013-\037\177' > "$d/TC"; f=$d/TC
+  # G1/G2 (docs/plans/ask-arm-gaps.md): RU and R are copies for the pipe, interpreter and builder-word tests: |& and a ( or { after a pipe become a
+  # plain pipe, >( becomes a pipe, an output redirect (N>f N>>f &>f N>&M >|f, its target too) becomes a space, N< becomes <. One sed pass per file.
+  # two passes: 0 reads the original copies (the tests of main, so the ask set is a superset of main's), 1 the RX copies, and only when the text holds a
+  # > or N<, |&, |(, |{ (a quoted or escaped > cannot hide a word from pass 0; docs/plans/ask-arm-gaps.md)
+  local RX="s/>[(]/| /g; s/[|][&]/|/g; s/[|][ ({$Z]+/| /g; s/[0-9]{0,2}[&]?>[>&|]?[ ]*[^ ;&|()<>$Z]+/ /g; s/[0-9]</ </g; s/([|] )+/| /g; s/  +/ /g" u st r
+  for st in 0 1; do
+    u=$d/U
+    if [ $st = 1 ]; then
+      grep -aqE -e '>' -e '[0-9]<' -e "[|][ $Z]*[&({]" "$u" || break
+      sed -E "$RX" "$u" > "$d/RU"; u=$d/RU
     fi
-    [ "$bi" = 0 ] || { sed -E "s~$BI~~" "$f" > "$d/B" && f=$d/B; }
-    grep -aqF -e '$' -e '`' "$f" && return 0
-    grep -aqE '[{][^{}]*,[^{}]*[}]' "$f" && return 0
-    grep -aqE '[{][^{}]*[.][.][^{}]*[}]' "$f" && return 0
-    grep -aqF -e eval -e xargs -e base64 -e xxd -e printf -e sh -e perl -e ruby -e node -e php -e python -e osascript "$f" &&
-      grep -aqE -e '(^|[^a-z0-9_.-])(eval|xargs|base64|xxd|printf)([^a-z0-9_.-]|$)' -e "[|][ ]*([^ ;&|()<>]*/)?$IP([^a-z0-9_.-]|\$)" -e "(^|[^a-z0-9_.-])$IP( +-| *<)" "$f" && return 0
+    for pf in T4 T; do
+      f=$d/$pf
+      if [ "$pf" = T ]; then
+        [ "$d/T" -ef "$d/T4" ] && continue
+        # a cntrl-free token of 8+ bytes is cut to its first byte before the grep: grep -o retries the pattern at every start and scans a long token to its end each time (quadratic on GNU grep); the first byte keeps the ` -` suffix and the token edges
+        sed "s/[^ ;&|()<>]\{8,\}/$L&$L/g" "$u" | sed '/[[:cntrl:]]/!s/^\([^ ;&|()<>]\)[^ ;&|()<>]\{7,\}$/\1/' | tr -d '\n' |
+          grep -aoE '([|][ ]*)?[^ ;&|()<>]*[[:cntrl:]][^ ;&|()<>]*( +-| *<)?' | tr -d '\001-\011\013-\037\177' > "$d/TC"; f=$d/TC
+      fi
+      [ "$bi" = 0 ] || { sed -E "s~$BI~~" "$f" > "$d/B" && f=$d/B; }
+      grep -aqF -e '$' -e '`' "$f" && return 0
+      grep -aqE '[{][^{}]*,[^{}]*[}]' "$f" && return 0
+      grep -aqE '[{][^{}]*[.][.][^{}]*[}]' "$f" && return 0
+      grep -aqF -e eval -e xargs -e base64 -e xxd -e printf -e sh -e perl -e ruby -e node -e php -e python -e osascript "$f" || continue
+      r=$f; [ $st = 0 ] || [ "$pf" = T ] || ! grep -aqF -e ">" -e "<" -e "|" "$f" || { if [ "$f" -ef "$d/U" ]; then r=$d/RU; else sed -E "$RX" "$f" > "$d/R" && r=$d/R; fi; }
+      grep -aqE -e '(^|[^a-z0-9_.-])(eval|xargs|base64|xxd|printf)([^a-z0-9_.-]|$)' -e "[|][ ]*([^ ;&|()<>]*/)?$IP([^a-z0-9_.-]|\$)" -e "(^|[^a-z0-9_.-])$IP( +-| *<)" "$r" && return 0
+    done
+    # the interpreter tests again on U (a TAB and a joined \<LF> are both \001), only when a \001 sits between two letters and only for what TC cannot see: a \001 in the gap
+    # after a pipe or before an option or a <, with \001 optional inside every name (the plain-space forms and \001 inside a name are TC's)
+    if grep -aqE "[a-z0-9]$Z+[a-z0-9]" "$d/U" && grep -aqF -e sh -e perl -e ruby -e node -e php -e python -e osascript "$d/T"; then
+      local I
+      I=$(printf 'sh\nbash\nzsh\ndash\nksh\npython\nperl\nruby\nnode\nphp\nosascript\n' | lwj "s/h$Z\\*o$Z\\*n\$/&[0-9.$Z]*/")
+      grep -aqE -e "[|][ ]*$Z[ $Z]*([^ ;&|()<>]*/)?($I)([^a-z0-9_.-]|\$)" -e "(^|[^a-z0-9_.-])($I)[ ]*$Z[ $Z]*[-<]" "$u" && return 0
+    fi
   done
-  # the interpreter tests again on U (a TAB and a joined \<LF> are both \001), only when a \001 sits between two letters and only for what TC cannot see: a \001 in the gap
-  # after a pipe or before an option or a <, with \001 optional inside every name (the plain-space forms and \001 inside a name are TC's)
-  if grep -aqE "[a-z0-9]$Z+[a-z0-9]" "$d/U" && grep -aqF -e sh -e perl -e ruby -e node -e php -e python -e osascript "$d/T"; then
-    local I
-    I=$(printf 'sh\nbash\nzsh\ndash\nksh\npython\nperl\nruby\nnode\nphp\nosascript\n' | lwj "s/h$Z\\*o$Z\\*n\$/&[0-9.$Z]*/")
-    grep -aqE -e "[|][ ]*$Z[ $Z]*([^ ;&|()<>]*/)?($I)([^a-z0-9_.-]|\$)" -e "(^|[^a-z0-9_.-])($I)[ ]*$Z[ $Z]*[-<]" "$d/U" && return 0
-  fi
   return 1
 }
 bashcheck() {

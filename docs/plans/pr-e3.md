@@ -166,3 +166,5 @@ Every error in the arm fails open (toward allow), as the rest of `bashcheck` doe
 - RISK: the ask is advisory under Supercharger autopilot and possibly auto/bypass modes (U38).
 
 Accepted residuals (owner, 2026-12-15): builders outside the set are not asked: env, command, exec, sudo, nohup or timeout before an interpreter; the awk shell-out function; source; parallel.
+
+Follow-up: docs/plans/ask-arm-gaps.md (redirect, `|&` and group gaps G1-G3).
