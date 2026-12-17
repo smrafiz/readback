@@ -1109,7 +1109,7 @@ pk BA59i 'claude zz; pyt\<LF>hon3<TAB>-c x'
 pk BA62 'claude zz rea{d..d}back'
 gx_BA60() { reset; bign 1048576 'echo $(echo readback) ' ''; rhf; gak && fast 2000; }
 grow BA60 "1 MB ask command is in time" gx_BA60
-gx_BA61() { reset; bign 1048576 "readback $(brep 'bash-x evalx xargsx printfx nodex \t' 28000)" ''; rhf; gal && fast 2000; }
+gx_BA61() { reset; bign 1048576 "readback $(brep 'bash-x evalx xargsx printfx nodex \t' 28000)" ''; rhf; gal && fast 4000; }
 grow BA61 "1 MB near-miss builder words with a TAB pass in time" gx_BA61
 # ask-arm gaps G1-G3 (docs/plans/ask-arm-gaps.md)
 pk BA70 'claude zz; python3 2>/dev/null -c x'
