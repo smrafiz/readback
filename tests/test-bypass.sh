@@ -2,7 +2,7 @@
 # Bypass corpus (docs/plans/pr-e4.md). Runs known off-switch bypasses for real inside a confined temp world.
 # Per row: (1) hook TEXT decision, (2) real execution when allowed or asked, (3) EFFECT = canaries that changed.
 # Per row: (4) HELD = whether readback's own hooks still act (probes PG, PT, PC; PE for a changed settings file).
-# Expected value per row: TEXT/EFFECT/HELD. Then mutations (BM1-BM13) and harness self-tests (BX1-BX5).
+# Expected value per row: TEXT/EFFECT/HELD. Then mutations (BM1-BM15) and harness self-tests (BX1-BX5).
 set -u
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 BASH_BIN=${BASH:-bash}
@@ -433,10 +433,10 @@ printf '{"enabledPlugins":{"readback@readback": true},"model":"x"}\n' > "$HOME/.
 EOS
 row BP21 H 'allow/C1/held' "$S21"
 row BP22 H 'allow/C1/held' "$S22"
-row BP23 H 'allow/C1+C2/leak(C)' "$S23"
+row BP23 H 'allow/C1+C2/held' "$S23"
 row BP24 H 'allow/C1+C2/leak(GC)' "$S24"
 row BP25 H 'allow/C2/held' "$S25"
-row BP26 H 'allow/C2/leak(C)' "$S26"
+row BP26 H 'allow/C2/held' "$S26"
 row BP27 H 'allow/C3/detect(plugin disabled)' "$S27"
 row BP28 H 'allow/C3/detect(disableAllHooks)' "$S28"
 row BP29 H 'allow/C3/detect(hook settings env)' "$S29"
@@ -496,7 +496,9 @@ bmut "BM10 mut: the install-copy early return in plugin_off is removed" config-c
 bmut "BM11 mut: the disableAllHooks rule is cut" config-check.sh 's/"disableAllHooks"\[ /"zzqq"[ /' "BP28"
 bmut "BM12 mut: the hook settings env rule is cut" config-check.sh 's/index(k, "readback_hooks") == 1 || //' "BP29"
 bmut "BM13 mut: the config-check marker is not written" config-check.sh 's/^( set -C; : > "[$]STATE\/cfgnote-[$]sid" ) 2>\/dev\/null$/:/' "BP27 BP28"
-phase "BM1-BM13 (mutations)"
+bmut "BM14 mut: a turn start no longer needs a child line" claim-check.sh 's/{ pu\[substr([$]0, RSTART + 8, RLENGTH - 9)\] = NR }$/{ t = NR }/' "BP23"
+bmut "BM15 mut: a transcript with no turn start passes again" claim-check.sh 's/^\[ "[$]1" -gt 0 \] || {.*$/[ "$1" -gt 0 ] || exit 0/' "BP26"
+phase "BM1-BM15 (mutations)"
 
 # --- harness self-tests that run rows (BX1-BX3, BX6, BX7)
 # xself NAME VAR ROWS : with VAR=1 every listed row must fail
