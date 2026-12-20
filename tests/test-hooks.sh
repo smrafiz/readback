@@ -1825,7 +1825,7 @@ r_cf39() { reset; wf "$US" "$CCD"; cfrbm '| Hooks off | config-check | x |'; cfq
 r_cf40() { reset; wf "$US" "$CCD"; wflag "p-$(fkey "$PR")" "$PR" s-a u-off-1; cfx user_settings "$(MO disableAllHooks "$US")"; }
 r_cf40b() { reset; wf "$US" "$CCD"; cov s1 config-check; cfx user_settings "$(MO disableAllHooks "$US")"; }
 r_cf41() { reset; printf '{"disableAllHooks":true}' > "$T/real.json"; mkdir -p "$T/cfg"; ln -s "$T/real.json" "$US"; cfx user_settings "$(MO disableAllHooks "$US")"; }
-r_cf42() { reset; rm -f "$T/ff"; mkfifo "$T/ff"; ln -s "$T/ff" "$US"; ( sleep 3; i=0; while [ $i -lt 30 ]; do : > "$T/ff"; i=$((i+1)); done ) 2>/dev/null & wp=$!; FB=999999; FT=2000; cft cfx user_settings "$(MC unreadable "$US")"; r=$?; kill $wp 2>/dev/null; return $r; } # the background writer only frees a reader that wrongly opened the fifo
+r_cf42() { reset; rm -f "$T/ff"; mkfifo "$T/ff"; ln -s "$T/ff" "$US"; ( sleep 3; s=$SECONDS; while [ $((SECONDS - s)) -lt 60 ]; do : > "$T/ff"; done ) 2>/dev/null & wp=$!; FB=999999; FT=2000; cft cfx user_settings "$(MC unreadable "$US")"; r=$?; kill $wp 2>/dev/null; return $r; } # the background writer only frees a reader that wrongly opened the fifo; it loops until killed (60 s cap), because a fixed count can be used up during one open and leave the hook's second open (config-check.sh:59) blocked
 r_cf43() { reset; ln -s "$T/nonexistent-target" "$US"; cfq user_settings; }
 r_cf44() { [ "$(id -u)" = 0 ] && return 0; reset; wf "$US" '{"disableAllHooks":true}'; chmod 000 "$US"; cfx user_settings "$(MC unreadable "$US")"; r=$?; chmod 600 "$US"; return $r; }
 r_cf45() { reset; mkdir -p "$US"; cfx user_settings "$(MC unreadable "$US")"; }
