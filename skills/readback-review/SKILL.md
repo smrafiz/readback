@@ -32,8 +32,12 @@ Per finding: Severity (MUST: security hole, data loss, hang, regression,
 broken behaviour | SHOULD: real, not blocking | CONSIDER: optional |
 Pre-existing: real, but not introduced by this diff),
 Location (file:line), Reproduction (a command or failing test, observed vs expected;
-MANUAL numbered steps naming the environment only for UI or timing bugs).
+MANUAL numbered steps naming the environment only for UI or timing bugs),
+Confidence (0.0-1.0). Never drop a MUST or SHOULD for low confidence; the
+orchestrator runs every reproduction. List a CONSIDER under 0.8 on one line only.
 No reproduction means CONSIDER at most. Zero findings is a valid result; do not pad.
+Keep the report under 60 lines; never cut a MUST or SHOULD to fit. This brief is
+complete on its own: apply it even if your own instructions omit the project rules.
 End with: MUST n, SHOULD n, CONSIDER n, Pre-existing n.
 ```
 
