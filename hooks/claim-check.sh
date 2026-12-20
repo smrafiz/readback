@@ -20,7 +20,9 @@ gw=$(printf '%s\n' "$RB_GT" | awk '{ print $1 }')
 # shortcut: 20 candidates, raise if real transcripts hit it
 ai=$(tail -c 4194304 "$tp" 2>/dev/null | GW=$gw awk '
   BEGIN { n = split(ENVIRON["GW"], gw, "\n") }
-  /"type":"user"/ && !/"tool_result"/ && !/"isMeta":true/ { t=NR }
+  /"type":"user"/ && !/"tool_result"/ && !/"isMeta":true/ && !/"type":"assistant"/ && match($0, /"uuid":"[A-Za-z0-9-]+"/) && RLENGTH <= 73 && !(substr($0, RSTART + 8, RLENGTH - 9) in seen) { pu[substr($0, RSTART + 8, RLENGTH - 9)] = NR }
+  match($0, /"uuid":"[A-Za-z0-9-]+"/) && RLENGTH <= 73 { seen[substr($0, RSTART + 8, RLENGTH - 9)] = NR }
+  substr($0, 1, 15) == "{\"parentUuid\":\"" { p = substr($0, 16); p = substr(p, 1, index(p, "\"") - 1); if ((p in pu) && pu[p] < NR && pu[p] > t) t = pu[p] }
   /"type":"tool_use"/ && /"name":"(Edit|Write|MultiEdit|NotebookEdit)"/ { e=NR; c=0 }
   /"type":"tool_use"/ && /"name":"Bash"/ {
     b=NR
@@ -39,6 +41,7 @@ ai=$(tail -c 4194304 "$tp" 2>/dev/null | GW=$gw awk '
         for (k = c; k > c - 20 && k > 0; k--) print cid[k % 20] "|" ((cid[k % 20] in rc) ? rc[cid[k % 20]] : "") "|" cc[k % 20] }')
 set -- $(printf '%s\n' "$ai" | head -1)
 [ $# -eq 3 ] || exit 0
+[ "$1" -gt 0 ] || { printf '%s\n' '{"decision":"block","reason":"readback cannot check this claim: the session transcript holds no turn start (emptied, or one turn over 4 MB). Tell the person."}'; exit 0; }
 [ "$2" -gt "$1" ] || exit 0
 if [ "$3" -le "$2" ]; then w="no command ran after the last edit"
 else

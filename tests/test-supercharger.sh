@@ -66,9 +66,9 @@ r_empty() {
 # r_claim: claim-evidence-gate not covered, claim-check still blocks (an edit, no command, a done claim)
 r_claim() {
   rm -rf "$H/.claude/readback-covers"; sc_settings test-integrity-guard; writer sess-1
-  printf '%s\n%s\n' '{"type":"user","message":{"role":"user","content":"fix"}}' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Edit","input":{"file_path":"/p/a"}}]}}' > "$T/t.jsonl"
+  printf '%s\n%s\n' '{"parentUuid":"p0","type":"user","message":{"role":"user","content":"fix"},"uuid":"u0"}' '{"parentUuid":"u0","type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Edit","input":{"file_path":"/p/a"}}]}}' > "$T/t.jsonl"
   rh claim-check "$(printf '{"session_id":"sess-1","transcript_path":"%s","last_assistant_message":"Done, tests pass."}' "$T/t.jsonl")"
-  [ "${OUT#*\"decision\":\"block\"}" != "$OUT" ]
+  [ "${OUT#*\"decision\":\"block\"}" != "$OUT" ] && [ "${OUT#*no command ran after the last edit}" != "$OUT" ]
 }
 # r_cov2: claim-evidence-gate covered: claim-check quiet
 r_cov2() {
