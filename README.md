@@ -127,7 +127,7 @@ More questions: [docs/faq.md](docs/faq.md).
 | [Install](docs/install.md) | Plugin or `install.sh`, other agents |
 | [Reference](docs/reference.md) | File map and the nine skills |
 | [Replay](docs/replay.md) | Measure readback on your own bugs |
-| [Enforcement](docs/enforcement.md) | Rulesets, CODEOWNERS, deny rules |
+| [Enforcement](docs/enforcement.md) | Rulesets, CODEOWNERS, deny rules, hardening (tier H), known leaks |
 | [FAQ](docs/faq.md) | All questions |
 | [WORKFLOW.md](WORKFLOW.md) | The full workflow and evidence |
 
