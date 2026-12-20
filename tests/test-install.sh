@@ -39,6 +39,8 @@ check "rule: loop breaker" grep -q "Two failed attempts at the same gate" "$ROOT
 check "probes: test-integrity list" grep -q "^Test-integrity probe list" "$ROOT/skills/readback-review/PROBES.md"
 check "tier: test-integrity selector" grep -q "test-integrity: step 6 applies, or an existing test file loses lines" "$ROOT/skills/readback-tier/SKILL.md"
 check "brief: request and callers lines" sh -c "grep -q '^Request: ' '$ROOT/skills/readback-review/SKILL.md' && grep -q '^Callers outside the diff: ' '$ROOT/skills/readback-review/SKILL.md'"
+check "brief: confidence never drops MUST/SHOULD" sh -c "grep -q 'Never drop a MUST or SHOULD for low confidence' '$ROOT/skills/readback-review/SKILL.md' && grep -q 'Never drop a MUST or SHOULD for low confidence' '$ROOT/templates/reviewer-brief.md'"
+check "brief: cap never cuts MUST/SHOULD" sh -c "grep -q 'never cut a MUST or SHOULD to fit' '$ROOT/skills/readback-review/SKILL.md' && grep -q 'never cut a MUST or SHOULD to fit' '$ROOT/templates/reviewer-brief.md'"
 check "triage: PR summary" grep -q "^## PR summary" "$ROOT/skills/readback-triage/SKILL.md"
 check "plan: saved to a file" grep -q "Save the plan to a file" "$ROOT/skills/readback-plan/SKILL.md"
 check "init skill: never overwrite" grep -q "never overwrite" "$ROOT/skills/readback-init/SKILL.md"
