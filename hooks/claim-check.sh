@@ -24,6 +24,7 @@ trap 'rm -rf "$d"' EXIT
 # one read of the window; grep lists every "uuid" key on every line (linear), so a nested one cannot hide a line's own uuid
 tail -c 4194304 "$tp" > "$d/w" 2>/dev/null || { printf '%s\n' "$CX"; exit 0; }
 grep -aon '"uuid":"[A-Za-z0-9-]\{1,64\}"' "$d/w" > "$d/g" 2>/dev/null; [ $? -le 1 ] || { printf '%s\n' "$CX"; exit 0; }
+[ -f "$d/g" ] || { printf '%s\n' "$CX"; exit 0; } # a failed > "$d/g" returns 1 like a grep with no match
 ai=$(GW=$gw UG=$d/g awk '
   BEGIN { n = split(ENVIRON["GW"], gw, "\n")
     while ((getline l < ENVIRON["UG"]) > 0) { k = index(l, ":"); u = substr(l, k + 9, length(l) - k - 9); if (!(u in fu)) fu[u] = substr(l, 1, k - 1) + 0 } }
