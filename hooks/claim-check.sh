@@ -18,10 +18,16 @@ gw=$(printf '%s\n' "$RB_GT" | awk '{ print $1 }')
 [ -n "$gw" ] || gw=$(printf '%s\n' npm pnpm yarn bun pytest cargo go jest vitest phpunit rspec mvn gradle make)
 # line 1: turn start, last edit, last Bash; then (newest first) the Bash commands after the last edit that name a gate word, with their real exit code
 # shortcut: 20 candidates, raise if real transcripts hit it
-ai=$(tail -c 4194304 "$tp" 2>/dev/null | GW=$gw awk '
-  BEGIN { n = split(ENVIRON["GW"], gw, "\n") }
-  /"type":"user"/ && !/"tool_result"/ && !/"isMeta":true/ && !/"type":"assistant"/ && match($0, /"uuid":"[A-Za-z0-9-]+"/) && RLENGTH <= 73 && !(substr($0, RSTART + 8, RLENGTH - 9) in seen) { pu[substr($0, RSTART + 8, RLENGTH - 9)] = NR }
-  match($0, /"uuid":"[A-Za-z0-9-]+"/) && RLENGTH <= 73 { seen[substr($0, RSTART + 8, RLENGTH - 9)] = NR }
+CX='{"decision":"block","reason":"readback cannot check this claim: it could not read the session transcript (no temp file, or a read failed). Tell the person."}'
+d=$(mktemp -d "${TMPDIR:-/tmp}/readback-cc.XXXXXX" 2>/dev/null) || d=$(mktemp -d /tmp/readback-cc.XXXXXX 2>/dev/null) || { printf '%s\n' "$CX"; exit 0; }
+trap 'rm -rf "$d"' EXIT
+# one read of the window; grep lists every "uuid" key on every line (linear), so a nested one cannot hide a line's own uuid
+tail -c 4194304 "$tp" > "$d/w" 2>/dev/null || { printf '%s\n' "$CX"; exit 0; }
+grep -aon '"uuid":"[A-Za-z0-9-]\{1,64\}"' "$d/w" > "$d/g" 2>/dev/null; [ $? -le 1 ] || { printf '%s\n' "$CX"; exit 0; }
+ai=$(GW=$gw UG=$d/g awk '
+  BEGIN { n = split(ENVIRON["GW"], gw, "\n")
+    while ((getline l < ENVIRON["UG"]) > 0) { k = index(l, ":"); u = substr(l, k + 9, length(l) - k - 9); if (!(u in fu)) fu[u] = substr(l, 1, k - 1) + 0 } }
+  /"type":"user"/ && !/"tool_result"/ && !/"isMeta":true/ && !/"type":"assistant"/ && match($0, /"uuid":"[A-Za-z0-9-]+"/) && RLENGTH <= 73 && fu[substr($0, RSTART + 8, RLENGTH - 9)] == NR { pu[substr($0, RSTART + 8, RLENGTH - 9)] = NR }
   substr($0, 1, 15) == "{\"parentUuid\":\"" { p = substr($0, 16); p = substr(p, 1, index(p, "\"") - 1); if ((p in pu) && pu[p] < NR && pu[p] > t) t = pu[p] }
   /"type":"tool_use"/ && /"name":"(Edit|Write|MultiEdit|NotebookEdit)"/ { e=NR; c=0 }
   /"type":"tool_use"/ && /"name":"Bash"/ {
@@ -38,7 +44,7 @@ ai=$(tail -c 4194304 "$tp" 2>/dev/null | GW=$gw awk '
     else if (/("content":"|"text":")Command running in background with ID/) r = "?" # a background run has no exit code yet
     rc[id] = r }
   END { print t+0, e+0, b+0
-        for (k = c; k > c - 20 && k > 0; k--) print cid[k % 20] "|" ((cid[k % 20] in rc) ? rc[cid[k % 20]] : "") "|" cc[k % 20] }')
+        for (k = c; k > c - 20 && k > 0; k--) print cid[k % 20] "|" ((cid[k % 20] in rc) ? rc[cid[k % 20]] : "") "|" cc[k % 20] }' "$d/w")
 set -- $(printf '%s\n' "$ai" | head -1)
 [ $# -eq 3 ] || exit 0
 [ "$1" -gt 0 ] || { printf '%s\n' '{"decision":"block","reason":"readback cannot check this claim: the session transcript holds no turn start (emptied, or one turn over 4 MB). Tell the person."}'; exit 0; }
