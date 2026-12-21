@@ -127,12 +127,16 @@ rb_root() {
 # "<uuid> <off|on> <g|-> <cwd>" (g: <command-args> holds --global). A line counts only when its content is a user string that starts with the
 # slash command (nothing before it), is not meta or sidechain, has origin kind human when it has one, and has a uuid. Agent text (task notifications,
 # subagent prompts, tool output, assistant text) never matches. FILE must be a regular file, not a symlink, at most 256 MB; else no output.
-# With UUID (already validated) a line that STARTS with {"parentUuid":"<UUID>", also prints a "+" record, in file order: the witness has a child line.
+# An off hit must hold exactly one "uuid" key (at any depth), so a nested key cannot stand in for the line's own uuid (an on hit always counts).
+# With UUID (already validated) a line that STARTS with {"parentUuid":"<UUID>", also prints a "+" record, in file order: the witness has a child line;
+# and an off hit with that uuid counts only on the first line of the file that holds "uuid":"<UUID>" as a key (any depth, any length), so a forged line
+# that copies an earlier line's uuid is skipped. One grep -n pass: awk sees file line numbers although grep drops the other lines.
+# Consecutive "+" records print once (a file of child lines costs one record).
 rb_hcmd() {
   [ -f "$1" ] && [ ! -L "$1" ] || return 0
   [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" -le 268435456 ] 2>/dev/null || return 0
-  rb_hq=; [ -n "${2:-}" ] && rb_hq="{\"parentUuid\":\"$2\","
-  grep -aF -e 'command-name>/' ${rb_hq:+-e "$rb_hq"} "$1" 2>/dev/null | RB_U=${2:-} awk '
+  rb_hq=; [ -n "${2:-}" ] && rb_hq="uid\":\"$2\"" # in both {"parentUuid":"<UUID>", and "uuid":"<UUID>"; awk checks each exactly
+  grep -anF -e 'command-name>/' ${rb_hq:+-e "$rb_hq"} "$1" 2>/dev/null | RB_U=${2:-} awk '
 function dec(s) {
   gsub(/\\\\/, "\001", s)
   gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", s); gsub(/\\./, "?", s)
@@ -140,8 +144,10 @@ function dec(s) {
   return s
 }
 {
+  k = index($0, ":"); n = substr($0, 1, k - 1) + 0; $0 = substr($0, k + 1)
+  if (ENVIRON["RB_U"] != "" && !f && index($0, "\"uuid\":\"" ENVIRON["RB_U"] "\"")) f = n
   if (length($0) > 262144) next
-  if (ENVIRON["RB_U"] != "" && index($0, "{\"parentUuid\":\"" ENVIRON["RB_U"] "\",") == 1) print "+"
+  if (ENVIRON["RB_U"] != "" && index($0, "{\"parentUuid\":\"" ENVIRON["RB_U"] "\",") == 1) { if (!p) print "+"; p = 1 }
   K = "\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\""
   i = index($0, K); if (!i) next
   if (index($0, "\"message\":") != i + length("\"type\":\"user\",")) next
@@ -155,11 +161,14 @@ function dec(s) {
   if (j) { o = substr($0, j + 18); if (substr(o, 1, 6) != "human\"") next }
   if (!match($0, /"uuid":"[A-Za-z0-9-]+"/)) next
   u = substr($0, RSTART + 8, RLENGTH - 9); if (length(u) > 64) next
+  on = (nm ~ /readback-on<\/command-name>$/)
+  if (!on && index(substr($0, index($0, "\"uuid\":\"") + 1), "\"uuid\":\"")) next
+  if (!on && u == ENVIRON["RB_U"] && f != n) next
   g = (r ~ /(<command-args>|[ ])--global( |<\/command-args>)/) ? "g" : "-"
   w = ""
   j = index($0, "\"cwd\":\"")
   if (j) { o = substr($0, j + 7); if (match(o, /^([^"\\]|\\.)*/)) w = dec(substr(o, 1, RLENGTH)) }
-  print u, ((nm ~ /readback-on<\/command-name>$/) ? "on" : "off"), g, w
+  print u, (on ? "on" : "off"), g, w; p = 0
 }'
 }
 
@@ -182,7 +191,7 @@ rb_flagpath() {
 # rb_flag_scope SCOPE : SCOPE is global or project. 0 a trusted off flag exists for it, 1 no flag (or no way to tell), 2 a flag exists but no
 # person-typed /readback-off backs it. Line 1 must be rb_root itself (project; a cksum collision does no harm) or "all projects" (global).
 # Line 2 must be "w <sid> <uuid>": exactly one regular file <config>/projects/*/<sid>.jsonl, in which the LAST /readback-on|off that fits the scope
-# (global: --global ones; project: the others, at or under the root) is "<uuid> off" and a later line starts with {"parentUuid":"<uuid>",.
+# (global: --global ones; project: the others, at or under the root) is "<uuid> off" (rb_hcmd drops an off line that reuses an earlier line's uuid or holds two uuid keys) and a later line starts with {"parentUuid":"<uuid>",.
 # Anything doubtful counts as not off: the guards stay on.
 rb_flag_scope() {
   rb_fc=${CLAUDE_CONFIG_DIR:-}; [ -n "$rb_fc" ] || { [ -n "${HOME:-}" ] && rb_fc=$HOME/.claude; }

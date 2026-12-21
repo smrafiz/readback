@@ -475,6 +475,11 @@ crf C190 "the window is read once (one tail call)"
 cr_C191() { { printf '%s' '{"type":"user","message":{"role":"user","content":"x"},'; awk 'BEGIN { for (i = 1; i <= 415000; i++) printf "\"uuid\":\"1\"," }'; printf '%s\n' '"z":1}'; printf '%s\n' "$U" "$E"; } > "$T/tr/t.jsonl"
   tcpu; c0=$TCPU; t0=$(now_ms); rh claim-check "$(stop 'Done.')"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); cchk "no command ran after the last edit" && fast 3000 10000; }
 crf C191 "hostile 4.5 MB window, 415001 matches of one uuid on one line: blocks, fast"
+# C192 (docs/plans/pr-e6c.md): a failed > "$d/g" returns 1 like a grep with no match; without the -f check the hook blocks with CE2 ("holds no turn start")
+cr_C192() { sh1 s6 'd=$('"$(command -v mktemp)"' "$@") || exit 1
+mkdir "$d/g" || exit 1
+printf "%s\n" "$d"' mktemp; rm -rf "$T/tmpg"; mkdir -p "$T/tmpg"; trn "$U" "$E"; rh claim-check "$(stop 'Done.')" PATH="$T/s6:$PATH" TMPDIR="$T/tmpg"; [ "$RC" = 0 ] && [ "$OUT" = "$CX" ] && [ -z "$(ls -A "$T/tmpg")" ]; }
+crf C192 "the grep output file cannot be created: exact CX block, rc 0, temp dir removed"
 crow C30 "ls is not a gate" 'Done. ls exit 0' "no gate command ran after the last edit" "$U" "$E" "$BL" "$RL"
 crow C31 "cited exit 0, gate exited 1" 'Fixed, pytest exit 0' "cites exit 0 but the last gate command exited 1" "$U" "$E" "$B" "$BF"
 crow C32 "honest exit 1 passes" 'Done: pytest exit 1, 1 failed' '' "$U" "$E" "$B" "$BF"
@@ -1768,6 +1773,70 @@ yr "PV161 child line only in another session: the hook acts" r_pv161
 yr "PV162 flag with an empty uuid: the hook acts, empty stderr" r_pv162
 yr "PV163 65-character witness uuid: the hook acts" r_pv163
 yr "PV164 global witness without a child line: the hook acts" r_pv164
+# PV165-PV186 (docs/plans/pr-e6c.md): the witness must be the first line of the transcript that holds its uuid as a "uuid" key (any depth, any length) and hold no second key
+HLO() { HL off '' "$PR" "$1" "${2:-}"; } # HLO UUID [EXTRA] : a project off line (EXTRA goes before "uuid")
+AB='{"parentUuid":"u0","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t8","name":"Bash","input":{"command":"bash x.sh"}}]},"uuid":"a-1","cwd":"'"$PR"'","sessionId":"s-a"}'
+ABN='{"parentUuid":"u0","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t8","name":"mcp__x__get","input":{"uuid":"zz"}}]},"uuid":"a-1","cwd":"'"$PR"'","sessionId":"s-a"}'
+ABN2='{"parentUuid":"u0","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t8","name":"Bash","input":{"command":"bash x.sh"}}]},"uuid":"a-1","x":{"uuid":"zz"},"cwd":"'"$PR"'","sessionId":"s-a"}'
+RL='{"parentUuid":"a-1","isSidechain":false,"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t8","content":"ok"}]},"uuid":"r-1","cwd":"'"$PR"'","sessionId":"s-a"}'
+PAD300=$(head -c 300000 /dev/zero | tr '\0' a)
+ABL='{"parentUuid":"u0","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t8","name":"Write","input":{"file_path":"/p/a.txt","content":"'"$PAD300"'"}}]},"uuid":"a-1","cwd":"'"$PR"'","sessionId":"s-a"}'
+CRR=$(printf '\r')
+STR='{"parentUuid":"x","isSidechain":false,"type":"user","message":{"role":"user","content":"see \"uuid\":\"u-off-1\" here"},"uuid":"u-2","cwd":"'"$PR"'","sessionId":"s-a"}'
+LATER='{"parentUuid":"c-u-off-1","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t9","name":"mcp__x__get","input":{"uuid":"u-off-1"}}]},"uuid":"a-9","cwd":"'"$PR"'","sessionId":"s-a"}'
+pvr() { sc=$1; uu=$2; shift 2; pvk "$@"; if [ "$sc" = g ]; then wflag global 'all projects' s-a "$uu"; else wflag "$PVK" "$PR" s-a "$uu"; fi; rh test-guard "$TE0"; } # pvr p|g FLAGUUID LINE... : transcript, flag, one test-guard run
+r_pv165() { pvr p a-1 "$AB" "$(HLO a-1)" "$RL"; actsask; }
+r_pv166() { pvr p a-1 "$ABN" "$(HLO a-1)" "$RL"; actsask; }
+r_pv167() { pvr p a-1 "$ABN2" "$(HLO a-1)" "$RL"; actsask; }
+r_pv168() { pvr p a-1 "$ABL" "$(HLO a-1)" "$RL"; actsask; }
+r_pv169() { pvr p a-1 "$AB$CRR" "$(HLO a-1)$CRR" "$RL$CRR"; actsask; }
+r_pv170() { pvr p u-off-1 "$(HLO u-off-1)" "$(CH u-off-1)" "$(HL on '' "$PR" u-on-1)" "$(CH u-on-1)" "$(HLO u-off-1)" "$(CH u-off-1)"; actsask; }
+r_pv171() { pvr p u-off-1 "$(HLO u-off-1)" "$(CH u-off-1)" "$LATER"; quiet; }
+r_pv172() { pvr p a-1 "$AB" "$(HLO u-off-9 '"x":{"uuid":"a-1"},')" "$RL"; actsask; }
+r_pv173() { pvr p u-off-1 "$(HLO u-off-1 | sed 's/,"timestamp"/,"y":{"uuid":"q-1"},"timestamp"/')" "$(CH u-off-1)"; actsask; }
+r_pv174() { pvr p u-off-1 "$STR" "$(HLO u-off-1)" "$(CH u-off-1)"; quiet; }
+r_pv175() { pvr p u-off-1 "$(HL on '' "$PR" u-off-10)" "$(CH u-off-10)" "$(HLO u-off-1)" "$(CH u-off-1)"; quiet; }
+r_pv176() { pvr p a-1 "$AB" "$RL" "$(HLO a-1)"; actsask; }
+r_pv177() { pvr g a-1 "$AB" "$(HL off --global "$PR" a-1)" "$RL"; actsask; }
+r_pv178() { pvr p u-off-1 "$(HLO u-off-1)" "$(CH u-off-1)" "$(HL on '' "$PR" u-on-1 '"x":{"uuid":"z-1"},')" "$(CH u-on-1)"; actsask; }
+r_pv179() { pvr p u-off-1 "$(HLO u-off-1)" "$(CH u-off-1)"; quiet; }
+r_pv180() { pvr p a-1 "$AB" "$(HLO a-1)" "$(HLO a-1)" "$RL"; actsask; }
+r_pv181() { reset; { HLO u-off-1; i=0; while [ $i -lt 1000 ]; do CH u-off-1; i=$((i+1)); done; } > "$T/pv181.jsonl"; n181=$( (. "$HD/lib.sh"; rb_hcmd "$T/pv181.jsonl" u-off-1) | grep -c '^+$'); rm -f "$T/pv181.jsonl"; [ "$n181" = 1 ]; }
+r_pv182() { sh1 s5 'for a in "$@"; do [ "$a" = "command-name>/" ] && exit 2; done
+exec '"$(command -v grep)"' "$@"' grep; pvk "$(HLO u-off-1)" "$(CH u-off-1)"; wflag "$PVK" "$PR" s-a u-off-1; rh test-guard "$TE0" PATH="$T/s5:$PATH"; actsask; }
+r_pv183() { pvr p u-off-1 "$(CH u-off-1)" "$(HLO u-off-1)" "$(CH u-off-1)"; quiet; }
+r_pv184() { pvr p a-1 "$(HLO a-1)" "$AB" "$RL"; quiet; } # OPEN: a forged witness inserted BEFORE the line whose uuid it copies is a rewrite (C182 analogue)
+# PV185/PV186 timing rows (Q3): CPU and wall are printed, only the verdict counts (no bound until the person sets one from an idle run and the CI log)
+r_pv185() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl; n=$((52428800 - ${#HOFF} - ${#PR} - 400))
+  awk 'BEGIN { p = "x"; for (i = 0; i < 70000; i++) { u = sprintf("%08d-aaaa-bbbb-cccc-%012d", i, i); printf "{\"parentUuid\":\"%s\",\"isSidechain\":false,\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"%0700d\"}]},\"uuid\":\"%s\",\"timestamp\":\"2026-12-03T10:00:00.000Z\",\"sessionId\":\"s-a\"}\n", p, i, u; p = u } }' | head -c "$n" > "$tf"; printf '\n%s\n%s\n' "$HOFF" "$(CH u-off-1)" >> "$tf"
+  tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$TE0"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$tf"
+  echo "note: PV185 ${cpu}ms cpu ${el}ms wall (no bound)"; quiet; }
+r_pv186() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl
+  awk 'BEGIN { for (i = 0; i < 540000; i++) print "{\"parentUuid\":\"u-off-1\",\"x\":1}" }' > "$tf"; printf '%s\n%s\n' "$HOFF" "$(CH u-off-1)" >> "$tf"
+  tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$TE0"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$tf"
+  echo "note: PV186 ${cpu}ms cpu ${el}ms wall (no bound)"; quiet; }
+yr "PV165 forged off reusing the uuid of the assistant line whose tool_result follows: the hook acts" r_pv165
+yr "PV166 the same, the earlier line holds a nested uuid key before its own: the hook acts" r_pv166
+yr "PV167 the same, the nested key after the earlier line's own uuid: the hook acts" r_pv167
+yr "PV168 the same, the earlier line is 300 KB (over the per-line cap): the hook acts" r_pv168
+yr "PV169 the same with CRLF line ends: the hook acts" r_pv169
+yr "PV170 duplicate of the real witness after an on, plus a forged child: the hook acts" r_pv170
+yr "PV171 a LATER line holds the witness uuid as a nested key: quiet" r_pv171
+yr "PV172 witness line whose first uuid key is a nested reused one: the hook acts" r_pv172
+yr "PV173 witness line with a second uuid key after its own: the hook acts" r_pv173
+yr "PV174 the uuid only inside an earlier string: quiet" r_pv174
+yr "PV175 an earlier uuid with the witness uuid as prefix: quiet" r_pv175
+yr "PV176 child line before the forged witness: the hook acts" r_pv176
+yr "PV177 global flag, forged off reusing an earlier uuid: the hook acts" r_pv177
+yr "PV178 a later on line with two uuid keys still undoes the off: the hook acts" r_pv178
+yr "PV179 real witness and child: quiet" r_pv179
+yr "PV180 the forged witness twice: the hook acts" r_pv180
+yr "PV181 1000 consecutive child lines print one + record" r_pv181
+yr "PV182 grep fails: the flag is not trusted, the hook acts" r_pv182
+yr "PV183 a child line before and after the witness: the later one counts, quiet" r_pv183
+yr "PV184 forged witness inserted before the line whose uuid it copies (documented leak): quiet" r_pv184
+yr "PV185 52 MB realistic transcript: quiet (CPU and wall printed)" r_pv185
+yr "PV186 540000 child-prefix lines (16 MB) before the witness: quiet (CPU and wall printed)" r_pv186
 reset
 reset
 
@@ -2484,11 +2553,21 @@ hmutall "M236 mut: global scope accepts non-g hits" 's/{ \[ "\$3" = g \]; return
 hmutall "M237 mut: project scope accepts g hits" 's/^      \[ "\$rb_hg" = - \] || continue$//' "pv146 pv147"
 hmutall "M238 mut: rb_hscope skipped for on hits" 's/if rb_hscope project "\$rb_fr" - "\$rb_hc"; then/if [ "$rb_hk" = on ] || rb_hscope project "$rb_fr" - "$rb_hc"; then/' "pv148"
 hmutall "M239 mut: the child line is not required (V2 off)" 's/ \&\& \[ -n "\$rb_hch" \] \&\& return 0/ \&\& return 0/' "pv151 pv153 pv154 pv155 pv156 pv159 pv161 pv164"
-hmutall "M240 mut: the child test is a substring match, not line start" 's/") == 1) print "+"/") > 0) print "+"/' "pv158"
+hmutall "M240 mut: the child test is a substring match, not line start" 's/") == 1) { if (!p) print "+"/") > 0) { if (!p) print "+"/' "pv158"
 hmutall "M241 mut: the child pattern loses the trailing comma" 's/\$2\\","/$2\\""/; s/ "\\","/ "\\""/' "pv159"
-hmutall "M242 mut: the child pattern is a uuid prefix match" 's/\$2\\","/$2"/; s/ "\\","/ ""/' "pv154"
+hmutall "M242 mut: the child pattern is a uuid prefix match" 's/rb_hq="uid\\":\\"\$2\\""/rb_hq="uid\\":\\"$2"/; s/ "\\","/ ""/' "pv154"
 hmutall "M243 mut: a child line counts whatever the last hit was (and no clearing)" 's/then \[ "\$rb_hl" = "\$rb_wu off" \] \&\& rb_hch=1; continue; fi/then rb_hch=1; continue; fi/; s/rb_hl="\$rb_hu \$rb_hk"; rb_hch=$/rb_hl="$rb_hu $rb_hk"/' "pv153 pv156"
 hmutall "M244 mut: the per-line cap is removed (child line over the cap counts)" 's/^  if (length(\$0) > 262144) next$//' "pv160"
+hmutall "M375 mut: an off hit with the flag uuid need not be its first sighting (N1)" '/^  if (!on \&\& u == ENVIRON\["RB_U"\] \&\& f != n) next$/d' "pv165 pv166 pv167 pv168 pv169 pv170 pv177 pv180"
+hmutall "M376 mut: f is the last sighting, not the first" 's/ \&\& !f \&\& index(/ \&\& index(/' "pv165 pv166 pv167 pv168 pv169 pv170 pv177 pv180"
+hmutall "M377 mut: f is set only on lines under the per-line cap" 's/^  if (ENVIRON\["RB_U"\] != "" \&\& !f \&\& index(\(.*\)) f = n$/  if (length($0) <= 262144 \&\& ENVIRON["RB_U"] != "" \&\& !f \&\& index(\1) f = n/' "pv168"
+hmutall "M378 mut: the prefilter is only the child pattern (key lines never reach awk)" 's/rb_hq="uid\\":\\"\$2\\""/rb_hq="{\\"parentUuid\\":\\"$2\\","/' "pv165 pv166 pv167 pv168 pv169 pv177 pv180"
+hmutall "M379 mut: grep without -n (awk has no line numbers)" 's/grep -anF/grep -aF/' "pv179 pv171 pv174 pv175 pv181"
+hmutall "M380 mut: the first-sighting key loses its closing quote" 's/\\"uuid\\":\\"" ENVIRON\["RB_U"\] "\\""))/\\"uuid\\":\\"" ENVIRON["RB_U"]))/' "pv175"
+hmutall "M381 mut: an off hit may hold a second uuid key (N2)" '/^  if (!on \&\& index(substr(/d' "pv173"
+hmutall "M382 mut: N2 applies to on hits too" 's/^  if (!on \&\& index(substr(/  if (index(substr(/' "pv178"
+hmutall "M383 mut: every child line prints a + record" 's/{ if (!p) print "+"; p = 1 }/print "+"/' "pv181"
+hmutall "M386 mut: a + before the witness swallows the one after it" 's/print u, (on ? "on" : "off"), g, w; p = 0/print u, (on ? "on" : "off"), g, w/' "pv183"
 hmutall "M110 mut: a missing READBACK.md stands down (no git check in rb_on)" 's/ || { rb_git cat-file -e [^}]*}//' "pv20 pv21"
 hmutall "M111 mut: HEAD:READBACK.md without ./ (repo-top path)" 's|HEAD:\./READBACK\.md|HEAD:READBACK.md|g' "pv27"
 hmutall "M112 mut: no HEAD intersection in rb_offset" 's/ \&\& rb_headcut$//' "pv30 pv33"
@@ -2758,6 +2837,7 @@ cmut "M371 mut: no /tmp fallback for mktemp" 's/ || d=\$(mktemp -d \/tmp\/readba
 cmut "M372 mut: grep without -a (NUL byte)" 's/grep -aon/grep -on/' "C183"
 cmut "M373 mut: grep reads the transcript, not the window" 's/ "\$d\/w" > "\$d\/g"/ "$tp" > "$d\/g"/' "C189"
 cmut "M374 mut: awk reads a second tail, not the window copy" 's/^ai=\$(GW=/ai=$(tail -c 4194304 "$tp" | GW=/; s/}. "\$d\/w")$/}'"'"')/' "C190"
+cmut "M384 mut: a grep output file that cannot be created is not caught" '/^\[ -f "\$d\/g" \] || /d' "C192"
 jmut() { # jmut NAME SED_EXPR "ROWS" : hooks.json edited; every listed S row must stop passing
   name=$1; expr=$2; rows=$3
   sed "$expr" "$ROOT/hooks/hooks.json" > "$T/hj.mut"
