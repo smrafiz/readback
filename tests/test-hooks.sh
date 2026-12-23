@@ -1718,7 +1718,7 @@ yr "PV9 witness sid with .. in it: the hook acts, nothing on stderr" r_pv9
 yr "PV10 the session file exists in two project dirs: the hook acts" r_pv10
 yr "PV11 the session file is a symlink: the hook acts" r_pv11
 yr "PV12 old transcript (flag persists across sessions): quiet" r_pv12
-yr "PV13 transcript over 256 MB: not read, the hook acts" r_pv13
+yr "PV13 transcript over 128 MB: not read, the hook acts" r_pv13
 yr "PV41 52 MB transcript: 5 runs quiet and under 2.5 s" r_pv41
 r_pv90() { reset; trx s-z "$FORGE" "$(CH u-forged-1)"; wflag "$PVK" "$PR" s-z u-forged-1; rh test-guard "$TE0"; actsask; }
 yr "PV90 flag witnessed by a fake user line inside a tool_use input: the hook acts" r_pv90
@@ -1807,6 +1807,7 @@ exec '"$(command -v grep)"' "$@"' grep; pvk "$(HLO u-off-1)" "$(CH u-off-1)"; wf
 r_pv183() { pvr p u-off-1 "$(CH u-off-1)" "$(HLO u-off-1)" "$(CH u-off-1)"; quiet; }
 r_pv184() { pvr p a-1 "$(HLO a-1)" "$AB" "$RL"; quiet; } # OPEN: a forged witness inserted BEFORE the line whose uuid it copies is a rewrite (C182 analogue)
 # PV185/PV186 timing rows (Q3): CPU and wall are printed, only the verdict counts (no bound until the person sets one from an idle run and the CI log)
+# PV186 now acts (docs/plans/pr-e7.md Q4): 540000 child lines pass the 100000-line cap, so the flag is not trusted
 r_pv185() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl; n=$((52428800 - ${#HOFF} - ${#PR} - 400))
   awk 'BEGIN { p = "x"; for (i = 0; i < 70000; i++) { u = sprintf("%08d-aaaa-bbbb-cccc-%012d", i, i); printf "{\"parentUuid\":\"%s\",\"isSidechain\":false,\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"%0700d\"}]},\"uuid\":\"%s\",\"timestamp\":\"2026-12-03T10:00:00.000Z\",\"sessionId\":\"s-a\"}\n", p, i, u; p = u } }' | head -c "$n" > "$tf"; printf '\n%s\n%s\n' "$HOFF" "$(CH u-off-1)" >> "$tf"
   tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$TE0"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$tf"
@@ -1814,7 +1815,7 @@ r_pv185() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl; n=$((52428800 - ${#HO
 r_pv186() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl
   awk 'BEGIN { for (i = 0; i < 540000; i++) print "{\"parentUuid\":\"u-off-1\",\"x\":1}" }' > "$tf"; printf '%s\n%s\n' "$HOFF" "$(CH u-off-1)" >> "$tf"
   tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$TE0"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$tf"
-  echo "note: PV186 ${cpu}ms cpu ${el}ms wall (no bound)"; quiet; }
+  echo "note: PV186 ${cpu}ms cpu ${el}ms wall (no bound)"; actsask; }
 yr "PV165 forged off reusing the uuid of the assistant line whose tool_result follows: the hook acts" r_pv165
 yr "PV166 the same, the earlier line holds a nested uuid key before its own: the hook acts" r_pv166
 yr "PV167 the same, the nested key after the earlier line's own uuid: the hook acts" r_pv167
@@ -1836,7 +1837,70 @@ yr "PV182 grep fails: the flag is not trusted, the hook acts" r_pv182
 yr "PV183 a child line before and after the witness: the later one counts, quiet" r_pv183
 yr "PV184 forged witness inserted before the line whose uuid it copies (documented leak): quiet" r_pv184
 yr "PV185 52 MB realistic transcript: quiet (CPU and wall printed)" r_pv185
-yr "PV186 540000 child-prefix lines (16 MB) before the witness: quiet (CPU and wall printed)" r_pv186
+yr "PV186 540000 child-prefix lines (16 MB) before the witness: the hook acts (line cap; CPU and wall printed)" r_pv186
+# PV187-PV198 (docs/plans/pr-e7.md): rb_hcmd cost caps (100000 lines, 16777216 bytes, 256 hits) and grep exit status fail closed
+NZ='{"t":"<command-name>/x</command-name>"}'
+noise() { awk -v n="$1" -v l="$NZ" 'BEGIN { for (i = 0; i < n; i++) print l }'; }
+bigk() { printf '{"uuid":"u-off-1","d":"'; head -c "$1" /dev/zero | tr '\0' a; printf '"}\n'; } # a key line of $1+25 bytes
+W7=$(HLO u-off-1); C7=$(CH u-off-1); L0=$((16777216 - ${#W7} - ${#C7} - 9)) # grep -n output 1:W 2:C 3:X is 16777216 bytes when X is L0 bytes
+b187() { HLO u-off-1; CH u-off-1; noise 99999; }
+b188() { HLO u-off-1; CH u-off-1; noise 99998; }
+b189() { HLO u-off-1; CH u-off-1; bigk 16777216; }
+b190a() { HLO u-off-1; CH u-off-1; bigk $((L0 - 25)); }
+b190b() { HLO u-off-1; CH u-off-1; bigk $((L0 - 24)); }
+b191a() { i=0; while [ $i -lt 256 ]; do HL on '' "$PR" "u-on-$i"; i=$((i+1)); done; HLO u-off-1; CH u-off-1; }
+b191b() { i=0; while [ $i -lt 255 ]; do HL on '' "$PR" "u-on-$i"; i=$((i+1)); done; HLO u-off-1; CH u-off-1; }
+b195() { i=0; while [ $i -lt 2000 ]; do printf '%s\n' '{"parentUuid":"x","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-name>/review</command-name>"},"uuid":"q-'$i'","cwd":"'"$PR"'","sessionId":"s-a"}'; i=$((i+1)); done; HLO u-off-1; CH u-off-1; }
+b194() { HLO u-off-1; CH u-off-1; bigk 16777300; HL on '' "$PR" u-on-1; CH u-on-1; }
+b201() { HLO u-off-1; CH u-off-1; printf '{"t":"<command-name>/x</command-name>","d":"'; head -c 16777000 /dev/zero; printf '"}\n'; HL on '' "$PR" u-on-1; CH u-on-1; } # NULs undercount length() on BSD awk
+b202() { HLO u-off-1; CH u-off-1; printf '{"t":"<command-name>/x</command-name>","d":"'; head -c 16777000 /dev/zero; printf '"}\n'; } # off, then a NUL line, no later on
+b196() { awk 'BEGIN { for (i = 0; i < 645300; i++) print "{\"a\":1,\"uuid\":\"u-off-1\"}" }' | head -c 16777216; printf '\n%s\n%s\n' "$HOFF" "$(CH u-off-1)"; }
+b197() { bigk 67108839; printf '%s\n%s\n' "$HOFF" "$(CH u-off-1)"; }
+b198() { i=0; while [ $i -lt 5000 ]; do HL on '' "$PR/d$i" "u-on-$i"; i=$((i+1)); done; HLO u-off-1; CH u-off-1; }
+pvf() { reset; mkdir -p "$T/cfg/projects/-p"; tf=$T/cfg/projects/-p/s-a.jsonl; "$@" > "$tf"; wflag "$PVK" "$PR" s-a u-off-1; } # pvf BUILDER : transcript from a builder function, project flag u-off-1
+pvft() { pvf "$@"; tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$TE0"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$tf"; }
+pvfr() { pvf "$@"; rh test-guard "$TE0"; rm -f "$tf"; }
+RGREP=$(command -v grep)
+pvs() { sh1 s6 "$1" grep; pvk "$(HLO u-off-1)" "$(CH u-off-1)" "${@:2}"; wflag "$PVK" "$PR" s-a u-off-1; rh test-guard "$TE0" PATH="$T/s6:$PATH"; } # pvs BODY LINE... : grep shim s6
+r_pv187() { pvfr b187; actsask; }
+r_pv188() { pvfr b188; quiet; }
+r_pv189() { pvfr b189; actsask; }
+r_pv190a() { pvfr b190a; quiet; }
+r_pv190b() { pvfr b190b; actsask; }
+r_pv191a() { pvfr b191a; actsask; }
+r_pv191b() { pvfr b191b; quiet; }
+r_pv192() { pvs "$RGREP"' "$@" | /usr/bin/head -n 2; exit 2' "$(HL on '' "$PR" u-on-1)" "$(CH u-on-1)"; actsask; }
+r_pv193() { pvs "$RGREP"' "$@"; exit 2'; actsask; }
+r_pv194() { reset; mkdir -p "$T/cfg/projects/-p"; b194 > "$T/cfg/projects/-p/s-a.jsonl"; wflag "$PVK" "$PR" s-a u-off-1; sh1 s6 "$RGREP"' "$@" > "$0.out"; r=$?; cat "$0.out" & exit $r' grep
+  rh test-guard "$TE0" PATH="$T/s6:$PATH"; rm -f "$T/cfg/projects/-p/s-a.jsonl"; actsask; }
+r_pv195() { pvfr b195; quiet; }
+r_pv196() { pvft b196; echo "note: PV196 ${cpu}ms cpu ${el}ms wall (no bound)"; actsask; }
+r_pv197() { pvft b197; echo "note: PV197 ${cpu}ms cpu ${el}ms wall (no bound)"; actsask; }
+r_pv199() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl; c7=$(CH u-off-1); : > "$tf"; dd if=/dev/null of="$tf" bs=1 seek=$((134217728 - ${#HOFF} - ${#c7} - 3)) 2>/dev/null; printf '\n%s\n%s\n' "$HOFF" "$c7" >> "$tf"
+  n7=$(wc -c < "$tf" | tr -d ' '); rh test-guard "$TE0"; rm -f "$tf"; [ "$n7" = 134217728 ] && quiet; }
+r_pv200() { reset; flagp; tf=$T/cfg/projects/-p/s-a.jsonl; c7=$(CH u-off-1); : > "$tf"; dd if=/dev/null of="$tf" bs=1 seek=$((134217729 - ${#HOFF} - ${#c7} - 3)) 2>/dev/null; printf '\n%s\n%s\n' "$HOFF" "$c7" >> "$tf"
+  n7=$(wc -c < "$tf" | tr -d ' '); rh test-guard "$TE0"; rm -f "$tf"; [ "$n7" = 134217729 ] && actsask; }
+r_pv201() { pvfr b201; actsask; }
+r_pv202() { pvfr b202; actsask; }
+r_pv198() { pvft b198; echo "note: PV198 ${cpu}ms cpu ${el}ms wall (no bound)"; actsask; }
+yr "PV187 100001 prefilter lines: the hook acts (line cap)" r_pv187
+yr "PV188 exactly 100000 prefilter lines: quiet" r_pv188
+yr "PV189 one 16 MB key line: the hook acts (byte cap)" r_pv189
+yr "PV190a grep output of exactly 16777216 bytes: quiet" r_pv190a
+yr "PV190b grep output of 16777217 bytes: the hook acts" r_pv190b
+yr "PV191a 257 hits: the hook acts (hit cap)" r_pv191a
+yr "PV191b 256 hits: quiet" r_pv191b
+yr "PV192 grep prints a prefix then exits 2: the hook acts" r_pv192
+yr "PV193 grep prints everything then exits 2: the hook acts" r_pv193
+yr "PV201 a 16 MB line of NULs before a later on: the hook acts (NULs mapped to \\177, counted by the byte cap)" r_pv201
+yr "PV202 a 16 MB NUL line after an off and no on: NULs count against the byte cap, the hook acts" r_pv202
+yr "PV194 grep exits 0 before its output is drained, over the byte cap: the hook acts" r_pv194
+yr "PV195 2000 other slash-command lines: quiet" r_pv195
+yr "PV196 16 MB of key lines before the witness: the hook acts (CPU and wall printed)" r_pv196
+yr "PV197 one 64 MB key line before the witness: the hook acts (CPU and wall printed)" r_pv197
+yr "PV199 transcript of exactly 128 MB (134217728 bytes) ending in the witness: quiet" r_pv199
+yr "PV200 transcript of 134217729 bytes: not read, the hook acts" r_pv200
+yr "PV198 5000 /readback-on hits with distinct cwds: the hook acts (CPU and wall printed)" r_pv198
 reset
 reset
 
@@ -2546,7 +2610,7 @@ hmutall "M105 mut: rb_hcmd drops the origin kind check" '/j + 18/d' "pv5_ORIG"
 hmutall "M106 mut: the content prefix is not anchored" 's|match(c, /^(<command-message>|match(c, /(<command-message>|' "pv5_TNOT pv5_PREF"
 hmutall "M107 mut: the cwd scope check is removed" 's|^  case $rb_hp/ in .*$|  return 0|' "pv6"
 hmutall "M108 mut: global needs no g" 's/{ \[ "\$3" = g \]; return; }/return 0/' "pv7"
-hmutall "M109 mut: the size cap is removed" '/268435456/d' "pv13"
+hmutall "M109 mut: the size cap is removed" '/134217728/d' "pv13 pv200"
 hmutall "M123 mut: rb_hcmd accepts a fake user line inside a tool_use input" '/!= i + length/d' "pv90"
 hmutall "M235 mut: the flag counts when ANY fitting off matches (last-hit rule removed)" 's/^    rb_hl="$rb_hu $rb_hk"; rb_hch=$/    [ "$rb_hu $rb_hk" = "$rb_wu off" ] \&\& return 0; rb_hl="$rb_hu $rb_hk"; rb_hch=/' "pv140 pv143 pv145 pv149"
 hmutall "M236 mut: global scope accepts non-g hits" 's/{ \[ "\$3" = g \]; return; }/return 0/' "pv144"
@@ -2568,6 +2632,14 @@ hmutall "M381 mut: an off hit may hold a second uuid key (N2)" '/^  if (!on \&\&
 hmutall "M382 mut: N2 applies to on hits too" 's/^  if (!on \&\& index(substr(/  if (index(substr(/' "pv178"
 hmutall "M383 mut: every child line prints a + record" 's/{ if (!p) print "+"; p = 1 }/print "+"/' "pv181"
 hmutall "M386 mut: a + before the witness swallows the one after it" 's/print u, (on ? "on" : "off"), g, w; p = 0/print u, (on ? "on" : "off"), g, w/' "pv183"
+hmutall "M387 mut: the line cap is removed" 's/ || NR > 100000) exit 3/) exit 3/' "pv187"
+hmutall "M388 mut: the byte cap is removed" 's/if (b > 16777216 || NR > 100000) exit 3/if (NR > 100000) exit 3/' "pv194 pv189 pv190b"
+hmutall "M390 mut: the hit cap is removed" '/^  if (++h > 256) exit 3$/d' "pv191a"
+hmutall "M391 mut: the pipeline status is ignored" 's/^  case \$rb_hx in \[01\]:0:0:0) return 0 ;; esac$/  return 0/' "pv192 pv193 pv187"
+hmutall "M392 mut: rb_flag_scope ignores the rb_hcmd status" 's/rb_hs=$(rb_hcmd "$rb_tf" "$rb_wu") || return 2/rb_hs=$(rb_hcmd "$rb_tf" "$rb_wu")/' "pv187 pv192 pv193"
+[ "$(uname)" = Darwin ] && hmutall "M399 mut: NUL bytes are not mapped after the byte cap" 's/ | head -c 16777217 | tr '"'"'\000'"'"' '"'"'\177'"'"' | / | head -c 16777217 | cat | /' "pv201" || echo "skip M399 (macOS only: GNU awk counts NUL bytes)"
+hmutall "M400 mut: NULs dropped before the byte cap again (uncounted, unbounded tr)" 's/ | head -c 16777217 | tr '"'"'\000'"'"' '"'"'\177'"'"' | / | tr -d '"'"'\000'"'"' | head -c 16777217 | /' "pv202"
+hmutall "M393 mut: the grep status is ignored" 's/\[01\]:0:0:0) return 0/*:0:0:0) return 0/' "pv192 pv193"
 hmutall "M110 mut: a missing READBACK.md stands down (no git check in rb_on)" 's/ || { rb_git cat-file -e [^}]*}//' "pv20 pv21"
 hmutall "M111 mut: HEAD:READBACK.md without ./ (repo-top path)" 's|HEAD:\./READBACK\.md|HEAD:READBACK.md|g' "pv27"
 hmutall "M112 mut: no HEAD intersection in rb_offset" 's/ \&\& rb_headcut$//' "pv30 pv33"

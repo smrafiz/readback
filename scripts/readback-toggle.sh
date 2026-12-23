@@ -64,12 +64,15 @@ for l in "$(dirname "$0")/lib.sh" "$(dirname "$0")/../hooks/lib.sh" "$(dirname "
 done
 # find_witness global|project : sets WSID and WUUID from the newest session transcript (<config>/projects/<slug>/<sid>.jsonl, written in the last
 # 2 minutes) whose LAST person-typed /readback-on|off line is an off for this scope: project = cwd at or under the root, global = typed with --global
+# and that line is still the last such hit when the transcript is read again with its uuid (rb_hcmd drops a line that reuses an earlier uuid); a failed read skips the transcript
 find_witness() {
-  WSID=; WUUID=
+  WSID=; WUUID=; WCUT=
   [ -d "$CFG/projects" ] || return 1
   while IFS= read -r wf; do
     [ -n "$wf" ] || continue
-    wl=$(rb_hcmd "$wf" | if [ "$1" = global ]; then cat; else awk '$3 != "g"'; fi | tail -n 1) # a project flag needs a non --global witness, as rb_flag_scope project does
+    [ "$(wc -c < "$wf" 2>/dev/null | tr -d ' ')" -le 134217728 ] 2>/dev/null || { WCUT=1; continue; } # over the 128 MB file cap: rb_hcmd would return nothing
+    wh=$(rb_hcmd "$wf") || { WCUT=1; continue; }
+    wl=$(printf '%s\n' "$wh" | if [ "$1" = global ]; then cat; else awk '$3 != "g"'; fi | tail -n 1) # a project flag needs a non --global witness, as rb_flag_scope project does
     [ -n "$wl" ] || continue
     IFS=' ' read -r wu wk wg wc <<EOL
 $wl
@@ -82,6 +85,8 @@ EOL
       wp=$(cd -P "$wc" 2>/dev/null && pwd -P) || continue
       case $wp/ in "$ROOT"/*) ;; *) continue ;; esac
     fi
+    wv=$(rb_hcmd "$wf" "$wu") || { WCUT=1; continue; }
+    [ "$(printf '%s\n' "$wv" | grep -v '^+$' | if [ "$1" = global ]; then cat; else awk '$3 != "g"'; fi | tail -n 1)" = "$wl" ] || continue # with its uuid the line must still be the last hit (not a reused uuid)
     wb=${wf##*/}; wb=${wb%.jsonl}
     case $wb in ''|*[!A-Za-z0-9-]*) continue ;; esac
     WSID=$wb; WUUID=$wu
@@ -95,6 +100,7 @@ EOL
 no_witness() {
   if [ "$1" = global ]; then echo "readback-toggle: no person-typed /readback-off --global in the last 2 minutes; nothing written"
   else echo "readback-toggle: no person-typed /readback-off in a session running in this project in the last 2 minutes; nothing written"; fi
+  [ -z "${WCUT:-}" ] || echo "readback-toggle: a session transcript here was too large to check (over 128 MB, or over 16 MB of command lines), so a /readback-off typed in it cannot be seen"
   echo "readback stays ON. Type /readback-off yourself to switch it off."
   exit 1
 }
