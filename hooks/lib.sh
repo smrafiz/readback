@@ -126,17 +126,19 @@ rb_root() {
 # rb_hcmd FILE [UUID] : the person-typed /readback-off and /readback-on lines of a session transcript, one per hit in file order:
 # "<uuid> <off|on> <g|-> <cwd>" (g: <command-args> holds --global). A line counts only when its content is a user string that starts with the
 # slash command (nothing before it), is not meta or sidechain, has origin kind human when it has one, and has a uuid. Agent text (task notifications,
-# subagent prompts, tool output, assistant text) never matches. FILE must be a regular file, not a symlink, at most 256 MB; else no output.
+# subagent prompts, tool output, assistant text) never matches. FILE must be a regular file, not a symlink, at most 128 MB; else no output.
+# Status 2 (output may be partial: callers treat it as no witness) when grep fails, or awk gets over 100000 lines or 16 MB, or more than 256 hits.
 # An off hit must hold exactly one "uuid" key (at any depth), so a nested key cannot stand in for the line's own uuid (an on hit always counts).
 # With UUID (already validated) a line that STARTS with {"parentUuid":"<UUID>", also prints a "+" record, in file order: the witness has a child line;
 # and an off hit with that uuid counts only on the first line of the file that holds "uuid":"<UUID>" as a key (any depth, any length), so a forged line
 # that copies an earlier line's uuid is skipped. One grep -n pass: awk sees file line numbers although grep drops the other lines.
+# NUL bytes are mapped 1:1 to \177 after the cap, so they count against it and tr's work is bounded by it (BSD awk length() stops at a NUL, so a NUL line would undercount b and hide a cut).
 # Consecutive "+" records print once (a file of child lines costs one record).
 rb_hcmd() {
   [ -f "$1" ] && [ ! -L "$1" ] || return 0
-  [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" -le 268435456 ] 2>/dev/null || return 0
+  [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" -le 134217728 ] 2>/dev/null || return 0
   rb_hq=; [ -n "${2:-}" ] && rb_hq="uid\":\"$2\"" # in both {"parentUuid":"<UUID>", and "uuid":"<UUID>"; awk checks each exactly
-  grep -anF -e 'command-name>/' ${rb_hq:+-e "$rb_hq"} "$1" 2>/dev/null | RB_U=${2:-} awk '
+  grep -anF -e 'command-name>/' ${rb_hq:+-e "$rb_hq"} "$1" 2>/dev/null | head -c 16777217 | tr '\000' '\177' | RB_U=${2:-} awk '
 function dec(s) {
   gsub(/\\\\/, "\001", s)
   gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", s); gsub(/\\./, "?", s)
@@ -144,6 +146,7 @@ function dec(s) {
   return s
 }
 {
+  b += length($0) + 1; if (b > 16777216 || NR > 100000) exit 3
   k = index($0, ":"); n = substr($0, 1, k - 1) + 0; $0 = substr($0, k + 1)
   if (ENVIRON["RB_U"] != "" && !f && index($0, "\"uuid\":\"" ENVIRON["RB_U"] "\"")) f = n
   if (length($0) > 262144) next
@@ -169,7 +172,11 @@ function dec(s) {
   j = index($0, "\"cwd\":\"")
   if (j) { o = substr($0, j + 7); if (match(o, /^([^"\\]|\\.)*/)) w = dec(substr(o, 1, RLENGTH)) }
   print u, (on ? "on" : "off"), g, w; p = 0
+  if (++h > 256) exit 3
 }'
+  rb_hx="${PIPESTATUS[0]:-x}:${PIPESTATUS[1]:-x}:${PIPESTATUS[2]:-x}:${PIPESTATUS[3]:-x}"
+  case $rb_hx in [01]:0:0:0) return 0 ;; esac
+  return 2
 }
 
 # rb_hscope SCOPE ROOT G CWD : 0 when a hit (its g flag and cwd) fits the flag scope: global needs g, a project flag needs the cwd at or under ROOT
@@ -217,8 +224,8 @@ EOL
     rb_tn=$((rb_tn+1)); rb_tf=$rb_tc
   done
   [ "$rb_tn" = 1 ] || return 2
-  # the last hit that fits the scope must be this flag's off, and a later line must name it as parent (child line)
-  rb_hs=$(rb_hcmd "$rb_tf" "$rb_wu")
+  # the last hit that fits the scope must be this flag's off, and a later line must name it as parent (child line); a failed or capped read is no witness
+  rb_hs=$(rb_hcmd "$rb_tf" "$rb_wu") || return 2
   rb_hl=; rb_hch=; rb_mok=; rb_mno=; rb_nl='
 '
   while IFS=' ' read -r rb_hu rb_hk rb_hg rb_hc; do

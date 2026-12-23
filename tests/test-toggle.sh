@@ -236,13 +236,45 @@ r_tw24() { fresh; trx s-g "$(HL off --global "" u-off-g)" "$(CH u-off-g)"; tg of
 r_tw25() { fresh; trx s-a "$HOFF" "$(CH u-off-1)"; ago1 "$CF/projects/-p/s-a.jsonl"; trx s-g "$HOFFG" "$(CH u-off-g)"; tg off; [ $RC = 0 ] && flag2 "w s-a u-off-1"; }
 yr "TW24 only a --global /readback-off typed: project off refused, nothing written" r_tw24
 yr "TW25 older project line and newer --global line: project flag names the project witness" r_tw25
-# TW26-TW27 (docs/plans/pr-e6c.md): a forged off line that copies an earlier line's uuid is picked at off time (no uuid to check yet, Q4) but the flag is ignored; a two-key off line is not picked
+# TW26-TW27 (docs/plans/pr-e6c.md, pr-e7.md): a forged off line that copies an earlier line's uuid is refused at off time (second read with the uuid); a two-key off line is not picked
 TWAB='{"parentUuid":"u0","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t8","name":"Bash","input":{"command":"bash x.sh"}}]},"uuid":"a-1","cwd":"'"$P"'","sessionId":"s-a"}'
 TWRL='{"parentUuid":"a-1","isSidechain":false,"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t8","content":"ok"}]},"uuid":"r-1","cwd":"'"$P"'","sessionId":"s-a"}'
-r_tw26() { fresh; trx s-a "$TWAB" "$(HL off "" "$P" a-1)" "$TWRL"; tg off; [ $RC = 0 ] && has "readback: OFF (this project)" || return 1; tg status; [ $RC = 0 ] && has "readback: ON (an off flag for this project has no person-typed /readback-off record: ignored)"; }
+r_tw26() { fresh; trx s-a "$TWAB" "$(HL off "" "$P" a-1)" "$TWRL"; tg off; refused; }
 r_tw27() { fresh; trx s-a "$(HL off "" "$P" u-off-1 '"x":{"uuid":"q-1"},')" '{"parentUuid":"q-1","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"skill body"}]},"isMeta":true,"uuid":"c-q","cwd":"'"$P"'","sessionId":"s-a"}'; tg off; [ $RC = 1 ] && has "readback-toggle: no person-typed /readback-off in a session running in this project in the last 2 minutes; nothing written" && [ "$(nflags)" = 0 ]; }
-yr "TW26 forged off reusing an assistant uuid: off writes the flag, status says ON (ignored)" r_tw26
+yr "TW26 forged off reusing an assistant uuid: refused, nothing written" r_tw26
 yr "TW27 off line with a second uuid key (nested first): not picked, refused, nothing written" r_tw27
+# TW28-TW36 (docs/plans/pr-e7.md): the second read with the uuid, the cost caps and grep failures in the toggle
+M1G='readback-toggle: no person-typed /readback-off --global in the last 2 minutes; nothing written'
+RG=$(command -v grep)
+tw_t() { mkdir -p "$CF/projects/-p"; echo "$CF/projects/-p/s-a.jsonl"; }
+tw_nz() { awk -v n="$1" 'BEGIN { for (i = 0; i < n; i++) print "{\"t\":\"<command-name>/x</command-name>\"}" }'; }
+tw_shim() { mkdir -p "$T/tshim"; printf "$1" "$RG" "$RG" > "$T/tshim/grep"; chmod +x "$T/tshim/grep"; }
+tgs() { OUT=$(cd "$CWD" && env -u CLAUDE_PROJECT_DIR PATH="$T/tshim:$PATH" HOME="$HM" CLAUDE_CONFIG_DIR="$CF" "$BASH_BIN" "$TG" "$@" 2>&1); RC=$?; }
+r_tw28() { fresh; trx s-a "$TWAB" "$(HL off --global "$P" a-1)" "$TWRL"; tg off --global; [ $RC = 1 ] && has "$M1G" && [ ! -e "$CF/readback-off/global" ]; }
+r_tw29() { fresh; trx s-a "$(HL off "" "$P" u-off-1)" "$(CH u-off-1)" "$TWAB" "$(HL off "" "$P" a-1)" "$TWRL"; tg off; refused; }
+r_tw30() { fresh; { HL off "" "$P" u-off-1; CH u-off-1; tw_nz 99999; } > "$(tw_t)"; tg off; refused; }
+r_tw31() { fresh; trx s-a "$(HL off "" "$P" u-off-1)" "$(CH u-off-1)"; tw_shim '#!/bin/sh\n%s "$@"; exit 2\n'; tgs off; refused; }
+r_tw32() { fresh; trx s-a "$(HL off "" "$P" u-off-1)" "$(CH u-off-1)"; tg off; [ $RC = 0 ] && has "readback: OFF (this project)" && [ "$(nflags)" = 1 ]; }
+r_tw33() { fresh; { HL off "" "$P" u-off-1; CH u-off-1; tw_nz 99998; } > "$(tw_t)"; tg off; [ $RC = 0 ] && has "readback: OFF (this project)" && [ "$(nflags)" = 1 ]; }
+r_tw34() { fresh; trx s-a "$(HL off "" "$P" u-off-1)" "$(CH u-off-1)"; tw_shim '#!/bin/sh\nfor a in "$@"; do case $a in *uid\\":\\"*) exec %s "$@" ;; esac; done\n%s "$@"; exit 2\n'; tgs off; refused; }
+r_tw35() { fresh; trx s-a "$(HL off "" "$P" u-off-1)" "$(CH u-off-1)"; tw_shim '#!/bin/sh\nfor a in "$@"; do case $a in *uid\\":\\"*) %s "$@"; exit 2 ;; esac; done\nexec %s "$@"\n'; tgs off; refused; }
+r_tw36() { fresh; trx s-a "$(HL off "" "$P" u-off-1)" "$(CH u-off-1)" "$(HL off --global "$P" u-off-g)" "$(CH u-off-g)"; tg off; [ $RC = 0 ] && has "readback: OFF (this project)" && [ "$(nflags)" = 1 ] && flag2 "w s-a u-off-1"; }
+yr "TW28 forged global off reusing an assistant uuid: refused, no global flag" r_tw28
+yr "TW29 real older witness under a forged reuse line: refused" r_tw29
+yr "TW30 99999 prefilter lines after the witness (100001 in the second read): refused" r_tw30
+yr "TW31 grep exits 2 with full output: refused" r_tw31
+yr "TW32 real witness and child: off writes the flag" r_tw32
+yr "TW33 99998 prefilter lines (exactly 100000): off writes the flag" r_tw33
+yr "TW34 grep fails only in the first read: refused" r_tw34
+yr "TW35 grep fails only in the second read (uuid pattern): refused" r_tw35
+yr "TW36 project witness and a later --global off in the same file: off writes the project flag" r_tw36
+# TW37-TW38 (docs/plans/pr-e7.md): a refusal after a capped read says so; an ordinary refusal does not
+M3C='readback-toggle: a session transcript here was too large to check (over 128 MB, or over 16 MB of command lines), so a /readback-off typed in it cannot be seen'
+r_tw37() { fresh; trx s-a "$(HL off "" "$P" u-off-1)" "$(CH u-off-1)"; f=$CF/projects/-p/s-a.jsonl; dd if=/dev/null of="$f" bs=1 seek=134217730 2>/dev/null # sparse: the file is over 134217728 bytes
+  tg off; rm -f "$f"; [ $RC = 1 ] && has "$M1" && has "$M3C" && [ "$(nflags)" = 0 ] && [ ! -e "$CF/readback-off/global" ]; }
+r_tw38() { fresh; trx s-a "$PLAIN"; tg off; refused && ! has "a session transcript here was too large"; }
+yr "TW37 the person's off sits in a transcript over 128 MB: refused, the output names the cap, nothing written" r_tw37
+yr "TW38 an ordinary refusal (no off typed): the cap line is not printed" r_tw38
 yr "TW19 the live Claude Code line shape (U14): accepted" r_tw19
 
 # READBACK.md deleted but tracked in git HEAD, or a Hooks off row not in HEAD (docs/plans/readback-md-vs-head.md)
@@ -286,6 +318,17 @@ tmut "M146 mut: project off accepts a --global witness" 's/| if \[ "$1" = global
 tmut "M147 mut: project off accepts a --global witness (newest wins)" 's/| if \[ "$1" = global \]; then cat; else awk .*; fi | tail/| tail/' r_tw25
 tmut "M120 mut: cwd scope removed" 's/case $wp\/ in "$ROOT"\/\*) ;; \*) continue ;; esac/:/' r_tw6
 tmut "M145 mut: the tracked-in-git status lines are removed" 's/^    elif \[ -n "$mdgit" \].*$/    elif false; then :/' r_pv36b
+tmut "M394 mut: a failed first read does not skip the transcript" 's/^    wh=$(rb_hcmd "$wf") || { WCUT=1; continue; }$/    wh=$(rb_hcmd "$wf")/' r_tw34
+tmut "M395 mut: a failed second read does not skip the transcript" 's/^    wv=$(rb_hcmd "$wf" "$wu") || { WCUT=1; continue; }$/    wv=$(rb_hcmd "$wf" "$wu")/' r_tw35
+tmut "M396 mut: the second-read comparison does not skip the transcript" 's/ = "$wl" \] || continue # with its uuid/ = "$wl" ] || : # with its uuid/' r_tw26
+tmut "M396b mut: the second-read comparison does not skip (global)" 's/ = "$wl" \] || continue # with its uuid/ = "$wl" ] || : # with its uuid/' r_tw28
+tmut "M396c mut: the second-read comparison does not skip (older witness)" 's/ = "$wl" \] || continue # with its uuid/ = "$wl" ] || : # with its uuid/' r_tw29
+tmut "M397 mut: the second read has no uuid" 's/wv=$(rb_hcmd "$wf" "$wu")/wv=$(rb_hcmd "$wf")/' r_tw26
+tmut "M397b mut: the second read has no uuid (global)" 's/wv=$(rb_hcmd "$wf" "$wu")/wv=$(rb_hcmd "$wf")/' r_tw28
+tmut "M397c mut: the second read has no uuid (older witness)" 's/wv=$(rb_hcmd "$wf" "$wu")/wv=$(rb_hcmd "$wf")/' r_tw29
+tmut "M398 mut: the second read has no scope filter" 's/"$wv" | grep -v .^+$. | if \[ "$1" = global \]; then cat; else awk .$3 != "g".; fi | tail/"$wv" | grep -v "^+$" | tail/' r_tw36
+tmut "M394b mut: the file-size cap sets no WCUT (the refusal stays silent)" 's/ || { WCUT=1; continue; } # over the 128 MB/ || continue # over the 128 MB/' r_tw37
+tmut "M395b mut: the cap line is always printed" 's/^  \[ -z "${WCUT:-}" \] || echo /  echo /' r_tw38
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]
