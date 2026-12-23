@@ -39,6 +39,31 @@ rb_git() (
   GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 exec git -C "$PROJ" -c core.fsmonitor=false -c protocol.allow=never "$@" 2>/dev/null
 )
 
+# rb_gitent : 0 when PROJ or a parent (up to /) holds a .git entry (directory, file or link) and the nearest one is the person's own;
+# 3 when the nearest is not the person's own (git may refuse such a repo, or read it by safe.directory: rb_tracked asks git); 1 no .git entry (not git).
+# The walk starts at the physical path (git -C resolves symlinks): one fork for cd -P, run only when READBACK.md is missing (rb_on), a working-copy
+# Hooks off row exists (rb_headcut) or the toggle asks; the rest is pure bash. Each step drops the last path component, so the walk ends.
+rb_gitent() {
+  rb_gd=$(cd -P -- "$PROJ" 2>/dev/null && pwd -P) || rb_gd=$PROJ
+  while :; do
+    if [ -e "$rb_gd/.git" ] || [ -L "$rb_gd/.git" ]; then [ -O "$rb_gd/.git" ] && return 0; return 3; fi
+    case $rb_gd in */*) rb_gd=${rb_gd%/*} ;; *) return 1 ;; esac
+  done
+}
+
+# rb_tracked : 0 git HEAD holds ./READBACK.md (relative to PROJ), 1 it does not (no .git entry, unborn HEAD, HEAD lacks it, or git refused a .git that is not
+# the person's own), 2 git failed in the person's own repo: the answer is unknown and callers fail closed. %(objectname) needs no blob read.
+# rb_gitent 3: run git and trust a clean answer (safe.directory; a planted link git walks past); a failure there stands down.
+rb_tracked() {
+  rb_gitent; rb_ge=$?
+  [ "$rb_ge" = 1 ] && return 1
+  rb_ta=$(printf 'HEAD:./READBACK.md\n' | rb_git cat-file --batch-check='%(objectname)') || { [ "$rb_ge" = 3 ] && return 1; return 2; }
+  case $rb_ta in 'HEAD:./READBACK.md missing') return 1 ;; esac
+  case ${#rb_ta} in 40|64) case $rb_ta in *[!0-9a-f]*) ;; *) return 0 ;; esac ;; esac
+  [ "$rb_ge" = 3 ] && return 1
+  return 2
+}
+
 # rb_row : column 3 of the READBACK.md row named "Hooks off", read like cell() in scripts/readback-tier.sh; status 3 no row, 4 ambiguous
 rb_row() { head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | rb_rowp; }
 # rb_rowp : rb_row's parser; READBACK.md text on stdin
@@ -63,11 +88,13 @@ rb_rowp() {
 
 # rb_headcut : rb_ov holds the working-copy Hooks off names. When git HEAD holds READBACK.md, keep a hook name only if HEAD's row lists it too
 # (HEAD text can only remove names, never add); dropped names go to RB_OFFWARN. No HEAD copy (not git, unborn HEAD, never committed): rb_ov as is.
-# git exit 0, or 141 (SIGPIPE after the 64 KB cap), means HEAD has it.
+# git exit 0, or 141 (SIGPIPE after the 64 KB cap), means HEAD has it. rb_tracked decides first; when git fails (rb_tracked 2, or the blob read fails) the HEAD row counts as empty, so every valid name is dropped.
 rb_headcut() {
-  rb_qr=$(rb_git cat-file blob HEAD:./READBACK.md | head -c 65536 | tr -d '\0' | rb_rowp; echo "[${PIPESTATUS[0]}:${PIPESTATUS[3]}]")
+  rb_tracked; rb_tk=$?
+  [ $rb_tk = 1 ] && return 0 # no HEAD copy (not git, unborn HEAD, never committed): rb_ov as is
+  rb_qr=; [ $rb_tk = 2 ] || rb_qr=$(rb_git cat-file blob HEAD:./READBACK.md | head -c 65536 | tr -d '\0' | rb_rowp; echo "[${PIPESTATUS[0]}:${PIPESTATUS[3]}]")
   rb_qs=${rb_qr##*\[}; rb_qr=${rb_qr%\[*}
-  case ${rb_qs%%:*} in 0|141) ;; *) return 0 ;; esac
+  case ${rb_qs%%:*} in 0|141) ;; *) rb_qr=; rb_tk=2 ;; esac # git failed: an empty HEAD row, so every valid name is dropped
   rb_qs=${rb_qs#*:}; [ "${rb_qs%\]}" = 0 ] || rb_qr=
   rb_qh=
   while IFS= read -r rb_n; do
@@ -88,6 +115,7 @@ $(printf '%s' "$rb_ov" | tr -d '`' | tr ', ;' '\n\n\n')
 EOL
   rb_ov=$rb_qk
   [ -z "$rb_qd" ] || RB_OFFWARN="Hooks off names not in the committed READBACK.md are ignored: $rb_qd"
+  [ -z "$rb_qd" ] || [ $rb_tk != 2 ] || RB_OFFWARN="git could not read the committed READBACK.md, so these Hooks off names are ignored: $rb_qd"
 }
 
 # rb_offset : sets RB_OFF (" name " per hook turned off) and RB_OFFWARN. The env var wins, even set to empty.
@@ -261,7 +289,7 @@ rb_flag_off() {
   RB_FLAG_BAD=
 }
 
-# rb_on NAME : 0 when hook NAME should act: no off flag, READBACK.md exists, READBACK_HOOKS is not 0, the hook is not switched off,
+# rb_on NAME : 0 when hook NAME should act: no off flag, READBACK.md exists (or rb_tracked: in HEAD, or git failed), READBACK_HOOKS is not 0, the hook is not switched off,
 # and this is not an install.sh copy next to an enabled plugin (the plugin copy acts then)
 rb_on() {
   rb_flag_off && return 1
@@ -269,7 +297,8 @@ rb_on() {
   RB_MDGIT=
   [ "${READBACK_HOOKS:-1}" != 0 ] || return 1
   # READBACK.md deleted from the working copy but tracked in HEAD (./ = relative to PROJ, not the repo top): the hooks still act
-  [ -f "$PROJ/READBACK.md" ] || { rb_git cat-file -e HEAD:./READBACK.md && RB_MDGIT=1; } || return 1
+  # RB_MDGIT 1: tracked; 2: git failed in the person's own repo, so the hooks act (fail closed)
+  [ -f "$PROJ/READBACK.md" ] || { rb_tracked; case $? in 0) RB_MDGIT=1 ;; 2) RB_MDGIT=2 ;; *) false ;; esac; } || return 1
   rb_offset
   case $RB_OFF in *" ${1:-}"" "*) return 1 ;; esac
   return 0

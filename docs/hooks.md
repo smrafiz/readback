@@ -8,7 +8,7 @@ The plugin registers five hooks. `install.sh` installs the same five. The hooks 
 - **session-start** (at startup, clear, compact): the plugin copy prints the rule, or only a notice when readback is switched off (see [the off switch](#the-off-switch)). Both copies report a bad `Hooks off` row and which Supercharger guards make the others stand down.
 - **config-check** (on `ConfigChange`: user, project and local settings): when a settings change would switch readback off (the plugin disabled, `disableAllHooks`, `allowManagedHooksOnly`, a hook entry removed from an install.sh copy, or an `env` key that changes the hooks' own environment) or the file cannot be checked, it leaves a private marker. Claude Code shows nothing from a `ConfigChange` hook, so the next test-guard call (a refused tool call, once) or claim-check stop (a held turn, once) tells the person, and session-start repeats it in the next session. It cannot stop the change and never says it did. It stands down like the others (`Hooks off` name `config-check`).
 
-They act only when `READBACK.md` is at the repo root, or is missing there but committed in git `HEAD` (session-start says so). `READBACK_HOOKS=0` turns them all off. Each one stands down when Claude Supercharger runs the matching guard.
+They act only when `READBACK.md` is at the repo root, or is missing there but committed in git `HEAD`, or is missing there and git fails to read the repo (the nearest `.git` is the person's own but git exits with an error: a broken config, unreadable objects, a failure under load); session-start says which. `READBACK_HOOKS=0` turns them all off. Each one stands down when Claude Supercharger runs the matching guard.
 
 **Via `install.sh`** (default; `--no-hooks` skips it):
 
@@ -33,7 +33,7 @@ They act only when `READBACK.md` is at the repo root, or is missing there but co
 - Or add a `Hooks off` row to `READBACK.md` with the same list.
 - The env var wins.
 - A row that appears twice, or sits in a code fence or comment, turns nothing off. session-start says so.
-- In a git repo whose `HEAD` has `READBACK.md`, a name in the row counts only if `HEAD`'s row lists it too; session-start names the ignored ones. The environment variable is not checked against `HEAD`.
+- In a git repo whose `HEAD` has `READBACK.md`, a name in the row counts only if `HEAD`'s row lists it too; session-start names the ignored ones. The environment variable is not checked against `HEAD`. If git fails to read the committed copy, every valid name in the row is ignored and session-start says `git could not read the committed READBACK.md, so these Hooks off names are ignored: <names>`.
 
 These switch hooks off one by one. They never hide the rule: session-start still prints it. The off switch below does hide it.
 

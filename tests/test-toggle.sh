@@ -286,6 +286,14 @@ r_pv36b() { fresh; grepo "$T/g"; rm "$T/g/READBACK.md"; tgd "$T/g" status; [ $RC
 *}" = "readback: ON (READBACK.md is missing here but tracked in git: the hooks act)" ] && has "READBACK.md: missing (tracked in git)" && ! has "acts only if READBACK.md exists"; }
 yr "PV36 status: a Hooks off name not in HEAD is reported as ignored, not as a reason" r_pv36
 yr "PV36b status, READBACK.md deleted but in HEAD: the hooks act" r_pv36b
+# PR-e8: a git error is not "READBACK.md not in HEAD" (docs/plans/pr-e8.md)
+FGF=$T/fgf; mkdir -p "$FGF"; printf '#!/bin/sh\ncase " $* " in *" cat-file "*) echo "fatal: simulated" >&2; exit 128;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$FGF/git"; chmod +x "$FGF/git"
+r_tw39() { fresh; grepo "$T/g"; rm "$T/g/READBACK.md"; PATH="$FGF:$PATH" tgd "$T/g" status; [ $RC = 0 ] && [ "${OUT%%
+*}" = "readback: ON (READBACK.md is missing here and git could not read this repo: the hooks act)" ] && has "READBACK.md: missing (git error)"; }
+r_tw40() { fresh; grepo "$T/g"; gt "$T/g" rm -q READBACK.md; gt "$T/g" commit -qm del; tgd "$T/g" status; [ $RC = 0 ] && [ "${OUT%%
+*}" = "readback: ON (acts only if READBACK.md exists: missing)" ] && has "READBACK.md: missing" && ! has "git error" && ! has "tracked in git"; }
+yr "TW39 status, READBACK.md deleted and git fails: the hooks act, git error shown" r_tw39
+yr "TW40 status, READBACK.md deletion committed: still retired, no git error" r_tw40
 
 # each rule must fail with its line cut out: a copy of scripts/ and hooks/ with one edit
 MR=$T/mut; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/scripts" "$ROOT/hooks" "$MR/"
@@ -317,7 +325,8 @@ tmut "M119 mut: --global accepted without g" 's/\[ "$wg" = g \] || continue/:/' 
 tmut "M146 mut: project off accepts a --global witness" 's/| if \[ "$1" = global \]; then cat; else awk .*; fi | tail/| tail/' r_tw24
 tmut "M147 mut: project off accepts a --global witness (newest wins)" 's/| if \[ "$1" = global \]; then cat; else awk .*; fi | tail/| tail/' r_tw25
 tmut "M120 mut: cwd scope removed" 's/case $wp\/ in "$ROOT"\/\*) ;; \*) continue ;; esac/:/' r_tw6
-tmut "M145 mut: the tracked-in-git status lines are removed" 's/^    elif \[ -n "$mdgit" \].*$/    elif false; then :/' r_pv36b
+tmut "M145 mut: the tracked-in-git status lines are removed" 's/^    elif \[ "$mdgit" = 1 \].*$/    elif false; then :/' r_pv36b
+tmut "M429 mut: status ignores a git failure" 's/ (2) echo 2 ;;//' r_tw39
 tmut "M394 mut: a failed first read does not skip the transcript" 's/^    wh=$(rb_hcmd "$wf") || { WCUT=1; continue; }$/    wh=$(rb_hcmd "$wf")/' r_tw34
 tmut "M395 mut: a failed second read does not skip the transcript" 's/^    wv=$(rb_hcmd "$wf" "$wu") || { WCUT=1; continue; }$/    wv=$(rb_hcmd "$wf" "$wu")/' r_tw35
 tmut "M396 mut: the second-read comparison does not skip the transcript" 's/ = "$wl" \] || continue # with its uuid/ = "$wl" ] || : # with its uuid/' r_tw26

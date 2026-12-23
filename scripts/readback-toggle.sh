@@ -216,7 +216,7 @@ case $cmd in
       mdgit=$(
         . "$lib" 2>/dev/null || exit 0
         PROJ=$ROOT
-        rb_git cat-file -e HEAD:./READBACK.md && echo 1
+        rb_tracked; case $? in (0) echo 1 ;; (2) echo 2 ;; esac
         exit 0
       )
     fi
@@ -239,11 +239,12 @@ case $cmd in
     elif [ -n "$bad_proj$bad_glob" ]; then
       echo "readback: ON (an off flag for ${bad_proj:+this project}${bad_proj:+${bad_glob:+ and }}${bad_glob:+all projects} has no person-typed /readback-off record: ignored)"
     elif [ -n "$reasons" ]; then echo "readback: ON (some hooks are quiet, see below)"
-    elif [ -n "$mdgit" ]; then echo "readback: ON (READBACK.md is missing here but tracked in git: the hooks act)"
+    elif [ "$mdgit" = 1 ]; then echo "readback: ON (READBACK.md is missing here but tracked in git: the hooks act)"
+    elif [ "$mdgit" = 2 ]; then echo "readback: ON (READBACK.md is missing here and git could not read this repo: the hooks act)"
     elif [ $rbm = missing ]; then echo "readback: ON (acts only if READBACK.md exists: missing)"
     else echo "readback: ON"; fi
     echo "project: $ROOT"
-    echo "READBACK.md: $rbm${mdgit:+ (tracked in git)}"
+    case $mdgit in 1) echo "READBACK.md: $rbm (tracked in git)" ;; 2) echo "READBACK.md: $rbm (git error)" ;; *) echo "READBACK.md: $rbm" ;; esac
     [ -n "$notes" ] && printf '%s\n' "$notes"
     [ -n "$reasons" ] && printf '%s\n' "$reasons"
     echo "$hookline"
