@@ -3433,8 +3433,9 @@ tgmut() { # tgmut NAME SED_EXPR "ROWS" : test-guard.sh edited (the S rows copy h
 }
 jmut "M248 mut: hooks.json test-guard command loses the 127 refusal" 's/; \[ \$rc != 127 \] || {[^}]*}//' "s7 s9 s14"
 jmut "M249 mut: hooks.json command lets exit 1 through" 's/\[ \$rc = 0 \] ||/[ $rc -le 1 ] ||/' "s18 s12"
-jmut "M449 mut: the refusal for other non-zero exits is removed" 's/; \[ \$rc = 0 \] || {[^}]*}//' "s16 s17 s18 s19 s12 s13"
-jmut "M451 mut: the refusal for other non-zero exits exits 0" 's/so the call is refused; tell the person\\" >&2; exit 2; }/so the call is refused; tell the person\\" >\&2; exit 0; }/' "s16 s17 s18 s19"
+JS17=; [ "$(ubash)" != 3 ] || JS17=s17 # S17 skips on a newer bash, so it cannot fail a mutation there
+jmut "M449 mut: the refusal for other non-zero exits is removed" 's/; \[ \$rc = 0 \] || {[^}]*}//' "s16 $JS17 s18 s19 s12 s13"
+jmut "M451 mut: the refusal for other non-zero exits exits 0" 's/so the call is refused; tell the person\\" >&2; exit 2; }/so the call is refused; tell the person\\" >\&2; exit 0; }/' "s16 $JS17 s18 s19"
 tgmut "M250 mut: test-guard.sh fails open on a missing lib.sh again" 's/lib.sh" || exit 127/lib.sh" || exit 0/' "s8 s9 s10"
 reset
 # ---- mutation rows for config-check and its readers (docs/plans/pr-e2.md M254-M292; M268 and M274 cannot be built, see the PR report)
