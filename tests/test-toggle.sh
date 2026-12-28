@@ -294,6 +294,12 @@ r_tw40() { fresh; grepo "$T/g"; gt "$T/g" rm -q READBACK.md; gt "$T/g" commit -q
 *}" = "readback: ON (acts only if READBACK.md exists: missing)" ] && has "READBACK.md: missing" && ! has "git error" && ! has "tracked in git"; }
 yr "TW39 status, READBACK.md deleted and git fails: the hooks act, git error shown" r_tw39
 yr "TW40 status, READBACK.md deletion committed: still retired, no git error" r_tw40
+# TW42 (docs/plans/pr-e9.md): a FIFO include in the repo config does not hang status. The releaser opens a hard link of the FIFO about once a second from 12 s on
+# (git opens an include more than once); it ends when the exit trap removes the link, at the latest after 90 ticks
+fifo() { rm -f "$T/fifo"; mkfifo "$T/fifo"; printf '[include]\n\tpath = %s\n' "$T/fifo" >> "${1:-$T/g/.git/config}"; rm -f "$T/fifo.rel"; ln "$T/fifo" "$T/fifo.rel"; ( i=0; while [ $i -lt 90 ] && [ -p "$T/fifo.rel" ]; do sleep 1; i=$((i+1)); [ $i -lt 12 ] || [ ! -p "$T/fifo.rel" ] || { exec 9<>"$T/fifo.rel"; exec 9>&-; }; done ) >/dev/null 2>&1 & }
+r_tw42() { fresh; grepo "$T/g"; rm "$T/g/READBACK.md"; fifo; t0=$(date +%s); tgd "$T/g" status; el=$(( $(date +%s) - t0 )); [ $RC = 0 ] && [ "${OUT%%
+*}" = "readback: ON (READBACK.md is missing here and git could not read this repo: the hooks act)" ] && has "READBACK.md: missing (git error)" && [ $el -lt 5 ]; }
+yr "TW42 status, a FIFO include in the repo config: git error within 5 s" r_tw42
 
 # each rule must fail with its line cut out: a copy of scripts/ and hooks/ with one edit
 MR=$T/mut; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/scripts" "$ROOT/hooks" "$MR/"

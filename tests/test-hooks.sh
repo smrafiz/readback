@@ -27,7 +27,7 @@ rh() {
 none() { if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:80})"; fi; }
 asks() { if [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ] && [ "${OUT#*"$2"}" != "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:160})"; fi; }
 blocks() { if [ "$RC" = 0 ] && [ "${OUT#*\"decision\":\"block\"}" != "$OUT" ] && [ "${OUT#*"$2"}" != "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=${OUT:0:160})"; fi; }
-reset() { rm -rf "$T/cfg" "$T/home/.claude" "$T/p/.claude" "$T/data"; mkdir -p "$T/cfg"; }
+reset() { rm -rf "$T/cfg" "$T/home/.claude" "$T/p/.claude" "$T/data" "$T"/rel.*; mkdir -p "$T/cfg"; } # rel.* : ends the FIFO releasers of the row before (rel12)
 # --- transcript fixtures (docs/plans/off-route-provenance.md): an off flag counts only with a person-typed /readback-off in a session transcript
 PR=$(cd -P "$T/p" && pwd -P)
 NLE='\n'
@@ -1869,11 +1869,12 @@ reset
 HJ=$ROOT/hooks/hooks.json
 if command -v python3 >/dev/null 2>&1; then check "S6a hooks.json is valid JSON" python3 -m json.tool "$HJ"; fi
 MSG='readback: a readback hook file is missing (test-guard.sh or lib.sh); restart Claude Code or reinstall readback'
+MSG9='readback: test-guard.sh stopped with exit'
 nc=$(grep -c '"command"' "$HJ"); nok=$(grep '"command"' "$HJ" | grep -c '|| true')
 nr=$(grep '"command"' "$HJ" | grep -c 'CLAUDE_PLUGIN_ROOT}/hooks/')
-npc=$(grep '"command"' "$HJ" | grep -cF "[ \$? != 127 ] || { echo '$MSG' >&2; exit 2; }\", \"timeout\"")
+npc=$(grep '"command"' "$HJ" | grep -cF "[ \$rc != 127 ] || { echo '$MSG' >&2; exit 2; }; [ \$rc = 0 ] || { echo \\\"$MSG9 \$rc before")
 nof=$(grep -c onFailure "$HJ")
-if [ "$nc" = 6 ] && [ "$nok" = 5 ] && [ "$npc" = 1 ] && [ "$nr" = 6 ] && [ "$nof" = 0 ]; then ok "S6b six commands: five with || true, the PreToolUse one refuses on 127, no onFailure, all under CLAUDE_PLUGIN_ROOT/hooks/"; else bad "S6b commands ($nc/$nok/$npc/$nr/$nof)"; fi
+if [ "$nc" = 6 ] && [ "$nok" = 5 ] && [ "$npc" = 1 ] && [ "$nr" = 6 ] && [ "$nof" = 0 ]; then ok "S6b six commands: five with || true, the PreToolUse one refuses on 127 and on any other non-zero, no onFailure, all under CLAUDE_PLUGIN_ROOT/hooks/"; else bad "S6b commands ($nc/$nok/$npc/$nr/$nof)"; fi
 for s in $(grep -o 'hooks/[a-z-]*\.sh' "$HJ" | sort -u); do check "S6c $s exists and parses" sh -c "test -f '$ROOT/$s' && bash -n '$ROOT/$s'"; done
 # S7-S15 (docs/plans/pr-e1.md D6): the PreToolUse command refuses (rc 2 + MSG) when test-guard.sh or lib.sh is missing, and nothing else
 STE=$(edit "$T/p/tests/test_a.py" 'assert x' 'pass')
@@ -1883,14 +1884,15 @@ shc() { # shc ROOT [VAR=val ...] : the hooks.json command, written to a file and
   r=$1; shift; hjc > "$T/hjcmd.sh"
   OUT=$(printf '%s' "$STE" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" CLAUDE_PLUGIN_ROOT="$r" "$@" /bin/sh "$T/hjcmd.sh" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err")
 }
+yr() { if "$2"; then ok "$1"; else bad "$1"; fi; }
 r_s7() { reset; mkdir -p "$T/empty"; shc "$T/empty"; [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *"$MSG") true ;; *) false ;; esac; }
 r_s8() { reset; hcmk; rm "$T/hcr/hooks/lib.sh"; OUT=$(printf '%s' "$STE" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$T/hcr/hooks/test-guard.sh" 2>/dev/null); RC=$?; [ "$RC" = 127 ] && [ -z "$OUT" ]; }
 r_s9() { reset; hcmk; rm "$T/hcr/hooks/lib.sh"; shc "$T/hcr"; [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *"$MSG") true ;; *) false ;; esac; }
 r_s10() { [ "$(id -u)" = 0 ] && return 0; reset; hcmk; chmod 000 "$T/hcr/hooks/lib.sh"; shc "$T/hcr"; chmod 600 "$T/hcr/hooks/lib.sh"; [ "$RC" = 2 ] && case $ERR in *"$MSG") true ;; *) false ;; esac; }
 r_s11() { reset; hcmk; printf 'if\n' >> "$T/hcr/hooks/lib.sh"; OUT=$(printf '%s' "$STE" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$T/hcr/hooks/test-guard.sh" 2>/dev/null); RC=$?; [ "$RC" = 127 ]; }
 r_s12() { reset; hcmk; sed '7a\
-echo "$rb_undefined_x"' "$ROOT/hooks/test-guard.sh" > "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; [ "$RC" = 0 ] && [ -z "$OUT" ]; }
-r_s13() { [ "$(id -u)" = 0 ] && return 0; reset; hcmk; chmod 000 "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; chmod 600 "$T/hcr/hooks/test-guard.sh"; [ "$RC" = 0 ]; }
+echo "$rb_undefined_x"' "$ROOT/hooks/test-guard.sh" > "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *'stopped with exit 1 before'*) true ;; *) false ;; esac; }
+r_s13() { [ "$(id -u)" = 0 ] && return 0; reset; hcmk; chmod 000 "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; chmod 600 "$T/hcr/hooks/test-guard.sh"; [ "$RC" = 2 ] && case $ERR in *'stopped with exit 126 before'*) true ;; *) false ;; esac; }
 r_s14() { reset; mkdir -p "$T/nobash"; shc "$ROOT" PATH="$T/nobash"; [ "$RC" = 2 ] && case $ERR in *"$MSG") true ;; *) false ;; esac; }
 r_s15() { reset; shc "$ROOT"; [ "$RC" = 0 ] && case $OUT in *'"permissionDecision":"ask"'*"removes 1 assertion"*) true ;; *) false ;; esac; }
 yr "S7 PreToolUse command, plugin root without hooks: rc 2, stderr ends with the message" r_s7
@@ -1898,10 +1900,24 @@ yr "S8 lib.sh missing, test-guard run directly: rc 127, no output" r_s8
 yr "S9 lib.sh missing, through the command: rc 2 and the message" r_s9
 yr "S10 lib.sh unreadable, through the command: rc 2 and the message" r_s10
 yr "S11 lib.sh with a syntax error, test-guard run directly: rc 127 (UNKNOWN U9 on other bash versions)" r_s11
-yr "S12 an unbound variable in test-guard.sh, through the command: rc 0, no output (fail open kept)" r_s12
-yr "S13 test-guard.sh unreadable (bash rc 126), through the command: rc 0 (fail open kept)" r_s13
+yr "S12 an unbound variable in test-guard.sh, through the command: rc 2 and the exit-1 message" r_s12
+yr "S13 test-guard.sh unreadable (bash rc 126), through the command: rc 2 and the exit-126 message" r_s13
 yr "S14 no bash on PATH, through the command: rc 2 and the message" r_s14
 yr "S15 the command with everything in place: rc 0 and the ask" r_s15
+# S16-S20 (docs/plans/pr-e9.md): the PreToolUse command refuses on any non-zero exit of test-guard.sh, not only 127
+timed() { tcpu; c0=$TCPU; t0=$(now_ms); "$@"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); } # timed CMD... : sets el, cpu
+UL1=$T/ul1; echo 'ulimit -u 1' > "$UL1" # BASH_ENV: the bash that reads it (and its children) cannot fork; nothing else is limited
+ubash() { bash -c 'echo ${BASH_VERSINFO[0]}'; } # major version of the bash on PATH (the one the hooks.json command runs)
+r_s16() { reset; hcmk; printf '#!/bin/sh\nexit 128\n' > "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *'readback: test-guard.sh stopped with exit 128 before it finished checking this call'*) true ;; *) false ;; esac; }
+r_s17() { [ "$(ubash)" = 3 ] || { echo "skip S17: bash on PATH is $(ubash) (fork retry, UNKNOWN U45)"; return 0; }; reset; timed shc "$ROOT" BASH_ENV="$UL1"; [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *'stopped with exit 128'*) true ;; *) false ;; esac && fast 2000; }
+r_s18() { reset; hcmk; printf 'exit 1\n' > "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; [ "$RC" = 2 ] && case $ERR in *'stopped with exit 1 before'*) true ;; *) false ;; esac; }
+r_s19() { reset; hcmk; printf 'exit 137\n' > "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; [ "$RC" = 2 ] && case $ERR in *'stopped with exit 137 before'*) true ;; *) false ;; esac; }
+r_s20() { reset; hcmk; printf 'echo "{\\"x\\":1}"; exit 0\n' > "$T/hcr/hooks/test-guard.sh"; shc "$T/hcr"; [ "$RC" = 0 ] && [ "$OUT" = '{"x":1}' ] && [ -z "$ERR" ]; }
+yr "S16 a test-guard.sh that exits 128, through the command: rc 2 and the exit-128 message" r_s16
+yr "S17 test-guard.sh cannot fork (ulimit -u 1), through the command: rc 2, fast" r_s17
+yr "S18 a test-guard.sh that exits 1: rc 2 and the exit-1 message" r_s18
+yr "S19 a test-guard.sh that exits 137: rc 2 and the exit-137 message" r_s19
+yr "S20 a test-guard.sh that prints and exits 0: rc 0, output passes through" r_s20
 reset
 # stale state files (7+ days) are cleaned by session-start, fresh ones kept
 mkdir -p "$T/data"; : > "$T/data/fails-old"; : > "$T/data/fails-new"; touch -t 200001010000 "$T/data/fails-old"
@@ -1934,7 +1950,6 @@ printf 'assert x == 1\nassert y == 2\n' > "$tp"
 TE0=$(edit "$tp" 'assert x' 'pass')
 quiet() { [ "$RC" = 0 ] && [ -z "$OUT" ]; }
 actsask() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ]; }
-yr() { if "$2"; then ok "$1"; else bad "$1"; fi; }
 cp "$T/p/READBACK.md" "$T/rb.off"
 r_h40() { reset; flagp; rh test-guard "$TE0"; quiet; }
 r_h40c() { reset; rh test-guard "$TE0"; actsask; }
@@ -2216,6 +2231,19 @@ FGF=$T/fgf; mksh fgf 'case " $* " in *" cat-file "*) echo "fatal: simulated" >&2
 FGB=$T/fgb; mksh fgb 'case " $* " in *" blob "*) exit 128;; esac'
 FGG=$T/fgg; mksh fgg 'case " $* " in *" cat-file "*) echo garbage; exit 0;; esac'
 FGE=$T/fge; mksh fge 'exit 127'
+# PR-e9 (docs/plans/pr-e9.md): a hanging git and a FIFO READBACK.md. rel12 opens a hard link of the FIFO (that instance only, never a later file at the path)
+# read-write about once a second from 12 s on: every reader still blocked gets EOF (one git opens an include more than once), so a mutant cannot hang
+# the suite (12 s > claim-check's 10 s bound). It ends when the next reset or the exit trap removes the link, at the latest after 90 ticks
+RELN=0
+rel12() { RELN=$((RELN+1)); ln "$1" "$T/rel.$RELN"; ( l=$T/rel.$RELN; i=0; while [ $i -lt 90 ] && [ -p "$l" ]; do sleep 1; i=$((i+1)); [ $i -lt 12 ] || [ ! -p "$l" ] || { exec 9<>"$l"; exec 9>&-; }; done ) >/dev/null 2>&1 & }
+fifo() { rm -f "$T/fifo"; mkfifo "$T/fifo"; printf '[include]\n\tpath = %s\n' "$T/fifo" >> "${1:-$T/g/.git/config}"; rel12 "$T/fifo"; } # fifo [CONFIG] : include.path -> a FIFO nobody writes (git blocks on open)
+ffifo() { rm -f "$1"; mkfifo "$1"; rel12 "$1"; }
+HANG=30.$$; FGH=$T/fgh; mksh fgh 'case " $* " in *" cat-file "*) exec sleep '"$HANG"';; esac' # a git that hangs in cat-file (one process: exec)
+SL=$T/sl; mkdir -p "$SL"; RS=$(command -v sleep)
+printf '#!/bin/sh\necho $$ >> "%s"\nexec "%s" "$@"\n' "$T/sl.log" "$RS" > "$SL/sleep"; chmod +x "$SL/sleep" # sleep that logs its pid
+"$SL/sleep" 0; rm -f "$T/sl.log" # first run of a new script file now: in PV246 it delayed the logged sleep past the end of the hook call
+alive() { while read -r p; do kill -0 "$p" 2>/dev/null && return 0; done < "$T/sl.log"; return 1; } # a logged sleep still runs
+nogit() { ! pgrep -f "git -C $T/g" >/dev/null 2>&1; } # no git of this row left running
 obj() { git -C "$T/g" rev-parse "$1"; } # obj REV : object id; its file is $T/g/.git/objects/${X:0:2}/${X:2}
 asroot() { [ "$(id -u)" = 0 ]; }
 noerr() { [ ! -s "$T/err" ]; }
@@ -2251,6 +2279,9 @@ r_pv38() { reset; rm -rf "$T/g"; mkdir -p "$T/g"; gt "$T/g" init -q; gwork "$ROW
 r_pv40() { reset; rm -rf "$T/g2"; mkdir -p "$T/g2"; gt "$T/g2" init -q; echo x > "$T/g2/a"; gt "$T/g2" add a; gt "$T/g2" commit -qm a
   tcpu; c0=$TCPU; t0=$(now_ms); ok40=1; i=0; while [ $i -lt 20 ]; do rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g2"; quiet || ok40=0; i=$((i+1)); done; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
   [ $ok40 = 1 ] && fast 3000 100000; }
+r_pv253() { reset; rm -rf "$T/g2"; mkdir -p "$T/g2"; gt "$T/g2" init -q; echo x > "$T/g2/a"; gt "$T/g2" add a; gt "$T/g2" commit -qm a
+  tcpu; c0=$TCPU; t0=$(now_ms); ok53=1; i=0; while [ $i -lt 10 ]; do rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/g2"; quiet || ok53=0; i=$((i+1)); done; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+  [ $ok53 = 1 ] && fast 1500 8000; }
 yr "PV20 READBACK.md deleted from the working copy, still in HEAD: the hook acts" r_pv20
 yr "PV21 READBACK.md git rm'ed (index and tree), still in HEAD: the hook acts" r_pv21
 yr "PV22 READBACK.md deletion committed: quiet (residual)" r_pv22
@@ -2305,6 +2336,7 @@ yr "PV35 READBACK_HOOKS_OFF wins and no git runs" r_pv35
 yr "PV37 committed READBACK.md over 64 KB with NULs: the row past the cap is not read, nothing on stderr" r_pv37
 yr "PV38 unborn HEAD: the working-copy Hooks off row counts" r_pv38
 yr "PV40 20 runs in a git repo without READBACK.md: quiet and under 3 s" r_pv40
+yr "PV253 10 runs in a git repo without READBACK.md: quiet, the watchdog does not hold the caller's pipe" r_pv253
 # PR-e8: a git error is not "READBACK.md not in HEAD" (docs/plans/pr-e8.md)
 r_pv203() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rg test-guard "$TE0" PATH="$FGF:$PATH"; actsask && noerr; }
 r_pv204() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; printf '[core\n' >> "$T/g/.git/config"; rg test-guard "$TE0"; actsask && noerr; }
@@ -2324,6 +2356,8 @@ r_pv216() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; rg test-g
   ss CLAUDE_PROJECT_DIR="$T/g" PATH="$FGF:$PATH"; hasout 'readback: git could not read the committed READBACK.md, so these Hooks off names are ignored: test-guard'; }
 r_pv217() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; printf '[core\n' >> "$T/g/.git/config"; rg test-guard "$TE0"; actsask && noerr; }
 r_pv218() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; rg test-guard "$TE0" PATH="$FGB:$PATH"; actsask && noerr; }
+r_pv252() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; rg test-guard "$TE0" PATH="$FGB:$PATH"; actsask && noerr || return 1
+  ss CLAUDE_PROJECT_DIR="$T/g" PATH="$FGB:$PATH"; hasout 'readback: git could not read the committed READBACK.md, so these Hooks off names are ignored: test-guard'; }
 r_pv220() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; ss CLAUDE_PROJECT_DIR="$T/g" PATH="$FGF:$PATH"; hasout 'readback: READBACK.md is missing here and git could not read this repo, so readback stays ON. Tell the person.' && ! hasout 'but tracked in git'; }
 r_pv221() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; trn "$U" "$E"; rg claim-check "$(stop 'Done, tests pass.')" PATH="$FGF:$PATH"; blk && noerr; }
 r_pv222() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rg test-guard "$TE0" PATH="$FGE:$PATH"; actsask && noerr; }
@@ -2336,6 +2370,19 @@ r_pv231() { gsub; rm "$T/g/sub/READBACK.md"; ln -s nowhere "$T/g/sub/.git"; rh t
 r_pv232() { gsub; rm "$T/g/sub/READBACK.md"; rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/gl"; actsask && noerr; }
 r_pv233() { gsub '| Hooks off |  | x |'; { cat "$T/p/READBACK.md"; printf '%s\n' "$ROWT"; } > "$T/g/sub/READBACK.md"; rh test-guard "$TE0" CLAUDE_PROJECT_DIR="$T/gl"; actsask && noerr || return 1
   ss CLAUDE_PROJECT_DIR="$T/gl"; hasout 'readback: Hooks off names not in the committed READBACK.md are ignored: test-guard'; }
+r_pv240() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; fifo; timed rg test-guard "$TE0"; actsask && noerr && fast 2000 && nogit; }
+r_pv241() { reset; grepo "$T/g" '| Hooks off |  | x |'; gwork "$ROWT"; fifo; timed rg test-guard "$TE0"; actsask && noerr && fast 2000 || return 1
+  fifo; ss CLAUDE_PROJECT_DIR="$T/g"; hasout 'readback: git could not read the committed READBACK.md, so these Hooks off names are ignored: test-guard'; }
+r_pv242() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rm -f "$T/home/.gitconfig"; fifo "$T/home/.gitconfig"; timed rg test-guard "$TE0"; r=0; { actsask && noerr && fast 2000; } || r=1; rm -f "$T/home/.gitconfig"; return $r; }
+r_pv243() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; timed rg test-guard "$TE0" PATH="$FGH:$PATH"; actsask && noerr && fast 2000 && { sleep 0.3; ! pgrep -f "sleep $HANG\$" >/dev/null 2>&1; }; }
+r_pv244() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; fifo; trn "$U" "$E"; timed rg claim-check "$(stop 'Done, tests pass.')"; blk && noerr && fast 2000 10000; }
+r_pv245() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; fifo; timed ss CLAUDE_PROJECT_DIR="$T/g"; hasout 'readback: READBACK.md is missing here and git could not read this repo, so readback stays ON. Tell the person.' && fast 2000; }
+r_pv246() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; rm -f "$T/sl.log"; rg test-guard "$TE0" PATH="$SL:$PATH"; actsask && noerr && sleep 1.3 && [ -s "$T/sl.log" ] && ! alive; }
+r_pv247() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; fifo; hcmk; OUT=$(printf '%s' "$TE0" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/g" CLAUDE_PLUGIN_DATA="$T/data" CLAUDE_PLUGIN_ROOT="$T/hcr" perl -e 'alarm 8; exec @ARGV' /bin/sh -c "$(hjc)" 2>"$T/err"); RC=$?; actsask && noerr; }
+r_pv248() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; ffifo "$T/g/READBACK.md"; timed rg test-guard "$TE0"; actsask && noerr && fast 2000; }
+r_pv249() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; ffifo "$T/fifo2"; ln -s "$T/fifo2" "$T/g/READBACK.md"; timed rg test-guard "$TE0"; actsask && noerr && fast 2000; }
+r_pv250() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; ffifo "$T/g/READBACK.md"; trn "$U" "$E"; timed rg claim-check "$(stop 'Done, tests pass.')"; blk && noerr && fast 2000 10000; }
+r_pv251() { reset; grepo "$T/g"; rm "$T/g/READBACK.md"; ffifo "$T/g/READBACK.md"; rm -rf "$T/data"; timed rg gate-count '{"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"Bash","tool_input":{"command":"pytest a"},"tool_response":{"stdout":"","exitCode":0}}'; [ "$RC" = 0 ] && noerr && fast 2000; }
 echo "note: git $(git --version 2>/dev/null) (PV209 needs %(objectname) to skip the blob read)"
 yr "PV203 READBACK.md deleted, git exits 128 on cat-file: the hook acts" r_pv203
 yr "PV204 READBACK.md deleted, broken .git/config: the hook acts" r_pv204
@@ -2351,6 +2398,7 @@ yr "PV215 READBACK.md deleted, .git is a link to a directory not owned by this u
 yr "PV216 Hooks off row in the working copy, git fails: the hook acts and session-start says why" r_pv216
 yr "PV217 Hooks off row in the working copy, broken .git/config: the hook acts" r_pv217
 yr "PV218 Hooks off row in the working copy, git blob read fails: the hook acts" r_pv218
+yr "PV252 git blob read fails in a FGB shim: the hook acts and session-start warns (git status kept through wait)" r_pv252
 yr "PV220 READBACK.md deleted, git fails: session-start says git could not read this repo" r_pv220
 yr "PV221 READBACK.md deleted, git fails: claim-check blocks" r_pv221
 yr "PV222 READBACK.md deleted, git exits 127: the hook acts" r_pv222
@@ -2361,6 +2409,18 @@ yr "PV230 GIT_DIR to a healthy repo without READBACK.md does not steer git: the 
 yr "PV231 subproject: READBACK.md deleted and a dangling .git link planted in it: the hook acts" r_pv231
 yr "PV232 READBACK.md deleted, project reached through a symlink into a repo subdirectory: the hook acts" r_pv232
 yr "PV233 working-copy Hooks off row, project reached through a symlink into a repo subdirectory: the hook acts" r_pv233
+yr "PV240 FIFO include in the repo config: the hook acts within the watchdog, no git left" r_pv240
+yr "PV241 working-copy Hooks off row, FIFO include: the hook acts and session-start warns" r_pv241
+yr "PV242 FIFO include in ~/.gitconfig: the hook acts" r_pv242
+yr "PV243 a git that hangs in cat-file is killed, not left: the hook acts" r_pv243
+yr "PV244 FIFO include: claim-check blocks within its timeout" r_pv244
+yr "PV245 FIFO include: session-start says git could not read the repo" r_pv245
+yr "PV246 no watchdog sleep outlives the call by more than 1 s" r_pv246
+yr "PV247 FIFO include through the hooks.json command: rc 0 and the ask" r_pv247
+yr "PV248 READBACK.md is a FIFO: test-guard acts" r_pv248
+yr "PV249 READBACK.md is a link to a FIFO: test-guard acts" r_pv249
+yr "PV250 READBACK.md is a FIFO: claim-check blocks" r_pv250
+yr "PV251 READBACK.md is a FIFO: gate-count does not block" r_pv251
 reset
 
 # ---- CF/R/RC/SS: config-check (ConfigChange) and its readers (docs/plans/pr-e2.md); runs against the plugin copy and the install.sh copy
@@ -2722,7 +2782,7 @@ shrun() { # shrun HOOK PAYLOAD : the settings.json command, through sh -c
   c=$(cmdof "$1"); [ -n "$c" ] || { OUT=; RC=99; return; }
   OUT=$(printf '%s' "$2" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/icfg" CLAUDE_PROJECT_DIR="$PD" CLAUDE_PLUGIN_DATA="$T/pdata" sh -c "$c" 2>/dev/null); RC=$?
 }
-has "H23 command string is tagged and quoted" "$(cmdof test-guard)" '"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh"; [ $? != 127 ] || { echo '"'$MSG'"' >&2; exit 2; } #readback'
+has "H23 command string is tagged and quoted" "$(cmdof test-guard)" '"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh"; rc=$?; [ $rc != 127 ] || { echo '"'$MSG'"' >&2; exit 2; }; [ $rc = 0 ] || { echo "readback: test-guard.sh stopped with exit $rc before it finished checking this call (a script error, a process limit or an unreadable hook file), so the call is refused; tell the person" >&2; exit 2; } #readback'
 PE=$(edit "$PD/tests/test_a.py" 'assert x' 'pass')
 # H57: the installed command refuses (rc 2 + MSG) when the installed test-guard.sh is gone
 mv "$PD/.claude/hooks/readback/test-guard.sh" "$T/tg.away"; cmdof test-guard > "$T/h57cmd.sh"
@@ -3025,6 +3085,16 @@ smut "M428 mut: the session-start git-error line is removed" 's/^  \[ "$RB_MDGIT
 hmutall "M430 mut: the git-error warning text is removed" '/so these Hooks off names are ignored/d' "pv216"
 hmutall "M431 mut: the walk starts at the logical path" 's/^  rb_gd=\$(cd -P -- "\$PROJ".*$/  rb_gd=$PROJ/' "pv232 pv233"
 hmutall "M432 mut: a foreign .git stands down before git runs" 's/^  \[ "\$rb_ge" = 1 \] && return 1$/  [ "$rb_ge" = 0 ] || return 1/' "pv231"
+# PR-e9: each of these rows waits out a releaser (about 12 s a row) when its mutant hangs
+hmutall "M440 mut: no watchdog" 's/^  ( sleep 1; kill -9 \$rb_gp ) .*$/  :/' "pv240 pv241 pv242 pv243 pv244 pv245"
+hmutall "M441 mut: stdin not passed to the background git" 's/ "\$@" <&3 3<&- &$/ "$@" \&/' "pv22 pv24"
+hmutall "M442 mut: git's exit status is lost" 's/^  exit \$rb_rc$/  exit 0/' "pv252"
+hmutall "M444 mut: the bound is past the hook timeout" 's/( sleep 1;/( sleep 6;/' "pv240 pv243"
+hmutall "M446 mut: the watchdog keeps the caller's stdout" 's/( sleep 1; kill -9 \$rb_gp ) >\/dev\/null </( sleep 1; kill -9 $rb_gp ) </' "pv253"
+hmutall "M447 mut: rb_row reads a READBACK.md that is not a regular file" 's/^rb_row() { \[ -f "\$PROJ\/READBACK.md" \] || return 3; /rb_row() { /' "pv248 pv249"
+hmutall "M448 mut: rb_gates reads a READBACK.md that is not a regular file" '/^  \[ -f "\$PROJ\/READBACK.md" \] || return 0 # a regular file only/d' "pv250 pv251"
+hmutall "M452 mut: a 3 s bound leaves the watchdog's sleep running" 's/( sleep 1;/( sleep 3;/' "pv246"
+hmutall "M453 mut: the subshell's stderr is not dropped, bash's notice of the killed git reaches the hook's stderr" 's/^  exec 3<&0 2>\/dev\/null$/  exec 3<\&0/' "pv240 pv243"
 HD=$HP; reset; cp "$T/rb.off" "$T/p/READBACK.md" 2>/dev/null
 
 # K/V mutations: each rule cut out must fail its rows
@@ -3361,8 +3431,10 @@ tgmut() { # tgmut NAME SED_EXPR "ROWS" : test-guard.sh edited (the S rows copy h
   SRCH=
   if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
 }
-jmut "M248 mut: hooks.json test-guard command is back to || true" 's/; \[ \$? != 127 \] || {[^}]*}/ || true/' "s7 s9 s14"
-jmut "M249 mut: hooks.json command refuses on any failure, not only 127" 's/\[ \$? != 127 \]/[ $? = 0 ]/' "s12 s13"
+jmut "M248 mut: hooks.json test-guard command loses the 127 refusal" 's/; \[ \$rc != 127 \] || {[^}]*}//' "s7 s9 s14"
+jmut "M249 mut: hooks.json command lets exit 1 through" 's/\[ \$rc = 0 \] ||/[ $rc -le 1 ] ||/' "s18 s12"
+jmut "M449 mut: the refusal for other non-zero exits is removed" 's/; \[ \$rc = 0 \] || {[^}]*}//' "s16 s17 s18 s19 s12 s13"
+jmut "M451 mut: the refusal for other non-zero exits exits 0" 's/so the call is refused; tell the person\\" >&2; exit 2; }/so the call is refused; tell the person\\" >\&2; exit 0; }/' "s16 s17 s18 s19"
 tgmut "M250 mut: test-guard.sh fails open on a missing lib.sh again" 's/lib.sh" || exit 127/lib.sh" || exit 0/' "s8 s9 s10"
 reset
 # ---- mutation rows for config-check and its readers (docs/plans/pr-e2.md M254-M292; M268 and M274 cannot be built, see the PR report)

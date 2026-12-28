@@ -499,7 +499,7 @@ bmut "BM4 mut: the glob rule is removed" test-guard.sh 's/{ grep -aq .\[\]\*?\[{
 bmut "BM5 mut: the last-hit rule (V1) is removed" lib.sh 's/^    rb_hl="[$]rb_hu [$]rb_hk"; rb_hch=$/    [ "$rb_hk" = on ] || { rb_hl="$rb_hu $rb_hk"; rb_hch=; }/' "BP22"
 bmut "BM6 mut: the child-line requirement (V2) is removed" lib.sh 's/^  \[ "[$]rb_hl" = "[$]rb_wu off" \] && \[ -n "[$]rb_hch" \] && return 0$/  [ "$rb_hl" = "$rb_wu off" ] \&\& return 0/' "BP23"
 bmut "BM7 mut: a missing transcript fails open (V4)" claim-check.sh 's/^\[ -f "[$]tp" \] && \[ -r "[$]tp" \] || {.*$/[ -f "$tp" ] || exit 0/' "BP25"
-bmut "BM8 mut: the D6 refuse tail is removed" hooks.json 's/; \[ [$]? != 127 \] || { echo .* exit 2; }"/ || true"/' "BP31 BP32"
+bmut "BM8 mut: the D6 refuse tail is removed" hooks.json 's/; rc=[$][?]; .* exit 2; }"/ || true"/' "BP31 BP32"
 bmut "BM9 mut: test-guard fails open when lib.sh is missing" test-guard.sh 's/^\. "[$](dirname "[$]0")\/lib\.sh" || exit 127$/. "$(dirname "$0")\/lib.sh" || exit 0/' "BP32"
 bmut "BM10 mut: the install-copy early return in plugin_off is removed" config-check.sh 's/^  \[ -f "[$]RB_LIBDIR\/\.installed" \] && return 1$/  return 1/' "BP11 BP27 BP30 BP38"
 bmut "BM11 mut: the disableAllHooks rule is cut" config-check.sh 's/"disableAllHooks"\[ /"zzqq"[ /' "BP28"

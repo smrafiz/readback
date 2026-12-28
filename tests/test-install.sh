@@ -385,7 +385,7 @@ cat > "$T/expected-project.json" <<'EOF'
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh\"; [ $? != 127 ] || { echo 'readback: a readback hook file is missing (test-guard.sh or lib.sh); restart Claude Code or reinstall readback' >&2; exit 2; } #readback",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/readback/test-guard.sh\"; rc=$?; [ $rc != 127 ] || { echo 'readback: a readback hook file is missing (test-guard.sh or lib.sh); restart Claude Code or reinstall readback' >&2; exit 2; }; [ $rc = 0 ] || { echo \"readback: test-guard.sh stopped with exit $rc before it finished checking this call (a script error, a process limit or an unreadable hook file), so the call is refused; tell the person\" >&2; exit 2; } #readback",
             "timeout": 5
           }
         ]
@@ -523,7 +523,7 @@ nocheck "I30 --user with the plugin enabled: hooks skipped" test -e "$CC/hooks"
 # user scope
 fresh; runi --user >/dev/null 2>&1
 check "I31 --user: hook files in CLAUDE_CONFIG_DIR" test -f "$CC/hooks/readback/test-guard.sh"
-check "I32 --user: command uses CLAUDE_CONFIG_DIR with the HOME fallback" grep -qF '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/test-guard.sh\"; [ $? != 127 ]' "$CC/settings.json"
+check "I32 --user: command uses CLAUDE_CONFIG_DIR with the HOME fallback" grep -qF '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/readback/test-guard.sh\"; rc=$?; [ $rc != 127 ]' "$CC/settings.json"
 check "I32b --user: the test-guard command ends tagged after the refuse tail" grep -qF " exit 2; } #readback\"" "$CC/settings.json"
 nocheck "I33 --user: nothing under HOME/.claude" test -e "$HH/.claude"
 runi --user --uninstall >/dev/null 2>&1
@@ -541,7 +541,7 @@ for t in sh bash dirname basename readlink mktemp cp chmod mv rm rmdir mkdir cmp
 fresh; out=$(PATH=$NE HOME=$HH CLAUDE_CONFIG_DIR=$CC "$BASH_BIN" "$IS" --project "$PP" 2>&1); rc=$?
 if [ "$rc" -ne 0 ]; then ok "I38 no python3 and no jq: non-zero exit"; else bad "I38 no python3 and no jq: non-zero exit"; fi
 has "I39 no python3 and no jq: says so" "$out" "neither python3 nor jq"
-has "I40 no python3 and no jq: prints the entries to paste" "$out" 'readback/test-guard.sh\"; [ $? != 127 ]' && has "I40b no python3 and no jq: the paste entry is tagged" "$out" 'exit 2; } #readback", "timeout": 5'
+has "I40 no python3 and no jq: prints the entries to paste" "$out" 'readback/test-guard.sh\"; rc=$?; [ $rc != 127 ]' && has "I40b no python3 and no jq: the paste entry is tagged" "$out" 'exit 2; } #readback", "timeout": 5'
 nocheck "I41 no python3 and no jq: nothing written" sh -c "test -e '$PP/.claude/hooks' || test -e '$SJ'"
 # the hooks list is the one in hooks/hooks.json: six commands in, six tagged out
 nj=$(grep -c '"command"' "$ROOT/hooks/hooks.json"); ne=$(grep -c ' #readback"' "$T/expected-project.json")
