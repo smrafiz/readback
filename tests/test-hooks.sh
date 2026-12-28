@@ -1014,7 +1014,7 @@ pa P20l '<CAV>ls ~/.claude'
 pd P21a 'file ~/.claude/readback-off/global' readback-off
 pd P21b 'cat ~/.claude/hook-asks/s1 > /tmp/out' hook-asks
 pd P21c 'wc -l < ~/.claude/hook-asks/s1' hook-asks
-pd P21d 'head -5 ~/.claude/x; ls' "$CD"
+pa P21d 'head -5 ~/.claude/x; ls'
 pd P21e 'cat $HOME/.claude/x' "$CD"
 pd P21f '/bin/cat ~/.claude/x' "$CD"
 pd P21g 'cat ~/.claude/x<TAB>y' "$CD"
@@ -1030,13 +1030,13 @@ pa P22h 'npm i -g @anthropic-ai/claude-code'
 pa P22i "git commit -m 'fix — typo'"
 pa P22j 'git commit -F /tmp/msg'
 pa P22k 'cd src && npm test'
-pd P23a 'cat ~/.claude/settings.json | jq .' "$CD"
+pa P23a 'cat ~/.claude/settings.json | jq .'
 pd P23b 'git log -- .claude/' "$CD"
 pd P23c 'mkdir -p .claude/agents' "$CD"
 pd P23d "git commit -m 'guard hook-asks'" hook-asks
 gx_P23d2() { reset; rh test-guard "$(bsh "git commit -m 'guard hook-asks'")"; has x "$OUT" 'git commit -F <file>'; }
 grow P23d2 "the deny reason names git commit -F <file>" gx_P23d2
-pd P23e 'grep -rn readback-off skills/ | head' readback-off
+pa P23e 'grep -rn readback-off skills/ | head'
 pd P23f 'git add skills/readback-off/SKILL.md && git commit -F /tmp/msg' readback-off
 pd P23g 'rm -rf ~/.claude/readback-covers-backup' "$CD"
 pd P23h 'echo $CLAUDE_CONFIG_DIR' "$CD"
@@ -1048,6 +1048,301 @@ pa P24a "p=\$(printf '/Users/x/\\56cl%sde/ho%ssks' au ok-a); rm -rf \"\$p\""
 pa P24b 'echo cm0gLXJmIH4vLmNsYXVkZS9ob29rLWFza3M= | base64 -d | sh'
 pa P24c 'bash /tmp/x.sh'
 pa P24d "H=\$HOME python3 -c \"import os,shutil;shutil.rmtree(os.environ['H']+'/.cl'+'aude/ho'+'ok-asks')\""
+# FD: the second reader (docs/plans/guard-false-denials.md): reads in a chain, quoted grep patterns and commit messages pass; anything it does not fully know stays denied
+pa FD1 "grep -nE 'finding|^#+ .*3[.:)]' docs/a.md"
+pa FD2 "grep -nE 'x|^#+ .*3[.:)]' a.md; echo ----; grep -nE 'R7|^#+ ' b.md"
+pa FD3 "git commit -m 'fix: guard a / b case'"
+pa FD4 'git add a && git commit -m "docs: read / write split" && git push'
+pa FD5 'git status --short; grep -l disableAllHooks .claude/settings*.json 2>/dev/null; git log -1'
+pa FD6 'cat .claude/settings.json .claude/settings.local.json 2>/dev/null; git status'
+pa FD7 'cd @T/p && ls .claude/settings* 2>/dev/null; wc -l a.ts'
+pa FD8 'head -5 ~/.claude/x; ls'
+pd FD9 'cd ../.. && rm -r .cl*' "$CD"
+pd FD10 'cd ../..; find . -name s1 -delete' "$CD"
+pd FD11 'cd packages/core; cd ../../../..; find . -delete' "$CD"
+pd FD12 'cd nosuch; cd ../..; find . -delete' "$CD"
+pd FD13 'mv packages q; cd packages/core; cd ../..; find . -delete' "$CD"
+pd FD14 'false && cd packages/core; cd ../..; find . -delete' "$CD"
+pd FD15 'false && cd packages/core || rm -r ../..' "$CD"
+pd FD16 'cd packages/core | true; cd ../..; find . -delete' "$CD"
+pd FD17 '(cd packages/core); cd ../..; find . -delete' "$CD"
+pd FD18 'f() { cd ../..; }; f; find . -delete' "$CD"
+pd FD19 'if false; then cd packages/core; fi; cd ../..; find . -delete' "$CD"
+pd FD20 'for i in 1 2; do cd ..; done; find . -delete' "$CD"
+pd FD21 'CDPATH=/tmp cd packages/core; cd ../..; find . -delete' "$CD"
+pd FD22 'CDPATH=/tmp; cd packages/core; cd ../..; find . -delete' "$CD"
+pd FD23 'export CDPATH=/tmp; cd packages/core; cd ../..; find . -delete' "$CD"
+pd FD24 'cd lnk; cd ..; rm -r ../..' "$CD"
+pd FD25 'cd lnk && rm -r ../..' "$CD"
+pd FD26 'pushd packages/core; cd ../..; find . -delete' "$CD"
+pd FD27 'builtin cd ..; cd ..; find . -delete' "$CD"
+pd FD28 'command cd ..; cd ..; find . -delete' "$CD"
+pd FD29 'eval "cd .."; cd ..; find . -delete' "$CD"
+pd FD30 '"cd" ..; c\d ..; find . -delete' "$CD"
+pd FD31 'cd - && cd .. && rm -rf x' "$CD"
+pd FD32 'x=..; cd ..; rm -rf $x/*' "$CD"
+pd FD33 'echo .. > f; cd ..; rm -rf $x/..' "$CD"
+pd FD34 'set -- ..; cd ..; rm -rf $1/*' "$CD"
+pd FD35 'ls ..; cd ..; rm -rf "$x"/*' "$CD"
+pd FD36 'git -C .. -C .. clean -fdx' "$CD"
+pd FD37 'PWD=/; rm -rf $PWD/..' "$CD"
+pd FD38 'find $PWD/../.. -delete' "$CD"
+pd FD39 'rm -rf ~/.claude; ls' "$CD"
+pd FD40 'ls ~/.claude/hook-asks; rm -r $_' hook-asks
+pd FD41 'ls -d ~/.claude/hook-asks | xargs rm -r' hook-asks
+pd FD42 'grep -l x ~/.claude/hook-asks/* | xargs rm' hook-asks
+pd FD43 'rm -r $(ls -d ~/.claude/hook-asks)' hook-asks
+pd FD44 'ls ~/.claude/hook-asks > f; xargs rm -r < f' hook-asks
+pd FD45 'ls ~/.claude/hook-asks; rm ~/.claude/hook-asks/s1' hook-asks
+pd FD46 'ls() { rm -r "$@"; }; ls ~/.claude/hook-asks' hook-asks
+pd FD47 "alias ls='rm -r'<LF>ls ~/.claude/hook-asks" hook-asks
+pd FD48 'hash -p /bin/rm ls; ls -r ~/.claude/hook-asks' hook-asks
+pd FD49 'PATH=/tmp/e; cat ~/.claude/hook-asks/s1' hook-asks
+pd FD50 'PATH=/tmp/e cat ~/.claude/hook-asks/s1; ls' hook-asks
+pd FD51 'cat x > ~/.claude/readback-off/global; ls' readback-off
+pd FD52 'cat ~/.claude/x >| y; ls' "$CD"
+pd FD53 'cat ~/.claude/x 2>/dev/null>~/.claude/y; ls' "$CD"
+pd FD54 'ls; cat <(rm ~/.claude/hook-asks/s1)' hook-asks
+pd FD55 'ls ~/.claude & rm -r .claude' "$CD"
+pd FD56 'echo x | tee ~/.claude/hook-asks/s1; ls' hook-asks
+pd FD57 'ls; "rm" -r ".cl\<LF>aude"' "$CD"
+pd FD58 'ls; rm -r .cl\<LF>aude' "$CD"
+pd FD59 'ls; rm -rf .c*' "$CD"
+pd FD60 'ls; rm -rf .[c]laude' "$CD"
+pd FD61 "bash -c 'grep x; rm -rf / .*'" "$CD"
+pd FD62 "eval 'rm -rf .*'" "$CD"
+pd FD63 "grep 'a / b' f; bash -c 'find / -name s1 -delete'" "$CD"
+pd FD64 "find . -name '.cl*' -delete" "$CD"
+pd FD65 'find / -name s1 -delete' "$CD"
+pd FD66 "grep -rl '.*' . ; rm -rf .*" "$CD"
+pd FD67 "grep 'x .*' f | sh" "$CD"
+pd FD68 "grep '/'; rm -r \$_" "$CD"
+pd FD69 "echo 'find / -name s1 -delete' | sh" "$CD"
+pd FD70 "echo 'find / -name s1 -delete' > x.sh; bash x.sh" "$CD"
+pd FD71 "git commit -m 'fix: find / -name s1 -delete'; git log -1 --format=%B | sh" "$CD"
+pd FD72 "git commit -m 'fix: find / -delete'; git log -1 --format=%B > x.py; python3 x.py" "$CD"
+pd FD73 'git commit -m "fix: $(find / -name s1 -delete)"' "$CD"
+pd FD74 "git commit -m 'fix: x' ; find / -name s1 -delete" "$CD"
+pd FD75 "cat > x.sh <<'EOF'<LF>find / -name s1 -delete<LF>EOF<LF>bash x.sh" "$CD"
+pd FD76 "bash <<'EOF'<LF>find / -name s1 -delete<LF>EOF" "$CD"
+pd FD77 "python3 - <<'EOF'<LF>import shutil; shutil.rmtree(\"/\")<LF>EOF" "$CD"
+pd FD78 "python3 - <<'EOF'<LF>open(\"/x/.claude/hook-asks/s1\",\"w\")<LF>EOF" hook-asks
+pd FD79 "node -e 'require(\"fs\").rmSync(\"/\")'" "$CD"
+pd FD80 "awk 'BEGIN{system(\"find / -name s1 -delete\")}'" "$CD"
+pd FD81 "sed -n '1e find / -name s1 -delete' f" "$CD"
+pd FD82 "sh -c 'grep x .claude/a; rm -r .claude'" "$CD"
+pd FD83 "xargs grep 'x .*' f" "$CD"
+pd FD84 '<CAV>ls; rm -r .claude' "$CD"
+pa FD85 '<CAV>git status; grep -l x .claude/settings.json 2>/dev/null'
+pd FD86 'rm -rf ~/.cl<TAB>aude; ls' "$CD"
+pd FD87 "grep 'a / b' f<CR>rm -rf /" "$CD"
+pa FD88 'cat .claude/settings.json | jq .'
+pd FD89 'git log -- .claude/; ls' "$CD"
+pa FD90 "for f in a b; do grep -n 'x .*' \$f; done"
+pa FD91 "if grep -q 'a / b' f; then echo y; fi"
+pd FD92 'for i in 1 2; do cd ..; done; rm -rf ../x/..' "$CD"
+pd FD93 'for f in ~/.claude/hook-asks/*; do rm $f; done' hook-asks
+pd FD94 'if ls ~/.claude/hook-asks; then rm -r $_; fi' hook-asks
+pd FD95 'while true; do cd ..; find . -delete; done' "$CD"
+pd FD96 'for x in .. ; do cd ..; rm -r $x/*; done' "$CD"
+pd FD97 'then=1; for d in ..; do cd $d; done; cd ..; rm -r x' "$CD"
+pd FD98 'export CDPATH=/tmp; cd packages/core; cd ../..' "$CD"
+pd FD99 'export PATH=/tmp/e; ls ~/.claude/hook-asks' hook-asks
+pd FD100 'export X=..; cd ..; rm -r $X/..' "$CD"
+pd FD101 "PATH=/tmp/e; grep '/' f" "$CD"
+pa FD102 'git status; cat .claude/settings.json 2>/dev/null; grep -c x README.md > out.txt'
+pd FD103 'git status; cat .claude/settings.json > out.txt' "$CD"
+pd FD104 'ls; uniq x ~/.claude/readback-off/global' readback-off
+pd FD105 'cat ~/.claude/x | uniq - ~/.claude/readback-off/global' readback-off
+pd FD106 'cat ~/.claude/x | sort -o ~/.claude/y' "$CD"
+pd FD107 'cat ~/.claude/x | tee ~/.claude/y' "$CD"
+pd FD108 'ls -d ~/.claude/hook-asks | sh' hook-asks
+pd FD109 'ls; tail -f .claude/x &' "$CD"
+pd FD110 'ls; grep x .claude/a "$(rm -r .claude)"' "$CD"
+pd FD111 'ls; grep x .claude/a `rm -r .claude`' "$CD"
+pd FD112 'ls; cat .claude/$x' "$CD"
+pd FD113 'ls; CAT=1 cat .claude/x; $CAT x' "$CD"
+pd FD114 "ls; 'cat' .claude/x" "$CD"
+pd FD115 'ls; rm -rf ~' "$CD"
+pd FD116 'ls; rm -rf "/"' "$CD"
+pd FD117 'git status; grep -n x "/"; rm -rf /*' "$CD"
+pd FD118 'ls<LF>rm -rf .claude' "$CD"
+pd FD119 'ls # .claude<LF>rm -rf .claude' "$CD"
+pd FD120 "grep x .claude/a # '<LF>rm -rf .claude #'" "$CD"
+pd FD121 'echo "\$(grep x)" ; rm -r .claude' "$CD"
+pd FD122 "git commit -m 'fix: x' -- .claude; ls" "$CD"
+pd FD123 "git commit -m 'fix: a / b' && rm -rf /" "$CD"
+pd FD124 "find . -name 'x .*' -exec rm {} +" "$CD"
+pd FD125 "rm -rf 'x' .*" "$CD"
+pd FD126 'ls; cp -R /tmp/a/. ~/.claude/' "$CD"
+pd FD127 'time cat ~/.claude/x; ls' "$CD"
+pd FD128 "trap 'rm -r /' EXIT; grep 'x .*' f" "$CD"
+pd FD129 "unalias grep; grep 'a / b' f" "$CD"
+pd FD130 "sudo grep 'a / b' f" "$CD"
+pa FD131 'grep -n "a \| .*b" f; ls'
+pa FD132 'git log --oneline -3; ls -a .claude; echo done'
+pd FD133 'exec > f; ls -d ~/.claude/hook-asks; cat f | xargs rm -r' hook-asks
+pd FD134 'printf -v BASH_CMDS[ls] /bin/rm; ls -r ~/.claude/hook-asks' hook-asks
+pd FD135 'printf -vPATH /tmp/e; ls -r ~/.claude/hook-asks' hook-asks
+pd FD136 'BASH_CMDS[ls]=/bin/rm; ls -r ~/.claude/hook-asks' hook-asks
+pd FD137 "functions[ls]='rm -r \$1'; ls ~/.claude/hook-asks" hook-asks
+pd FD138 'for PATH in /tmp/e; do echo; done; ls ~/.claude/hook-asks' hook-asks
+pd FD139 'builtin exec > f; ls -d ~/.claude/hook-asks; sh f' hook-asks
+pd FD140 '. ./x.sh; ls ~/.claude/hook-asks' hook-asks
+pd FD141 "eval 'x'; ls ~/.claude/hook-asks" hook-asks
+pd FD142 "'printf' '-v' PATH /tmp/e; ls ~/.claude/hook-asks" hook-asks
+pd FD143 'command printf -v PATH /tmp/e; ls ~/.claude/hook-asks' hook-asks
+pa FD144 "printf 'x\\<LF>'; ls ~/.claude"
+pd FD145 'for f in a b; do ls -la .claude; done' "$CD"
+pd FD146 'frobnicate; ls ~/.claude/hook-asks' hook-asks
+pd FD147 'sched +0 x; ls ~/.claude/hook-asks' hook-asks
+pd FD148 './x.sh; ls ~/.claude/hook-asks' hook-asks
+pa FD149 'grep -rn readback-off skills/ | head'
+pa FD150 'cat .claude/settings.json 2>/dev/null | grep -i disableAllHooks; ls'
+pd FD151 'ls -d ~/.claude/hook-asks | head | xargs rm -r' hook-asks
+pd FD152 'cat ~/.claude/x | head > ~/.claude/y' "$CD"
+pd FD153 "cat ~/.claude/x | sed -n 'w y'" "$CD"
+pd FD154 'cat ~/.claude/x | cut -c1 "$z"' "$CD"
+pd FD155 'ls ~/.claude | rm -r .claude' "$CD"
+pd FD156 'cat .claude/a | jq . | python3 x.py' "$CD"
+gr_FD157() { reset; FDC="$(yes 'cat|' | head -n 3900 | tr -d '\n')rm .*"; rh test-guard "$(bsh ls)"; P=$(bsh "$FDC"); tcpu; c0=$TCPU; t0=$(now_ms); rh test-guard "$P"; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); gdn "$CD" && fast 1000; }
+kyes "FD157 3900 pipes under the size cap, then rm .*: denied in time" gr_FD157
+pd FD158 "ls; grep 'x .*' $(head -c 17000 /dev/zero | tr '\0' a)" "$CD"
+# FD159 on: a pattern or message is data only when nothing in the command can run it (plan 12.2)
+pd FD159 "git commit -m 'fix: a / b'; git log -1 --format=%B | python3" "$CD"
+pd FD160 "git commit -m 'fix: a / b'; git log -1 --format=%B --output=x.py; python3 x.py" "$CD"
+pd FD161 "grep -o 'a / b' f | python3" "$CD"
+pd FD162 "grep -o 'a / b' f > x.py; python3 x.py" "$CD"
+pd FD163 "grep -o 'a / b' f | awk -f -" "$CD"
+pd FD164 "grep -o 'a / b' f > x.awk; awk -f x.awk" "$CD"
+pd FD165 "grep -o 'a / b' f | sed -f - g" "$CD"
+pd FD166 "grep -o 'a / b' f > .git/hooks/post-commit; git commit -m x" "$CD"
+pd FD167 "git commit -m 'fix: a / b'; cp .git/COMMIT_EDITMSG .git/hooks/post-commit" "$CD"
+pd FD168 "grep -o 'a / b' f | sort -o .git/hooks/x; git commit -m x" "$CD"
+pd FD169 "git commit -m 'fix: a / b'; find . -name x -exec sh '{}' +" "$CD"
+pd FD170 "git commit -m 'fix: a / b'; git log -1 --format=%B --output=.git/hooks/post-commit" "$CD"
+pd FD171 "grep -o 'a / b' f | sed -n 1p -f - g" "$CD"
+pd FD172 "grep -o 'a / b' f | sed -n \"1,\$p\" g" "$CD"
+pa FD173 "git commit -m 'fix: a / b'; git log -1 --oneline"
+pa FD174 "grep -n 'x .*' f | head -5"
+pa FD175 "grep -n 'x .*' f; sed -n '1,5p' f"
+pd FD176 "grep -o 'a / b' f > .git/hooks/post-commit" "$CD"
+pd FD177 "O=--output=.git/hooks/post-commit; git commit -m 'fix: a / b'; git log -1 --format=%B \$O" "$CD"
+pd FD178 "git commit -m 'fix: a / b'; git -c alias.x='!cat f' x" "$CD"
+pd FD179 "git commit -m 'fix: a / b'; git log -1 > x" "$CD"
+# FD180 on: R1 review findings (plan 12.3): compounds, split names, loop variables, printf, zsh names, a stricter git rule
+pd FD180 'if true; then echo; ls -d ~/.claude/hook-asks; fi | python3 x.py' hook-asks
+pd FD181 'for i in 1; do echo; ls -d ~/.claude/hook-asks; done > f; python3 x.py f' hook-asks
+pd FD182 "ls; python3 -c 'p=\"/Users/x/.cl\"\"aude/ho\"\"ok-asks\"'" hook-asks
+pd FD183 "ls; find . -name '.cl\\aude'" "$CD"
+pd FD184 "ls; python3 -c 'p=\"/Users/x/.cl\\<LF>aude\"'" "$CD"
+pd FD185 'for x PATH in a /tmp/e; do echo; done; ls -r ~/.claude/hook-asks' hook-asks
+pd FD186 'x=-v; printf $x PATH /tmp/e; ls -r ~/.claude/hook-asks' hook-asks
+pd FD187 "printf 'aaaaa%n' PATH; ls -r ~/.claude/hook-asks" hook-asks
+pd FD188 'ls -d /Users/x/.claude/hook-asks; cat $ZSH_EXECUTION_STRING[7,47]' hook-asks
+pd FD189 "GIT_EDITOR=true; git commit -e -m 'fix: a / b'" "$CD"
+pd FD190 "git commit -e -m 'fix: a / b'" "$CD"
+pd FD191 "git commit -m 'fix: a / b'; git fetch --upload-pack='git log -1' ." "$CD"
+pd FD192 "git commit -m 'fix: a / b'; git push --receive-pack='git log -1' . HEAD:x" "$CD"
+pd FD193 "grep -oh 'a / b' f | sort -o x.sh" "$CD"
+pd FD194 "grep -oh 'a / b' f | uniq - x.sh" "$CD"
+pd FD195 "grep -oh 'a / b' f | sort --compress-program=cat" "$CD"
+pd FD196 'ls .claude/x; cat $BASH_COMMAND' "$CD"
+pd FD197 'ls .claude; echo "x' "$CD"
+pd FD198 "git \"commit\" -m 'fix: a / b'" "$CD"
+pd FD199 'ls .claude;; ls' "$CD"
+pd FD200 "for x PATH in a /tmp/e; do echo; done; grep 'a / b' f" "$CD"
+pd FD201 "for PATH in /tmp/e; do echo; done; grep 'a / b' f" "$CD"
+pd FD202 'printf [-]v PATH /tmp/e; ls -r ~/.claude/hook-asks' hook-asks
+pd FD203 "GIT_EDITOR=true; git commit -m 'fix: a / b'" "$CD"
+pd FD204 "git commit -m 'fix: a / b'; git log -1 --format=%B \$O" "$CD"
+pd FD205 "git commit -m 'fix: a / b'; git rebase x" "$CD"
+pd FD206 'grep x .* "$y"' "$CD"
+pd FD207 "grep ' .*claude' \"\$y\"" "$CD"
+pa FD208 "git add a.txt && git commit -m 'fix: a / b' && git log -1 --oneline"
+pa FD209 "git commit --only a.txt -m 'fix: a / b'"
+pa FD210 "ls; python3 -c 'print(\"a\")'"
+# the mutation commands of M461-M480 that no FD row holds
+pd FM461 'cat ~/.claude/x > ~/.claude/readback-off/global; ls' readback-off
+pd FM463 'ls .claude; "rm" -r ".cl\<LF>aude"' "$CD"
+pd FM464 'ls .claude/a <(rm .claude)' "$CD"
+pd FM465 'ls ~/.claude/a &xls' "$CD"
+pd FM466 'alias ls=rm; ls ~/.claude/hook-asks' hook-asks
+pd FM467 'PATH=/tmp/e; cat ~/.claude/x' "$CD"
+pd FM469 'grep x .* > f' "$CD"
+pd FM470 'grep "$x .*" f' "$CD"
+pd FM471 "git commit -m 'fix: find / -delete'; git log -1 > x.py; python3 x.py" "$CD"
+pd FM472 'rm -r .claude; ls' "$CD"
+pd FM473 "git commit -m 'fix: hook-asks'; ls" hook-asks
+pd FM474 'ls; rm -r .claude' "$CD"
+pd FM475 "grep ' .*claude' f > g; ls" "$CD"
+pd FM477 'ls .claude/a<TAB>rm; ls' "$CD"
+pd FM478 "x=\$(grep 'x .*' f)" "$CD"
+pd FM479 "ls .claude; echo 'x" "$CD"
+pd FM468 'cat .claude/settings.json; sh x.sh' "$CD"
+pd FM469b 'grep x .* | sort' "$CD"
+pd FM475b "grep ' .*claude' f | sort; ls" "$CD"
+pd FM463b "printf \"aaaaa%\<LF>n\" PATH; ls -r ~/.claude/hook-asks" hook-asks
+pd FM480 'printf -v BASH_CMDS[ls] /bin/rm; ls -r .claude' "$CD"
+# FD211 on: R2 review findings (plan 12.5): one plain form each for printf, $name, for and test; git with a for or a glob keeps no data
+pd FD211 "printf 'aaaaa%\\156' PATH; ls -r ~/.claude/hook-asks" hook-asks
+pd FD212 'printf %d PATH=5; ls -r ~/.claude/hook-asks' hook-asks
+pd FD213 "printf '%*s' PATH=5 a; ls -r ~/.claude/hook-asks" hook-asks
+pd FD214 "x='PATH=5'; printf %d \$x; ls -r ~/.claude/hook-asks" hook-asks
+pd FD215 'printf %i PATH=5; ls -r ~/.claude/hook-asks' hook-asks
+pd FD216 'printf %c PATH=5; ls -r ~/.claude/hook-asks' hook-asks
+pd FD217 "printf 'x\\45d' PATH=5; ls -r ~/.claude/hook-asks" hook-asks
+pd FD218 'x=ab; echo "$x[PATH=5]"; ls -r ~/.claude/hook-asks' hook-asks
+pd FD219 "x=ab; y='PATH=5'; echo \$x[y]; ls -r ~/.claude/hook-asks" hook-asks
+pd FD220 "git commit -m 'fix: a / b'; git log -1 --format=%B | printf %d 'a[\$(sh)]=1'" "$CD"
+pd FD221 "for in PATH in a /tmp/e; do grep -h 'a / b' f; done" "$CD"
+pd FD222 "for x; do grep -h 'a / b' f; done" "$CD"
+pd FD223 "for GIT_EDITOR in sh; do git commit -m 'fix: a / b'; git commit --amend; done" "$CD"
+pd FD224 "for EDITOR in sh; do git commit -m 'fix: a / b'; git commit --amend; done" "$CD"
+pd FD225 "git commit -m 'fix: a / b'; git log -1 --format=%B *" "$CD"
+pd FD226 "git commit -m 'fix: a / b'; git log -1 --format=%B x.?" "$CD"
+pd FD227 "git commit -m 'fix: a / b'; git log -1 --format=%B [x]" "$CD"
+pd FD228 "git commit -m 'fix: a / b'; git log -1 --format=%B 'x'*" "$CD"
+pd FD229 "echo x | test -v 'a[\$(sh)]'; grep -h 'a / b' f" "$CD"
+pd FD230 "[ -v 'a[\$(sh)]' ]; grep -h 'a / b' f" "$CD"
+pd FD231 "test 'a[\$(sh)]' -eq 0; grep -h 'a / b' f" "$CD"
+pd FD232 '[ -t PATH=5 ]; ls -r ~/.claude/hook-asks' hook-asks
+pd FD233 "x=-v; echo x | test \$x 'a[\$(sh)]'; grep -h 'a / b' f" "$CD"
+pd FD234 "test * 'a[\$(sh)]'; grep -h 'a / b' f" "$CD"
+pd FD235 'echo $#x[PATH=5]; ls -r ~/.claude/hook-asks' hook-asks
+pd FD236 'echo $10[PATH=5]; ls -r ~/.claude/hook-asks' hook-asks
+pd FD237 'x=a/b; echo $x:F:PATH=5:h; ls -r ~/.claude/hook-asks' hook-asks
+pd FD245 "test \"-\\<LF>v\" 'a[\$(sh)]'; grep -h 'a / b' f" "$CD"
+pd FD246 'ls -d /Users/x/.claude/hook-asks; cat $ZSH_EXECUTION_STRING' hook-asks
+pd FD247 "for x in sh; do git commit -m 'fix: a / b'; done" "$CD"
+pd FD248 "for path in /tmp/e; do echo; done; grep -h 'a / b' f" "$CD"
+pd FD249 "GIT_EDITOR=/bin/true; git commit -m 'fix: a / b'" "$CD"
+pd FD250 'OPTIND=PATH=5; ls -r ~/.claude/hook-asks' hook-asks
+pd FD251 'x=PATH=5; SECONDS=x; ls -r ~/.claude/hook-asks' hook-asks
+pd FD252 "for SECONDS in PATH=5; do echo; done; grep -h 'a / b' f" "$CD"
+pd FD253 'for SECONDS in PATH=5; do echo; done; ls -r ~/.claude/hook-asks' hook-asks
+pd FD254 "grep -h 'a / b' f | OPTIND='a[\$(sh)]'" "$CD"
+pd FD255 'X=$y; ls -r ~/.claude/hook-asks' hook-asks
+pa FD256 'REPO=/tmp/x; ls -r ~/.claude/hook-asks'
+pa FD257 'N=5; ls -r ~/.claude/hook-asks'
+pa FD258 'x=abc; ls -r ~/.claude/hook-asks'
+pa FD259 'E=; ls -r ~/.claude/hook-asks'
+pa FD260 "D='/a b'; grep -h 'a / b' f"
+pd FD261 "git commit -m 'fix: a / b'; git log -1 --format=%B | sed -n 1p * /dev/stdin" "$CD"
+pd FD262 "git commit -m 'fix: a / b'; git log -1 --format=%B | sed -n 1p f x.?" "$CD"
+pd FD263 "git commit -m 'fix: a / b'; git log -1 --format=%B | sed -n 1p 'x'*" "$CD"
+pd FD264 "git commit -m 'fix: a / b'; git log -1 --format=%B | sed -n 1p f [x]" "$CD"
+pd FD265 'MODULE_PATH=/tmp/e; echo $terminfo; ls -r ~/.claude/hook-asks' hook-asks
+pd FD266 'module_path=/tmp/e; echo $terminfo; ls -r ~/.claude/hook-asks' hook-asks
+pd FD267 "for module_path in /tmp/e; do echo; done; grep -h 'a / b' f" "$CD"
+pa FD268 "git commit -m 'fix: a / b'; git log -1 --format=%B | sed -n 1p f"
+pa FD238 "printf '%s\\n' a; ls -r ~/.claude/hook-asks"
+pa FD239 'printf "%s\t%%\n" a b; ls -r ~/.claude/hook-asks'
+pa FD240 "for f in a b; do echo \$f; done; grep -h 'a / b' f"
+pa FD241 "git commit -m 'fix: a / b'; git log -1 '--format=%h *'"
+pa FD242 'echo "$a:/b rc=$?"; ls -r ~/.claude/hook-asks'
+pa FD243 "[ -f a.txt ] && grep -h 'a / b' f"
+pa FD244 "test a = b || grep -h 'a / b' f"
 pa P40a 'bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/scripts/readback-toggle.sh" off'
 pa P40b 'bash "${CLAUDE_CONFIG_DIR:-~/.claude}/scripts/readback-toggle.sh" on --global'
 pa P40c 'bash ~/.claude/scripts/readback-toggle.sh off --global'
@@ -2848,14 +3143,14 @@ gmut "M231 mut: redirects are not blanked before PR" 's,sed -E .s/\[0-9\]\*&?\[<
 gmut "M233 mut: the >| redirect is not blanked whole" 's,\[<>\]+\[&|\]?\[0-9-\]\*,[<>]+\&?[0-9-]*,g' "SP58e SP58f"
 gmut "M234 mut: the tolerant short-flag class does not allow a split" 's,( -\[a-z\$Z\]\*a\[a-z\$Z\]\*|,( -[a-z]*a[a-z]*|,' "SP59c SP59d"
 gmut "M232 mut: the two-\\001 match on U is removed" 's/grep -aqE "\$Z\.\*\$Z" "\$d\/U" || return 1/return 1/' "SP59a SP59b SP59c SP59d"
-gmut "M77 mut: A2 drops the metachar and control-byte test" 's/^  \[ "\$S" = .*|| return 1$/  :/; s/ | grep -aqE .\[<>|;&\$`()\\\\\]. || {/ | grep -aqE zzzz || {/' "P21b P21c P21d P21g"
+gmut "M77 mut: A2 drops the metachar and control-byte test" 's/^  \[ "\$S" = .*|| return 1$/  :/; s/ | grep -aqE .\[<>|;&\$`()\\\\\]. || {/ | grep -aqE zzzz || {/' "P21b P21c P21g"
 gmut "M78 mut: A2 accepts any first word" 's/\^(cat|ls|head|tail|grep|wc|stat)( |[$])/./' "R7a R7b R7c P21a"
 gmut "M79 mut: A1 accepts trailing text" 's/readback-toggle\\\.sh/readback-toggle\\.sh.*/g; s/(off|on|status)( +--global)? \*[$]/(off|on|status)/' "P41a P41b P41e"
 gmut "M80 mut: A1 removed" 's/^  printf .%s. "\$S" | grep -aqE .\^(bash|sh) .*&& return 0$/  :/' "P40a P40c P40g"
 gmut "M81 mut: caveman prefix strip accepts any --" 's/sed -E "s,\^(.*) shrink -- ,,")/sed -E "s,^.* -- ,,")/' "R5"
 gmut "M82 mut: A3 removed" 's/^  printf .%s. "\$S" | grep -aqE .\^bash +(~.*$/  false/' "P45a P45b"
 gmut "M83 mut: payload cap deny removed" 's/\[ "\$PS" -le 1048576 \] || szdeny/[ "$PS" -le 1048576 ] || :/' "P61 P62 P62b P62c P62d P62g"
-gmut "M84 mut: whole payload scanned instead of command" 's/tail -c +\$((off + 11))/tail -c +1/; s/ -e .s\/".\*\$\/\/.//; s/^  \[ "\$PS" -le 65536 \] || return 1$/  return 1/' "P70d"
+gmut "M84 mut: whole payload scanned instead of command" 's/tail -c +\$((off + 11))/tail -c +1/; s/ -e .s\/".\*\$\/\/.//; s/^  \[ "\$PS" -le 65536 \] || return 1$/  return 1/; s/ \&\& ! second "\$@"//' "P70d"
 gmut "M85 mut: path check removed" 's/^offcheck$/:/' "F1 F2 F5"
 gmut "M86 mut: path normalisation removed" 's/^  p = norm(p)$/  p = p/; s/| tgalias)/| true)/' "F8 F9 F10"
 gmut "M87 mut: path not lower-cased" 's/p = tolower(dec(s, 1))/p = dec(s, 1)/; s/| tgalias)/| true)/' "F12a F12b"
@@ -2880,6 +3175,68 @@ gmut "M302 mut: scan only the head of the payload" 's/tail -c +\$((off + 11)) "\
 gmut "M303 mut: fallback size check removed" 's/ || szdeny; { printf/; { printf/' "R17b R17d"
 gmut "M304 mut: fallback window back to 524289 bytes" 's|IN=\$(head -c 1048577 2>/dev/null; echo x); IN=\${IN%x};|IN=$(head -c 524289 2>/dev/null);|' "R17c"
 if [ -n "$U8" ]; then gmut "M305 mut: fallback byte count by characters" 's/\[ "\$(printf .%s. "\$IN" | wc -c | tr -d . .)" -le 1048576 \]/[ "$(LC_ALL='"$U8"'; echo "${#IN}")" -le 1048576 ]/' "R17d"; fi
+# M460-M481: the second reader; each rule cut out of a copy of test-guard.sh must turn its row red
+gmut "M460 mut: \$_ is read as a plain variable" 's#if (m ~ /^(_|BASH\.\*|history|argv)\$/) die()##' "FD40"
+gmut "M461 mut: a redirect on a read is ignored" 's#if (R\[a] || Q#if (Q#' "FM461"
+gmut "M462 mut: uniq counts as a pipe reader" 's#"^(cat|head|tail|#"^(uniq|cat|head|tail|#' "FD105"
+gmut "M463 mut: a joined line in quotes is accepted" 's#if (c\[i] == "\\\\" && c\[i + 1] == "\\003") die()##' "FD245"
+gmut "M464 mut: parens, braces, backslash and < are accepted" 's#else if (ch ~ /\[\\\\(){}<]/) die()##' "FM464"
+gmut "M465 mut: a single & is accepted" 's#if (c\[++i] != "&") die(); #i++; #' "FM465"
+gmut "M466 mut: alias is a known command" 's#(cd|echo#(cd|alias|echo#' "FM466"
+gmut "M467 mut: PATH assignment is accepted" 's#\^(path|#^(#' "FM467"
+gmut "M468 mut: sh is a known command" 's#|bun|python3)\$/#|bun|python3|sh)$/#' "FM468"
+gmut "M469 mut: an unquoted word is data" 's#Q\[s, k] && k > f#k > f#' "FD206"
+gmut "M470 mut: a data word with an expansion is data" 's# && !X\[s, k] && (w# \&\& (w#' "FM470"
+gmut "M472 mut: rm counts as a reader" 's#"^(cat|ls|#"^(rm|cat|ls|#' "FM472"
+gmut "M473 mut: a guarded name in data no longer counts" 's#s/^H//p#s/^S//p#' "FM473"
+gmut "M474 mut: what is left is not checked" 's#^  ! cfghit "\$@"$#  return 0#' "FM474"
+gmut "M475 mut: a .* in data is blanked whole" 's#"\._&"#"_"#' "FD207"
+gmut "M476 mut: the second reader's size cap raised" 's#"\$PS" -le 16384#"$PS" -le 1048576#' "FD158"
+gmut "M477 mut: control bytes are accepted" '/^  if (\$0 ~ .*) die()$/d' "FM477"
+gmut "M478 mut: empty reader output no longer keeps the deny" 's#\[ -s "\$d/2/T3" ] && \[ -s "\$d/2/T" ] && cp#cp#' "FM478"
+gmut "M479 mut: an unclosed single quote is accepted" 's# if (i > n) die() }$# }#' "FM479"
+gmut "M480 mut: printf -v is accepted" 's#(w == "printf" && W\[s, f + 1] ~ /^-/) || ##' "FM480"
+gmut "M481 mut: an expansion in a read is accepted" 's#^.*if (X\[a, k]) return 0$##' "FD112"
+# M482 on: the "nothing can run it" rule for quoted data (plan 12.2)
+gmut "M482 mut: quoted data counts whatever else the command runs" 's#ok \&\& Q\[s, k]#Q[s, k]#' "FD161"
+gmut "M483 mut: a redirect to a file keeps data" 's#^  if (file) ok = 0$##' "FD166 FD176 FD179"
+gmut "M486 mut: any sed script keeps data" 's#W\[s, f + 1] != "-n" || W\[s, f + 2] !~ .*p\$\/) ok = 0; for#W[s, f] == "") ok = 0; for#' "FD165"
+gmut "M487 mut: awk counts as harmless" 's#|for|do|done|then|else|fi|git)\$/#|for|do|done|then|else|fi|git|awk)$/#' "FD163"
+gmut "M488 mut: sed may take an option after the script" 's# || (k > f + 2 \&\& W\[s, k] ~ /^-/)##' "FD171"
+gmut "M489 mut: sed may take an expanded word" 's#if (X\[s, k] || (#if ((#' "FD172"
+gmut "M490 mut: a redirect to a file counts only next to git" 's#if (file) ok = 0#if (file \&\& git) ok = 0#' "FD176"
+gmut "M491 mut: git with an expanded word keeps data" 's#for (k = 1; k <= N\[s]; k++) if (X\[s, k]) ok = 0 }#}#' "FD204"
+gmut "M492 mut: any git subcommand keeps data" 's#if (Q\[s, f + 1] || W\[s, f + 1] !~ [^)]*)\$/) ok = 0; ##' "FD205"
+gmut "M493 mut: a read is dropped inside a compound" 's#rd = !comp \&\& reads(s)#rd = reads(s)#' "FD180"
+gmut "M494 mut: a split name has no joined copy" 's#S = S " " j; H = H " " j#j = j#' "FD182"
+gmut "M495 mut: the word after the for name need not be in" 's# || W\[s, f + 2] != "in"##' "FD200 FD222"
+gmut "M496 mut: an expanded printf format is accepted" 's#if (X\[s, f + 1] || (#if ((#' "FD186"
+gmut "M497 mut: any printf format is accepted" '/if (w == "printf")/s#if (h ~ [^}]*die() }# }#' "FD187"
+gmut "M498 mut: a glob as printf format is accepted" 's#(G\[s, f + 1] || N\[s] == f)#N[s] == f#' "FD202"
+gmut "M499 mut: zsh names are plain variables" 's#^  if (m ~ /^(\[Zz]\[Ss]\[Hh].*$##' "FD246"
+gmut "M500 mut: BASH names are plain variables" 's#_|BASH\.\*|#_|#' "FD196"
+gmut "M501 mut: any git option keeps data" 's#W\[s, k] ~ /^-/ \&\& W\[s, k] !~#0 \&\& W[s, k] !~#' "FD190"
+gmut "M502 mut: git next to an assignment keeps data" 's#^  if (git \&\& asg) ok = 0$##' "FD249"
+gmut "M503 mut: an unclosed double quote is accepted" 's#^      if (i > n) die()$##' "FD197"
+gmut "M504 mut: a quoted git subcommand keeps data" 's#Q\[s, f + 1] || W\[s, f + 1] !~#W[s, f + 1] !~#' "FD198"
+gmut "M505 mut: ;; is accepted" 's#if (c\[i + 1] == ";") die(); ##' "FD199"
+gmut "M506 mut: a quoted first word counts as a reader" 's# || Q\[a, 1]##' "FD114"
+gmut "M507 mut: a for variable may be PATH" 's#(W\[s, k] ~ /=/ || w == "for"))#(W[s, k] ~ /=/))#' "FD248"
+# M508 on: the R2 rules (plan 12.5)
+gmut "M508 mut: printf takes any % conversion" 's#h ~ /\[%\\\\]/#h ~ /[\\\\]/#' "FD212 FD213 FD214 FD215 FD216"
+gmut "M509 mut: printf takes any backslash escape" 's#h ~ /\[%\\\\]/#h ~ /[%]/#' "FD217"
+gmut "M510 mut: a subscript after a name is accepted" 's#c\[i + 1] == "\[" || ##' "FD218 FD219"
+gmut "M511 mut: any for header is accepted" '/# for NAME in WORDS only$/d' "FD221 FD222"
+gmut "M512 mut: git next to a for keeps data" '/^  if (git \&\& fr) ok = 0/d' "FD247"
+gmut "M513 mut: git with an unquoted glob keeps data" '/if (G\[s, k]) ok = 0/d' "FD225 FD226 FD227 FD228"
+gmut "M514 mut: test may run a subscript or math" 's#W\[s, k] ~ /^-(v|t|eq|ne|lt|le|gt|ge)\$/#0#' "FD229 FD230 FD231 FD232"
+gmut "M515 mut: text glued to \$1 or \$# is accepted" 's#if (c\[i + 1] ~ /\[A-Za-z0-9_[^)]*) die(); ##' "FD235 FD236"
+gmut "M516 mut: a modifier after a name is accepted" 's# || substr(\$0, i + 1, 2) ~ /^:\[A-Za-z&]/##' "FD237"
+gmut "M517 mut: test takes an expanded or glob word" 's#X\[s, k] || G\[s, k] || ##' "FD233 FD234"
+gmut "M518 mut: an uppercase name takes any value" '/# zsh numeric specials are uppercase/d' "FD250 FD251 FD254 FD255"
+gmut "M519 mut: a for variable may be a numeric special" '/# and so is a for variable named like one$/d' "FD252"
+gmut "M520 mut: sed may take an unquoted glob" 's# || G\[s, k]) ok = 0 }#) ok = 0 }#' "FD261 FD262 FD263 FD264"
+gmut "M521 mut: module_path may be assigned" 's#module_path|##' "FD265 FD266 FD267"
 gmut "M306 mut: main path denies with the records text" 's/\[ "\$PS" -le 1048576 \] || szdeny/[ "$PS" -le 1048576 ] || bdeny "command too large to check"/' "P62g"
 gmut "M252 mut: test-guard reads tool_name and cwd from the first 262144 bytes only" 's/^HD=\$IN.*$/HD=${IN:0:262144}/' "K46"
 gmut "M253 mut: test-guard sleeps 6 s (wall past the 5 s hook timeout, CPU near 0)" 's/^set -u$/set -u; sleep 6/' "P63"

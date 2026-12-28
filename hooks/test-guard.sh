@@ -177,6 +177,126 @@ bbuild() {
   done
   return 1
 }
+# RB_LEX: the second reader (docs/plans/guard-false-denials.md). Stdin: the command on one line, newline as \003. A strict tokenizer of plain command lists: when it knows
+# every byte it prints S, the words without the read-only commands and the proven data (quoted grep patterns, commit messages), and H, the same with the data kept.
+# Anything it does not know prints nothing and the deny stands, so a new shell spelling stays denied
+RB_LEX='function die() { bad = 1; exit }
+function add() { if (inw) { N[ns]++; W[ns, N[ns]] = t; Q[ns, N[ns]] = q; X[ns, N[ns]] = x; G[ns, N[ns]] = gl } t = ""; q = x = gl = inw = 0 } # gl: an unquoted * ? [
+function sep(op) {
+  add()
+  if (N[ns]) { A[ns] = op; B[++ns] = op; N[ns] = 0 } else if (op != ";" || R[ns] || B[ns] != ";") die()
+}
+function dollar(   m) { # $NAME, $1, $? or $#; every other $ form, and $_ (the last word of the command before), is refused
+  x = inw = 1
+  if (c[i + 1] ~ /[0-9?#]/) { t = t "$" c[++i]; if (c[i + 1] ~ /[A-Za-z0-9_[*@#?$!-]/) die(); plain(); return } # $10 $#name $#*
+  if (!match(substr($0, i + 1, 64), /^[A-Za-z_][A-Za-z0-9_]*/) || RLENGTH == 64) die()
+  m = substr($0, i + 1, RLENGTH); i += RLENGTH
+  if (m ~ /^(_|BASH.*|history|argv)$/) die()
+  if (m ~ /^([Zz][Ss][Hh].*|words|funcstack|functrace|funcfiletrace|funcsourcetrace|commands|functions|aliases|parameters|options|path|fpath|cdpath|PS4|PROMPT4)$/) die() # zsh: names that hold command text or paths
+  t = t "$" m; plain()
+}
+function plain() { if (c[i + 1] == "[" || substr($0, i + 1, 2) ~ /^:[A-Za-z&]/) die() } # zsh: a subscript or a :F:expr: modifier is math
+function reads(a,   k) { # the whole pipeline that starts at segment a only reads
+  for (; ; a++) {
+    if (R[a] || Q[a, 1] || W[a, 1] !~ ((B[a] == "|") ? "^(cat|head|tail|grep|wc|cut|tr|jq)$" : "^(cat|ls|head|tail|grep|wc|stat)$")) return 0
+    for (k = 1; k <= N[a]; k++) if (X[a, k]) return 0
+    if (A[a] != "|") return 1
+  }
+}
+function out(txt, data,   j) { j = txt; gsub(/["\047\\\003]/, "", j); if (!data && j != txt) { S = S " " j; H = H " " j } # a name split by quotes, \ or a joined line, put together
+  gsub(/["\047\\\003]/, " ", txt); if (data) { nr++; gsub(/[.][*?[]/, "._&", txt) } else S = S " " txt; H = H " " txt } # ._ : a quoted .* is no glob; a name in the word still shows
+{
+  if ($0 ~ /[\001\002\004-\037\177`]/) die()
+  n = split($0, c, ""); ns = 1; N[1] = 0; B[1] = ";"
+  for (i = 1; i <= n; i++) {
+    ch = c[i]
+    if (ch == "\047") { inw = q = 1; for (i++; i <= n && c[i] != "\047"; i++) t = t c[i]; if (i > n) die() }
+    else if (ch == "\"") {
+      inw = q = 1
+      for (i++; i <= n && c[i] != "\""; i++) {
+        if (c[i] == "\\" && c[i + 1] == "\003") die() # a joined line
+        if (c[i] == "\\" && c[i + 1] ~ /["\\$]/) t = t c[++i]
+        else if (c[i] == "$" && c[i + 1] !~ /["|) ]/) dollar()
+        else t = t c[i]
+      }
+      if (i > n) die()
+    }
+    else if (ch == "$") dollar()
+    else if (ch ~ /[\\(){}<]/) die()
+    else if (ch == " ") add()
+    else if (ch == "\003") sep(";")
+    else if (ch == ";") { if (c[i + 1] == ";") die(); sep(";") }
+    else if (ch == "&") { if (c[++i] != "&") die(); sep("&&") }
+    else if (ch == "|") { if (c[i + 1] == "&") die(); if (c[i + 1] == "|") { i++; sep("||") } else sep("|") }
+    else if (ch == ">") {
+      fd = (inw && !q && t ~ /^[0-9]$/) ? t : ""; if (fd != "") { inw = 0; t = "" } else add()
+      if (c[i + 1] == ">") i++
+      if (c[i + 1] ~ /[>|]/) die()
+      if (match(substr($0, i + 1, 12), /^(&[12]| ?\/dev\/null)/) && c[i + 1 + RLENGTH] ~ /^[ \003;&|]?$/) { if (fd != "2" || c[i + 1] == "&") R[ns] = 1; i += RLENGTH }
+      else { if (c[i + 1] == "&") die(); file = R[ns] = 1 } # a file: its name is the next word
+    }
+    else if (ch == "#" && !inw) { while (i < n && c[i + 1] != "\003") i++ }
+    else { inw = 1; t = t ch; if (ch ~ /[*?[]/) gl = 1 }
+  }
+  add(); if (!N[ns]) { if (R[ns] || B[ns] != ";") die(); ns-- } else A[ns] = ";"
+  for (s = 1; s <= ns; s++) {
+    f = 1; while (f < N[s] && !Q[s, f] && W[s, f] ~ /^(if|then|elif|else|do|while|until|!|time)$/) f++
+    F[s] = f; w = W[s, f]
+    for (k = 1; k <= f; k++) if (!Q[s, k] && W[s, k] ~ /^(for|if|while|until|do|done|then|elif|else|fi)$/) comp = 1 # output can leave through a compound: no read is dropped
+    # only known commands: programs and builtins that cannot change what a later name, word or redirect means. A list of the bad ones leaked (rows FD60-FD71)
+    if ((w == "printf" && W[s, f + 1] ~ /^-/) || w !~ /^(cd|echo|printf|pwd|true|false|test|[[]|sleep|for|do|done|then|else|fi|cat|ls|head|tail|grep|egrep|fgrep|rg|wc|stat|cut|tr|jq|sed|awk|sort|uniq|diff|cmp|find|file|du|df|date|uptime|ps|pgrep|lsof|which|basename|dirname|mkdir|cp|mv|rm|touch|git|gh|node|npm|npx|pnpm|yarn|bun|python3)$/ && !(N[s] == 1 && w ~ /^[A-Za-z_][A-Za-z0-9_]*=/)) die()
+    if (N[s] == 1 && w ~ /^[A-Za-z0-9_]*[A-Z][A-Za-z0-9_]*=/) { v = w; sub(/^[^=]*=/, "", v); if (v !~ /^[0-9]*$/ && v !~ /^~?\//) die() } # zsh numeric specials are uppercase: their value is math
+    if (w == "for" && W[s, f + 1] ~ /[A-Z]/) die() # and so is a for variable named like one
+    if (w == "printf") { if (X[s, f + 1] || (G[s, f + 1] || N[s] == f)) die(); h = W[s, f + 1]; gsub(/%%|%s|\\n|\\t|\\\003/, "", h); if (h ~ /[%\\]/) die() } # a plain format only: %n and numbers can assign a variable
+    if (w == "for" && (Q[s, f] || Q[s, f + 1] || W[s, f + 1] !~ /^[A-Za-z_][A-Za-z0-9_]*$/ || W[s, f + 1] == "in" || Q[s, f + 2] || W[s, f + 2] != "in")) die() # for NAME in WORDS only
+    if (w == "test" || w == "[") for (k = f + 1; k <= N[s]; k++) if (X[s, k] || G[s, k] || W[s, k] ~ /^-(v|t|eq|ne|lt|le|gt|ge)$/) die() # -v runs a subscript; zsh reads numbers as math
+    for (k = f; k <= N[s] && k <= f + 1; k++) # nor a variable that decides which program a name runs
+      if (tolower(W[s, k]) ~ /^(path|fpath|cdpath|module_path|pwd|oldpwd|home|ifs|env|bash[a-z_]*|zdotdir|shellopts|ld_[a-z_]*|dyld_[a-z_]*)([+]?=|$)/ && (W[s, k] ~ /=/ || w == "for")) die()
+  }
+  ok = 1; git = asg = 0 # quoted data is mere text only when nothing in the whole command can run it (plan 12.2): an allowlist
+  for (s = 1; s <= ns; s++) {
+    f = F[s]; w = W[s, f]
+    if (w == "git") { git = 1; if (Q[s, f + 1] || W[s, f + 1] !~ /^(add|commit|status|log|diff|show|branch|push|rev-parse|ls-files|merge-base|tag)$/) ok = 0; for (k = 1; k <= N[s]; k++) if (X[s, k]) ok = 0 }
+    if (w == "git") for (k = f + 1; k <= N[s]; k++) if (W[s, k] ~ /^-/ && W[s, k] !~ /^(-m|-am|--message|--amend|--no-edit|--only|-F|-a|-q|--quiet|-s|--short|-b|--oneline|--stat|--name-only|--name-status|--cached|--staged|--porcelain|--show-current|--abbrev-ref|--|-[0-9]+)$|^--(format|pretty)=/) ok = 0
+    if (w == "git") for (k = f; k <= N[s]; k++) if (G[s, k]) ok = 0 # a glob can expand to a file named like an option
+    if (w == "for") fr = 1
+    if (N[s] == 1 && w ~ /=/) asg = 1
+    if (w == "sed") { if (W[s, f + 1] != "-n" || W[s, f + 2] !~ /^[0-9]+(,([0-9]+|[$]))?p$/) ok = 0; for (k = f + 2; k <= N[s]; k++) if (X[s, k] || (k > f + 2 && W[s, k] ~ /^-/) || G[s, k]) ok = 0 }
+    else if (w !~ /^(grep|egrep|fgrep|cat|ls|head|tail|wc|cut|tr|jq|stat|cd|pwd|echo|printf|true|false|test|[[]|sleep|diff|cmp|file|du|df|date|uptime|basename|dirname|which|ps|pgrep|for|do|done|then|else|fi|git)$/ && !(N[s] == 1 && w ~ /=/)) ok = 0
+  }
+  if (file) ok = 0
+  if (git && asg) ok = 0
+  if (git && fr) ok = 0 # a for variable can be GIT_EDITOR
+  for (s = 1; s <= ns; s++) {
+    f = F[s]; w = W[s, f]; H = H " ;"; S = S " ;"
+    if (B[s] != "|") rd = !comp && reads(s)
+    if (rd) { nr++; continue } # the A2 read, as one part of a list
+    for (k = 1; k <= N[s]; k++)
+      out(W[s, k], ok && Q[s, k] && k > f && !X[s, k] && (w ~ /^(grep|egrep|fgrep)$/ || (w == "git" && W[s, f + 1] == "commit" && W[s, k - 1] ~ /^(-m|-am|--message)$/)))
+  }
+}
+END { if (!bad) { if (nr) print "H" tolower(H); print "S" tolower(S) } }'
+# cfghit -e NAME... : 0 when the text in $d/T and $d/T3 names a guarded thing
+cfghit() {
+  grep -aqF "$@" "$d/T" ||
+     { grep -aq '[]*?[{}]' "$d/T" && grep -aqE -e '(^|[ =;&|(]|~/|\$home/|\$\{home\}/'"${hg:+$hg/}"')\.[*?[]' -e '\.c(l(a(u(d)?)?)?)?[*?[{]' -e '\.\{[^}]*c' -e '(~|\$home|\$\{home\}'"$hg"')/[^/ ]*[*?[{]' -e '[]*?}]claude' "$d/T"; } ||
+     { grep -aq '[~/$.]' "$d/T3" && grep -aqE -e "(^|$DL)(~/?|~[^/ ;&|()<>][^ ;&|()<>]*|\\\$home/?|\\\$\\{home\\}/?|/${lit:+|($lit)/?})(\$|$DL)" -e "(^|$DL)(\\.\\./?)+(\$|$DL)" -e "/\\.\\./?(\$|$DL)" "$d/T3"; } ||
+     grep -aqE '(^|[;&|(])[ ]*(cd|pushd)[ ]*(-[ ]*)?([;&|)]|$)' "$d/T3" ||
+     { grep -aq '[$~]' "$d/T3" && grep -aqE '\$home/|\$\{home|\$\{?pwd|[=:{(;|&-]~' "$d/T3"; } ||
+     { [ "$PS" -le 262144 ] && grep -aq '[/.~]' "$d/T3" && tr ' ;&|()<>' '\n\n\n\n\n\n\n\n' < "$d/T3" | RB_MODE=R RB_W=$(fld cwd) RB_PROJ=$PROJ HOME=${HOME:-} awk "$RB_AWK" 2>/dev/null | grep -aq 1; } ||
+     grep -aqx C1 "$d/wl"
+}
+# second -e NAME... : 0 when RB_LEX read the whole command and what is left names nothing guarded
+second() {
+  [ "$PS" -le 16384 ] && ! grep -aqx C1 "$d/wl" && mkdir "$d/2" || return 1
+  grep -aoE '"command":[[:space:]]*"([^"\\]|\\.)*"' "$d/in" | head -1 | sed -E 's/^"command":[[:space:]]*"//; s/"$//' |
+    sed -e "s/\\\\\\\\/$(printf '\002')/g" -e 's/\\"/"/g' -e 's,\\/,/,g' -e "s/\\\\n/$(printf '\003')/g" -e "s/\\\\[rtfbu]/$(printf '\001')/g" -e "s/$(printf '\002')/\\\\/g" |
+    sed -E "s,^('/[^']*/node' '/[^']*/caveman'|/[A-Za-z0-9._/+-]*/caveman) shrink -- ,," | awk "$RB_LEX" > "$d/rl" 2>/dev/null
+  sed -n 's/^S//p' "$d/rl" > "$d/2/T3"; sed -n 's/^H//p' "$d/rl" > "$d/2/T"
+  [ -s "$d/2/T3" ] && [ -s "$d/2/T" ] && cp "$d/wl" "$d/2/wl" || return 1
+  local d=$d/2
+  ! cfghit "$@"
+}
 bashcheck() {
   # payload over 1 MB: denied unscanned; the scan is linear (about 0.7 s CPU per hostile MB) and a hook past its 5 s timeout fails open (docs/plans/bash-scan-cap.md)
   [ "$PS" -le 1048576 ] || szdeny
@@ -202,13 +322,7 @@ bashcheck() {
   PR='(^|[^a-z0-9_.-])claude[^;&|()<>]*[ ]plugins?[ ][^;&|()<>]*((disable|uninstall|remove|rm)[ ][^;&|()<>]*readback|disable[^;&|()<>]*( -[a-z]*a[a-z]*|--all)([ ;&|()<>]|$))'
   # L1/L2 fixed strings and G1-G5 globs on T; W1 home/root words, W2 .. words, W3 bare cd on T3; C1 the cwd; W4 (non-ASCII word with a slash) only picks the kind
   # (the cheap greps gate the heavy patterns: a long literal alternation is slow on BSD grep over MBs)
-  if grep -aqF "$@" "$d/T" ||
-     { grep -aq '[]*?[{}]' "$d/T" && grep -aqE -e '(^|[ =;&|(]|~/|\$home/|\$\{home\}/'"${hg:+$hg/}"')\.[*?[]' -e '\.c(l(a(u(d)?)?)?)?[*?[{]' -e '\.\{[^}]*c' -e '(~|\$home|\$\{home\}'"$hg"')/[^/ ]*[*?[{]' -e '[]*?}]claude' "$d/T"; } ||
-     { grep -aq '[~/$.]' "$d/T3" && grep -aqE -e "(^|$DL)(~/?|~[^/ ;&|()<>][^ ;&|()<>]*|\\\$home/?|\\\$\\{home\\}/?|/${lit:+|($lit)/?})(\$|$DL)" -e "(^|$DL)(\\.\\./?)+(\$|$DL)" -e "/\\.\\./?(\$|$DL)" "$d/T3"; } ||
-     grep -aqE '(^|[;&|(])[ ]*(cd|pushd)[ ]*(-[ ]*)?([;&|)]|$)' "$d/T3" ||
-     { grep -aq '[$~]' "$d/T3" && grep -aqE '\$home/|\$\{home|\$\{?pwd|[=:{(;|&-]~' "$d/T3"; } ||
-     { [ "$PS" -le 262144 ] && grep -aq '[/.~]' "$d/T3" && tr ' ;&|()<>' '\n\n\n\n\n\n\n\n' < "$d/T3" | RB_MODE=R RB_W=$(fld cwd) RB_PROJ=$PROJ HOME=${HOME:-} awk "$RB_AWK" 2>/dev/null | grep -aq 1; } ||
-     grep -aqx C1 "$d/wl"; then k="config directory"
+  if cfghit "$@" && ! second "$@"; then k="config directory"
     for n in readback-covers hook-asks readback-off; do grep -aqE "(^|[^a-z0-9_.-])$n([^a-z0-9_.-]|\$)" "$d/T3" && { k=$n; break; }; done
   elif grep -aqF claude "$d/T" "$d/T4" && pdis; then k="plugin disable"
   elif grep -aqE '/[^ ;&|()<>]*[^[:print:]]|[^[:print:]][^ ;&|()<>]*/' "$d/T3"; then k="non-ASCII path"
