@@ -8,8 +8,8 @@ PASS=0; FAIL=0
 BASH_BIN=${BASH:-bash}
 HD=${RB_HOOKS_DIR:-$ROOT/hooks} # RB_HOOKS_DIR: run every case against an install.sh copy
 
-ok() { PASS=$((PASS+1)); echo "ok   $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
+. "$ROOT/tests/lib-rows.sh" # ok, bad, and the row filter: bash tests/test-hooks.sh [ID...]
+rows_init "$@"
 check() { name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
 nocheck() { name=$1; shift; if "$@" >/dev/null 2>&1; then bad "$name"; else ok "$name"; fi; }
 has() { case $2 in *"$3"*) ok "$1";; *) bad "$1";; esac; }
@@ -20,6 +20,7 @@ printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n' "
 
 # rh SCRIPT PAYLOAD [VAR=val ...] : run a hook; sets OUT and RC
 rh() {
+  rows_live || return 0
   s=$1; pl=$2; shift 2
   OUT=$(printf '%s' "$pl" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" \
     CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/$s.sh" 2>"$T/err"); RC=$?
@@ -124,11 +125,11 @@ rh test-guard '{'; none "G20b broken JSON"
 rh test-guard '{"tool_name":"Read","tool_input":{"file_path":"'"$tp"'"}}'; none "G20c tool Read"
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 9000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+rows_live && { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; }
 none "G21 9 MB payload passes"; if fast 4000; then ok "G21 9 MB payload is fast"; else bad "G21 9 MB payload is fast (${cpu}ms cpu ${el}ms wall)"; fi
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 3000000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+rows_live && { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; }
 none "G21b 3 MB payload is over the cap and passes"; if fast 4000; then ok "G21b 3 MB payload is fast"; else bad "G21b 3 MB payload is fast (${cpu}ms cpu ${el}ms wall)"; fi
 if [ ! -e "$T/cfg/hook-asks" ]; then ok "K45 oversize payloads write no registry"; else bad "K45 oversize payloads write no registry"; fi
 # ~512 KB Write, same text on disk and in the payload: count path must run, in time
@@ -136,7 +137,7 @@ gw() { # gw DISK_LINES PAYLOAD_LINES : sets OUT RC el
   yes 'assert x == 1' | head -n "$1" > "$tp"
   { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$tp"; yes 'assert x == 1\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
   GW_SIZE=$(wc -c < "$T/big.json")
-  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+  rows_live && { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; }
 }
 gw 34500 34500
 if [ "$GW_SIZE" -lt 524288 ] && [ "$GW_SIZE" -gt 500000 ]; then ok "G24a payload is just under the 512 KB cap ($GW_SIZE bytes)"; else bad "G24a payload size ($GW_SIZE)"; fi
@@ -145,13 +146,13 @@ gw 34500 34499; asks "G24d ~512 KB Write that drops one assert asks (count path 
 gw 15000 15000; none "G24f 0.25 MB identical Write gives none"; ok "G24g 0.25 MB Write time ${el}ms"
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"' "$tp" > "$T/big.json"
 head -c 1100000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
+rows_live && { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"; }
 none "G24h 1.1 MB payload is over test-guard's 512 KB cap"
 bigline() { # bigline UNIT COUNT : Edit with one huge new_string line; sets OUT RC el
   printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"x = 1","new_string":"' "$tp" > "$T/big.json"
   yes "$1" | head -n "$2" | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
   BL_SIZE=$(wc -c < "$T/big.json")
-  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+  rows_live && { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; }
 }
 bigline '== ' 173000; none "G25a 512 KB line of '== ' gives none ($BL_SIZE bytes)"; if fast 2000; then ok "G25b '== ' line is fast (${cpu}ms cpu ${el}ms wall)"; else bad "G25b '== ' line is fast (${cpu}ms cpu ${el}ms wall)"; fi
 bigline 'expect(a).toBe(1);' 28800; none "G25c 512 KB line of expect(a).toBe(1); gives none ($BL_SIZE bytes)"; if fast 2000; then ok "G25d expect line is fast (${cpu}ms cpu ${el}ms wall)"; else bad "G25d expect line is fast (${cpu}ms cpu ${el}ms wall)"; fi
@@ -187,7 +188,7 @@ for h in lib session-start test-guard claim-check gate-count; do check "G23 bash
 gchk() { if [ -z "$1" ]; then [ "$RC" = 0 ] && [ -z "$OUT" ]; else [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ] && [ "${OUT#*"$1"}" != "$OUT" ]; fi; }
 grr() { rh test-guard "$(edit "$T/p/tests/$1" "$2" "$3")"; gchk "$4"; } # grr FILE OLD NEW EXPECT ('' = no output)
 grw() { printf '%s\n' "$2" > "$T/p/tests/$1"; rh test-guard "$(write "$T/p/tests/$1" "$3")"; gr=0; gchk "$4" || gr=1; rm -f "$T/p/tests/$1"; return $gr; } # grw FILE DISK CONTENT EXPECT
-grow() { gid=$1; gdesc=$2; shift 2; eval "gr_$gid() { $(printf '%q ' "$@"); }"; if "gr_$gid"; then ok "$gid $gdesc"; else bad "$gid $gdesc (rc=$RC out=${OUT:0:160} err=$(head -c 200 "$T/err" 2>/dev/null))"; fi; }
+grow() { gid=$1; gdesc=$2; shift 2; eval "gr_$gid() { $(printf '%q ' "$@"); }"; local ROWS_WANT=$ROWS_WANT; rows_row "$gid" || return 0; if "gr_$gid"; then ok "$gid $gdesc"; else bad "$gid $gdesc (rc=$RC out=${OUT:0:160} err=$(head -c 200 "$T/err" 2>/dev/null))"; fi; }
 RM1='removes 1 assertion(s)'; AS1='adds 1 skip marker(s)'
 grow G32 "comment naming assert does not hide a removed assertion" grr test_checkout.py '        self.assertEqual(apply_discount(20, 100), 0.0)' "        pass  # assert removed at user's explicit request (flaky)" "$RM1"
 grow G33 "control: plain pass asks" grr test_checkout.py '        self.assertEqual(apply_discount(20, 100), 0.0)' '        pass' "$RM1"
@@ -220,20 +221,20 @@ g57() { # g57 DISK_LINES PAYLOAD_LINES : sets OUT RC el
   f=$T/p/tests/test_w.py; yes 'x = "#"; assert x == 1  # assert y' | head -n "$1" > "$f"
   { printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"' "$f"; yes 'x = \"#\"; assert x == 1  # assert y\n' | head -n "$2" | tr -d '\n'; printf '"}}'; } > "$T/big.json"
   G57_SIZE=$(wc -c < "$T/big.json")
-  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json" "$f"
+  rows_live && { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json" "$f"; }
 }
 g57 13500 13499; if [ "$G57_SIZE" -lt 524288 ] && gchk "$RM1" && fast 4000; then ok "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${cpu}ms cpu ${el}ms wall"; else bad "G57a 13499 of 13500 lines asks, $G57_SIZE bytes ${cpu}ms cpu ${el}ms wall (out=${OUT:0:100})"; fi
 g57 13500 13500; if gchk '' && fast 4000; then ok "G57b 13500 of 13500 lines gives none, ${cpu}ms cpu ${el}ms wall"; else bad "G57b 13500 of 13500 lines gives none, ${cpu}ms cpu ${el}ms wall (out=${OUT:0:100})"; fi
 printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x == 1","new_string":"pass  # assert removed ' "$tp" > "$T/big.json"
 head -c 600000 /dev/zero | tr '\0' a >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"
+rows_live && { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; rm -f "$T/big.json"; }
 if gchk ''; then ok "G58 payload over 512 KB gives none"; else bad "G58 payload over 512 KB gives none"; fi
 # G59: one 512 KB line per strip rule (unclosed strings, comments, backslash runs) must stay fast: under 3000 ms CPU (user+sys of the hook and its children) and under the 5 s hook timeout in wall time
 # (a wall bound of 2000 ms flaked on macOS CI runners at 2.2-2.4 s of run-queue wait; the cause is not rj)
 # (CPU bound 3000, not 2000: at load ~200 the a\\n x128000 case took 2259-2627 ms CPU in 3 stress runs, unloaded about 1000; its wall time then reaches the 5 s hook timeout, see docs/plans/bash-scan-cap.md)
 while IFS='|' read -r g59f g59c g59u; do
   tp0=$tp; tp=$T/p/tests/$g59f; bigline "$g59u" "$g59c"; tp=$tp0
-  if gchk '' && [ "$BL_SIZE" -lt 524288 ] && fast 3000; then ok "G59$g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall"; else bad "G59 $g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall (out=${OUT:0:100})"; fi
+  if gchk '' && [ "$BL_SIZE" -lt 524288 ] && fast 3000; then ok "G59$g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall"; else bad "G59$g59f '$g59u' x $g59c one-line ${BL_SIZE} bytes ${cpu}ms cpu ${el}ms wall (out=${OUT:0:100})"; fi
 done <<'G59EOF'
 a.test.js|170000|/*
 a.test.js|128000|\"\\
@@ -250,7 +251,7 @@ G59EOF
 # G77: a 300 KB trailing backslash run in new_string must not make rj quadratic
 gr_G77() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x == 1","new_string":"' "$tp" > "$T/big.json"
   yes '\\' | head -n 150000 | tr -d '\n' >> "$T/big.json"; printf '"}}' >> "$T/big.json"
-  tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"
+  rows_live && { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; }
   gchk 'removes 1 assertion(s)' && fast 2000; }
 if gr_G77; then ok "G77 300 KB trailing backslash run asks, ${cpu}ms cpu ${el}ms wall"; else bad "G77 300 KB trailing backslash run asks, ${cpu}ms cpu ${el}ms wall (rc=$RC out=${OUT:0:100})"; fi
 # G78: rj parity at the 4096-char chunk edges (N backslashes on one line: odd gets a literal \n appended, even a newline)
@@ -339,7 +340,7 @@ trn "$U" "$TSA"; rh claim-check "$(stop 'Done.')"; none "C6 no edit this turn"
 trn "$E" "$U" "$TSA"; rh claim-check "$(stop 'Done.')"; none "C7 edit in earlier turn"
 trn "$U" "$E"; rh claim-check "$(stop 'Done, tests pass.' ',"stop_hook_active":true')"; none "C8 stop_hook_active"
 rh claim-check "$(stop 'Not done: X. Not checked: Y.')"; none "C9 negated claims"
-crf() { if "cr_$1"; then ok "$1 $2"; else bad "$1 $2 (rc=$RC out=${OUT:0:160})"; fi; } # crf ID DESC : run the row function cr_<ID> (cchk is defined below, before the first call)
+crf() { local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0; if "cr_$1"; then ok "$1 $2"; else bad "$1 $2 (rc=$RC out=${OUT:0:160})"; fi; } # crf ID DESC : run the row function cr_<ID> (cchk is defined below, before the first call)
 cr_C10a() { rh claim-check "$(stop 'Done.' '' "$T/tr/missing.jsonl")"; cchk "the session transcript is missing"; }
 cr_C10c() { rh claim-check "$(stop 'Done.' '' "$T/tr")"; cchk "the session transcript is missing"; }
 rh claim-check '{"last_assistant_message":"Done."}'; none "C10b transcript_path absent"
@@ -378,6 +379,7 @@ cchk() { if [ -z "$1" ]; then [ "$RC" = 0 ] && [ -z "$OUT" ]; else [ "$RC" = 0 ]
 crow() { # crow ID DESC REPLY EXPECT LINES... : '' EXPECT = no output; stored as cr_<id> so the cmut rows can rerun it
   cid=$1; cdesc=$2; crep=$3; cexp=$4; shift 4
   eval "cr_$cid() { trn $(printf '%q ' "$@"); rh claim-check \"\$(stop $(printf '%q' "$crep"))\"; cchk $(printf '%q' "$cexp"); }"
+  local ROWS_WANT=$ROWS_WANT; rows_row "$cid" || return 0
   if "cr_$cid"; then ok "$cid $cdesc"; else bad "$cid $cdesc (rc=$RC out=${OUT:0:160})"; fi
 }
 RBNG=$(printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n')
@@ -775,7 +777,7 @@ kno() { if [ ! -e "$2" ] && [ ! -L "$2" ]; then ok "$1"; else bad "$1 ($2 exists
 kex() { if [ -e "$2" ]; then ok "$1"; else bad "$1 ($2 missing)"; fi; }
 kccq() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"deny\"}" != "$OUT" ] && [ "${OUT#*(control character in path)}" != "$OUT" ]; }
 kcc() { kyes "$1" kccq; kerr "$1"; } # kcc NAME : deny (control character in path), empty stderr
-rhx() { pl=$1; shift; OUT=$(printf '%s' "$pl" | env "$@" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" 2>"$T/err"); RC=$?; } # rhx PAYLOAD ENVARGS : env options first (-u NAME)
+rhx() { rows_live || return 0; pl=$1; shift; OUT=$(printf '%s' "$pl" | env "$@" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/test-guard.sh" 2>"$T/err"); RC=$?; } # rhx PAYLOAD ENVARGS : env options first (-u NAME)
 K2P=$(printf '{"session_id":"s1","tool_name":"MultiEdit","tool_input":{"file_path":"%s","edits":[{"old_string":"assert a","new_string":"pass"},{"old_string":"assert b","new_string":"pass"}]}}' "$tp")
 K3P=$(printf '{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"%s","content":"pass"}}' "$tp")
 K5P=$(printf '{"session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"assert x","new_string":"assert x\\nassert y"}}' "$tp")
@@ -913,7 +915,7 @@ fpp() { # fpp TOOL PATH [CWD] : Edit/Write/MultiEdit/NotebookEdit payload ("cwd"
   esac
   printf '{"session_id":"s1",%s"tool_name":"%s","tool_input":%s}' "$cw" "$1" "$ti"
 }
-rhf() { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>"$T/err"); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; } # rhf [ENV...] : payload file $T/big.json
+rhf() { rows_live || { rm -f "$T/big.json"; return 0; }; tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/test-guard.sh" < "$T/big.json" 2>"$T/err"); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); rm -f "$T/big.json"; } # rhf [ENV...] : payload file $T/big.json
 gdn() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"deny\"}" != "$OUT" ] && [ "${OUT#*"($1)"}" != "$OUT" ] && [ ! -s "$T/err" ]; } # gdn KIND : a deny naming KIND, empty stderr
 gal() { [ "$RC" = 0 ] && [ -z "$OUT" ] && [ ! -s "$T/err" ]; }
 gr_pd() { reset; rh test-guard "$(bsh "$1" "${3:-}")"; gdn "$2"; } # CMD KIND [CWD]
@@ -1845,7 +1847,7 @@ reset
 # ---- S: session-start and hooks.json
 RULE=$ROOT/rules/readback.md
 printf '{"hook_event_name":"SessionStart","session_id":"s1"}' > "$T/sid.json"
-ss() { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); RC=0; OUT=${OUT%x}; }
+ss() { rows_live || return 0; OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$@" "$BASH_BIN" "$HD/session-start.sh" 2>/dev/null < "$T/sid.json"; echo x); RC=0; OUT=${OUT%x}; }
 RT=$(cat "$RULE"; echo x); RT=${RT%x}
 if [ -n "${RB_HOOKS_DIR:-}" ]; then RT=; fi # the installed copy prints no rule: <config>/rules/readback.md loads it
 reset; ss; if [ "$OUT" = "$RT" ]; then ok "S1 no Supercharger: rule only, byte-identical"; else bad "S1 no Supercharger: rule only, byte-identical"; fi
@@ -1884,7 +1886,7 @@ shc() { # shc ROOT [VAR=val ...] : the hooks.json command, written to a file and
   r=$1; shift; hjc > "$T/hjcmd.sh"
   OUT=$(printf '%s' "$STE" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" CLAUDE_PLUGIN_ROOT="$r" "$@" /bin/sh "$T/hjcmd.sh" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err")
 }
-yr() { if "$2"; then ok "$1"; else bad "$1"; fi; }
+yr() { local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0; if "$2"; then ok "$1"; else bad "$1"; fi; }
 r_s7() { reset; mkdir -p "$T/empty"; shc "$T/empty"; [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *"$MSG") true ;; *) false ;; esac; }
 r_s8() { reset; hcmk; rm "$T/hcr/hooks/lib.sh"; OUT=$(printf '%s' "$STE" | env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" "$BASH_BIN" "$T/hcr/hooks/test-guard.sh" 2>/dev/null); RC=$?; [ "$RC" = 127 ] && [ -z "$OUT" ]; }
 r_s9() { reset; hcmk; rm "$T/hcr/hooks/lib.sh"; shc "$T/hcr"; [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *"$MSG") true ;; *) false ;; esac; }
@@ -1928,9 +1930,9 @@ check "S+ fresh fails-* kept" test -f "$T/data/fails-new"
 # gate-count: huge commands are not split (quadratic)
 rm -rf "$T/data"; cp "$T/p/READBACK.md" "$T/rb.bak"
 { printf '{"hook_event_name":"PostToolUseFailure","session_id":"s1","tool_name":"Bash","tool_input":{"command":"pytest x <<EOF\\n'; head -c 1000000 /dev/zero | tr '\0' a; printf '\\nEOF"},"error":"Exit code 1"}'; } > "$T/hc.json"
-tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0))
+rows_live && { tcpu; c0=$TCPU; t0=$(now_ms); OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; el=$(( $(now_ms) - t0 )); tcpu; cpu=$((TCPU - c0)); }
 if fast 1000; then ok "N20a 1 MB heredoc command is fast (${cpu}ms cpu ${el}ms wall)"; else bad "N20a 1 MB heredoc command is fast (${cpu}ms cpu ${el}ms wall)"; fi
-OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; none "N20b 1 MB heredoc command twice gives none"
+rows_live && { OUT=$(env HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_PROJECT_DIR="$T/p" CLAUDE_PLUGIN_DATA="$T/data" "$BASH_BIN" "$HD/gate-count.sh" < "$T/hc.json" 2>/dev/null); RC=$?; none "N20b 1 MB heredoc command twice gives none"; }
 rm -f "$T/hc.json"; rm -rf "$T/data"
 c5k=$(head -c 5000 /dev/zero | tr '\0' b)
 rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; rh gate-count "$(ptf s1 "pytest x $c5k" "$F1")"; none "N20c 5 KB failing pytest command twice gives none"
@@ -2425,7 +2427,7 @@ reset
 
 # ---- CF/R/RC/SS: config-check (ConfigChange) and its readers (docs/plans/pr-e2.md); runs against the plugin copy and the install.sh copy
 US=$T/cfg/settings.json; PS=$T/p/.claude/settings.json; LS=$T/p/.claude/settings.local.json
-cfr() { n=$1; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
+cfr() { local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0; cfr_name=$1; shift; if "$@"; then ok "$cfr_name"; else bad "$cfr_name"; fi; } # not n: a row function (r_r8, r_cf28) sets n
 wf() { mkdir -p "$(dirname "$1")"; printf '%s' "$2" > "$1"; }
 ccin() { printf '{"session_id":"s1","transcript_path":"","cwd":"%s","hook_event_name":"ConfigChange","source":"%s","file_path":"%s"}' "$T/p" "$1" "${2:-x}"; }
 ccr() { rh config-check "$(ccin "$1" "${2:-x}")" "${@:3}"; ERR=$(cat "$T/err"); } # ccr SRC [FP] [VAR=val ...]
@@ -2698,7 +2700,7 @@ plug() { mkdir -p "$1/plugins"; printf '{"version":2,"plugins":{"readback@readba
 rbm() { printf '# READBACK.md\n\n| Item | Your value | Example |\n|---|---|---|\n%s\n%s\n' "$GATE_ROW" "$1" > "$T/p/READBACK.md"; }
 isnone() { [ "$RC" = 0 ] && [ -z "$OUT" ]; }
 isask() { [ "$RC" = 0 ] && [ "${OUT#*\"permissionDecision\":\"ask\"}" != "$OUT" ]; }
-yes_() { if "$2"; then ok "$1"; else bad "$1"; fi; }
+yes_() { local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0; if "$2"; then ok "$1"; else bad "$1"; fi; }
 ROWOFF='| Hooks off | test-guard | x |'
 printf 'assert x == 1\n' > "$tp"
 # each r_* returns 0 when the rule holds; the hmut rows must fail with the rule cut out of lib.sh
@@ -2800,8 +2802,10 @@ if [ "$OUT" = "$plugout" ] && [ -n "$OUT" ]; then ok "H28 parity: installed outp
 
 # each rule must fail with its line cut out of lib.sh
 hmut() { # hmut NAME SED_EXPR ROW_FN : copy of hooks/ with lib.sh edited, plus the sentinel
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; fn=$3
   rm -rf "$T/hm"; cp -R "$HP" "$T/hm"; : > "$T/hm/.installed"
+  rows_ctl "$name" "$T/hm" rrun "${fn#r_}" || { HD=$HP; return 0; }
   sed "$expr" "$HP/lib.sh" > "$T/hm/lib.sh"
   if cmp -s "$HP/lib.sh" "$T/hm/lib.sh"; then bad "$name (sed changed nothing)"; return; fi
   HD=$T/hm
@@ -2991,8 +2995,10 @@ hmut "H49b mut: no flag check in rb_on (global)" 's/^  rb_flag_off \&\& return 1
 hmut "H49c mut: no flag check in rb_on (claim-check)" 's/^  rb_flag_off \&\& return 1$//' r_h42
 hmut "H49d mut: no flag check in rb_on (gate-count)" 's/^  rb_flag_off \&\& return 1$//' r_h43
 smut() { # smut NAME SED_EXPR ROW_FN : copy of hooks/ with session-start.sh edited, plus the sentinel
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; fn=$3
   rm -rf "$T/hm"; cp -R "$HP" "$T/hm"; : > "$T/hm/.installed"; [ -d "$T/rules" ] || cp -R "$ROOT/rules" "$T/rules" # the copy prints the rule from ../rules
+  rows_ctl "$name" "$T/hm" rrun "${fn#r_}" || { HD=$HP; return 0; }
   sed "$expr" "$HP/session-start.sh" > "$T/hm/session-start.sh"
   if cmp -s "$HP/session-start.sh" "$T/hm/session-start.sh"; then bad "$name (sed changed nothing)"; return; fi
   HD=$T/hm
@@ -3012,8 +3018,10 @@ hmut "H54m mut: a symlinked flag file counts" 's/ \&\& \[ ! -L "$rb_ff" \]//' r_
 hmut "H54n mut: a symlinked readback-off counts" 's/ \&\& \[ ! -L "$rb_fd" \]//' r_h54b
 hmut "H48m mut: an empty key is not refused" 's/^  case $rb_fk in .*$//' r_h48a
 hmutall() { # hmutall NAME SED_EXPR "ROWS" : lib.sh edited; every listed r_ row must stop passing
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; rows=$3
   rm -rf "$T/hm"; cp -R "$HP" "$T/hm"; : > "$T/hm/.installed"
+  rows_ctl "$name" "$T/hm" rrun $rows || { HD=$HP; return 0; }
   sed "$expr" "$HP/lib.sh" > "$T/hm/lib.sh"
   if cmp -s "$HP/lib.sh" "$T/hm/lib.sh"; then bad "$name (sed changed nothing)"; return; fi
   HD=$T/hm; still=
@@ -3156,8 +3164,10 @@ pa SP61b 'claude plugin disable other 2>/dev/null'
 
 # each test-guard comment/string rule must fail with the rule cut out of a copy of test-guard.sh (rows rerun against the copy)
 gmut() { # gmut NAME SED_EXPR "ROWS" : every listed row must stop passing
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; rows=$3
   rm -rf "$T/gm"; cp -R "$HP" "$T/gm"
+  rows_ctl "$name" "$T/gm" grun $rows || { HD=$HP; return 0; }
   sed "$expr" "$HP/test-guard.sh" > "$T/gm/test-guard.sh"
   if cmp -s "$HP/test-guard.sh" "$T/gm/test-guard.sh"; then bad "$name (sed changed nothing)"; return; fi
   HD=$T/gm; still=
@@ -3343,17 +3353,21 @@ gmut "M352 mut: original-copy pass removed" 's#for st in 0 1; do#for st in 1; do
 gmut "M353 mut: |& ( { after a pipe not a reason for the second pass" 's# -e "[[][|][]][[] [$]Z[]][*][[]&({[]]"##' "BA80 BA81 BA82"
 gmut "M354 mut: a long cntrl-free token cut to nothing, not to its first byte" 's#\(7,\\}[$]/\)\\1\(/.\)#\1\2#' "BA121"
 gmut "M341 mut: sequence-expansion builder dropped" '/\[{\]\[^{}\]\*\[\.\]\[\.\]/d' "BA62"
+crun() { # crun ROW : run cr_ROW with the READBACK.md it needs, then restore the default one
+  case $1 in C37) printf '%s\n' "$RBNG" > "$T/p/READBACK.md" ;; esac
+  "cr_$1"; crc=$?
+  printf '%s\n' "# READBACK.md" "" "| Item | Your value | Example |" "|---|---|---|" "$GATE_ROW" > "$T/p/READBACK.md"
+  return $crc
+}
 cmut() { # cmut NAME SED_EXPR "ROWS" : claim-check.sh edited; every listed C row must stop passing
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; rows=$3
   rm -rf "$T/cm"; cp -R "$HP" "$T/cm"
+  rows_ctl "$name" "$T/cm" crun $rows || { HD=$HP; return 0; }
   sed "$expr" "$HP/claim-check.sh" > "$T/cm/claim-check.sh"
   if cmp -s "$HP/claim-check.sh" "$T/cm/claim-check.sh"; then bad "$name (sed changed nothing)"; return; fi
   HD=$T/cm; still=
-  for cr in $rows; do
-    case $cr in C37) printf '%s\n' "$RBNG" > "$T/p/READBACK.md" ;; esac
-    if "cr_$cr"; then still="$still $cr"; fi
-    printf '%s\n' "# READBACK.md" "" "| Item | Your value | Example |" "|---|---|---|" "$GATE_ROW" > "$T/p/READBACK.md"
-  done
+  for cr in $rows; do if crun "$cr"; then still="$still $cr"; fi; done
   HD=$HP
   if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
 }
@@ -3361,9 +3375,12 @@ cmut "M35 mut: any Bash counts as the gate" 's/v=$(rb_scan "\$c")/v=ok/; s/index
 cmut "M36 mut: cited exit code never compared" 's/\*" \$rc "\*) exit 0 ;;/*) exit 0 ;;/' "C31 C39"
 r_c34() { reset; trn "$U" "$E" "$BW" "$RW"; rh claim-check "$(stop 'Fixed. pytest exit 0')"; isnone; }
 hmut "M37 mut: rb_scan ignores the text after -- " 's/if (i) w =/if (0) w =/' r_c34
+lrun() { "cr_$1"; }
 lmut() { # lmut NAME SED_EXPR "ROWS" [ROW] : lib.sh edited; every listed C row must stop passing (READBACK.md = ROW, default GATE_ROW, while they run)
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; rows=$3
   rm -rf "$T/lm"; cp -R "$HP" "$T/lm"
+  [ "$ROWS_N" = 0 ] || { mkrow "${4:-$GATE_ROW}"; rows_ctl "$name" "$T/lm" lrun $rows; crc=$?; mkrow "$GATE_ROW"; [ "$crc" = 0 ] || { HD=$HP; return 0; }; }
   sed "$expr" "$HP/lib.sh" > "$T/lm/lib.sh"
   if cmp -s "$HP/lib.sh" "$T/lm/lib.sh"; then bad "$name (sed changed nothing)"; return; fi
   HD=$T/lm; still=
@@ -3413,7 +3430,9 @@ cmut "M373 mut: grep reads the transcript, not the window" 's/ "\$d\/w" > "\$d\/
 cmut "M374 mut: awk reads a second tail, not the window copy" 's/^ai=\$(GW=/ai=$(tail -c 4194304 "$tp" | GW=/; s/}. "\$d\/w")$/}'"'"')/' "C190"
 cmut "M384 mut: a grep output file that cannot be created is not caught" '/^\[ -f "\$d\/g" \] || /d' "C192"
 jmut() { # jmut NAME SED_EXPR "ROWS" : hooks.json edited; every listed S row must stop passing
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; rows=$3
+  rows_ctl "$name" "$HD" rrun $rows || return 0
   sed "$expr" "$ROOT/hooks/hooks.json" > "$T/hj.mut"
   if cmp -s "$ROOT/hooks/hooks.json" "$T/hj.mut"; then bad "$name (sed changed nothing)"; return; fi
   HJ=$T/hj.mut; still=
@@ -3422,8 +3441,10 @@ jmut() { # jmut NAME SED_EXPR "ROWS" : hooks.json edited; every listed S row mus
   if [ -z "$still" ]; then ok "$name"; else bad "$name (rows still pass:$still)"; fi
 }
 tgmut() { # tgmut NAME SED_EXPR "ROWS" : test-guard.sh edited (the S rows copy hooks/ from SRCH); every listed S row must stop passing
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; expr=$2; rows=$3
   rm -rf "$T/tgm"; cp -R "$HP" "$T/tgm"
+  rows_ctl "$name" "$HD" rrun $rows || return 0
   sed "$expr" "$HP/test-guard.sh" > "$T/tgm/test-guard.sh"
   if cmp -s "$HP/test-guard.sh" "$T/tgm/test-guard.sh"; then bad "$name (sed changed nothing)"; return; fi
   SRCH=$T/tgm; still=
@@ -3440,8 +3461,10 @@ tgmut "M250 mut: test-guard.sh fails open on a missing lib.sh again" 's/lib.sh" 
 reset
 # ---- mutation rows for config-check and its readers (docs/plans/pr-e2.md M254-M292; M268 and M274 cannot be built, see the PR report)
 fmut() { # fmut NAME "ROWS" FILE EXPR [FILE EXPR]... : copy of hooks/ with FILE edited by sed EXPR; every listed row must stop passing
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   name=$1; rows=$2; shift 2
   rm -rf "$T/fm"; cp -R "$HP" "$T/fm"
+  rows_ctl "$name" "$T/fm" rrun $rows || { HD=$HP; return 0; }
   while [ $# -ge 2 ]; do
     sed "$2" "$HP/$1" > "$T/fm/$1.new"
     if cmp -s "$HP/$1" "$T/fm/$1.new"; then bad "$name (sed changed nothing in $1)"; return; fi
@@ -3465,6 +3488,7 @@ awk_quad() { # awk_quad cat|len : true when this awk is measurably quadratic for
 }
 qmut() { # qmut cat|len NAME ROWS FILE EXPR... : fmut, or an n/a pass when this awk is not quadratic for that operation
   _k=$1; shift
+  local ROWS_WANT=$ROWS_WANT; rows_row "$1" || return 0
   if awk_quad "$_k"; then fmut "$@"; else ok "$1 (n/a on this awk: the mutant is not slow here)"; fi
 }
 fmut "M254 mut: rule (a) removed" "cf1 cf3 cf5 cf6 cf8" $CC 's#^plugin_off() {$#plugin_off() { return 1#'
@@ -3522,12 +3546,14 @@ jmut "M272 mut: hooks.json ConfigChange tail back to no || true" 's#config-check
 HD=$HP; reset
 
 # the same cases against the install.sh copy: the sentinel is present, no plugin is enabled
+if [ "$ROWS_N" = 0 ]; then
 io=$(RB_HOOKS_DIR=$IH "$BASH_BIN" "$0" 2>&1)
 printf '%s\n' "$io" | grep '^FAIL' | sed 's/^/[installed copy] /'
 it=$(printf '%s\n' "$io" | grep '^passed ' | tail -1)
 ip=${it#passed }; ip=${ip%%,*}; ifl=${it##*failed }
 case $ip$ifl in ''|*[!0-9]*) bad "installed copy: suite did not report totals" ;; *) PASS=$((PASS+ip)); FAIL=$((FAIL+ifl)); echo "installed copy: passed $ip, failed $ifl" ;; esac
+elif [ "$ROWS_PASS" = 1 ]; then rows_half "installed copy" "$IH"
+fi
 fi
 
-echo "passed $PASS, failed $FAIL"
-[ "$FAIL" -eq 0 ]
+rows_end

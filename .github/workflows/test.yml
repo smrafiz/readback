@@ -20,12 +20,13 @@ jobs:
           - os: macos-latest
             shell: /bin/bash
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       # Each suite's output is kept in suites.log for the tests badge; pipefail keeps a failing suite failing.
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-install.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-replay.sh 2>&1 | tee -a suites.log
+      - run: set -o pipefail; ${{ matrix.shell }} tests/test-rows.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-hooks.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-bypass.sh 2>&1 | tee -a suites.log
       - run: set -o pipefail; ${{ matrix.shell }} tests/test-toggle.sh 2>&1 | tee -a suites.log
