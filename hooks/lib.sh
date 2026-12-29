@@ -32,11 +32,22 @@ rb_dup_user() {
 
 # rb_git ARGS : git -C PROJ in a subshell with every GIT_* variable dropped (a settings env block is untrusted; no globbing of env names, odd names do not print), no fsmonitor, no lazy fetch,
 # no transport, no prompt, stderr dropped. Only ever called with cat-file: no index read, no hooks, no textconv or filters.
+# Bounded: git runs in the background with the caller's stdin passed on (a background job would get /dev/null); a watchdog kills it after 1 s
+# (include.path naming a FIFO, a stuck mount), so the call returns 137, a git failure, and the hook never reaches its own timeout through git.
+# The watchdog is killed when git ends first; its sleep (no output, no pipe of the caller) runs out within 1 s on its own. Job notices go to /dev/null.
 rb_git() (
   unset GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_EXEC_PATH GIT_CEILING_DIRECTORIES
   set -f
   for rb_v in $(compgen -e); do case $rb_v in GIT_*) unset "$rb_v" 2>/dev/null ;; esac; done
-  GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 exec git -C "$PROJ" -c core.fsmonitor=false -c protocol.allow=never "$@" 2>/dev/null
+  exec 3<&0 2>/dev/null
+  GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 git -C "$PROJ" -c core.fsmonitor=false -c protocol.allow=never "$@" <&3 3<&- &
+  rb_gp=$!
+  exec 3<&-
+  ( sleep 1; kill -9 $rb_gp ) >/dev/null </dev/null &
+  rb_wp=$!
+  wait $rb_gp; rb_rc=$?
+  kill $rb_wp
+  exit $rb_rc
 )
 
 # rb_gitent : 0 when PROJ or a parent (up to /) holds a .git entry (directory, file or link) and the nearest one is the person's own;
@@ -64,8 +75,8 @@ rb_tracked() {
   return 2
 }
 
-# rb_row : column 3 of the READBACK.md row named "Hooks off", read like cell() in scripts/readback-tier.sh; status 3 no row, 4 ambiguous
-rb_row() { head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | rb_rowp; }
+# rb_row : column 3 of the READBACK.md row named "Hooks off", read like cell() in scripts/readback-tier.sh; status 3 no row (or READBACK.md is not a regular file), 4 ambiguous
+rb_row() { [ -f "$PROJ/READBACK.md" ] || return 3; head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | rb_rowp; } # a regular file only: a FIFO would block the read
 # rb_rowp : rb_row's parser; READBACK.md text on stdin
 rb_rowp() {
   tr -d '\r' | awk -F'|' -v k="Hooks off" '
@@ -405,6 +416,7 @@ rb_field() {
 
 # rb_gates : one gate command prefix per line, from READBACK.md (never executed)
 rb_gates() {
+  [ -f "$PROJ/READBACK.md" ] || return 0 # a regular file only: a FIFO would block the read
   head -c 65536 "$PROJ/READBACK.md" 2>/dev/null | awk -F'|' '
     { n=$2; gsub(/^[ \t]+|[ \t]+$/, "", n) }
     n=="Targeted test" || n=="Full suite" || n=="New warnings" || n=="Secret scan" {
