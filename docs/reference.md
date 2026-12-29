@@ -13,6 +13,7 @@
 | [skills/readback-triage](../skills/readback-triage/SKILL.md) | Re-run MUST reproductions, sort findings, apply caps |
 | [skills/readback-handoff](../skills/readback-handoff/SKILL.md) | Write the note that starts the next session clean |
 | [skills/readback-init](../skills/readback-init/SKILL.md) | Draft `READBACK.md` from the repo's own files; never overwrites, never runs a command it finds |
+| [agents/](../agents/) | Three Claude Code agents: a reviewer with no tool to write with, a planner and a builder (plugin, or `install.sh`; not `--agents`) |
 | [hooks/](../hooks/hooks.json) | Four plain-bash hooks (plugin, or `install.sh`): test integrity, evidence before "done", repeated gate failures, and the session-start rule load. See [hooks.md](hooks.md) |
 | [templates/](../templates/) | `READBACK.md` template, reviewer brief, issues list, replay log |
 | [replay.md](replay.md), [scripts/](../scripts/) | Measure readback on your own bug history |

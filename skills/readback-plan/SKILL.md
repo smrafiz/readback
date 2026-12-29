@@ -28,4 +28,8 @@ Unknown rows: <list or none>
 
 ## Rules
 - No row says "works correctly". Expected values are literal.
+- Cite file:line for every claim about current code.
+- Run each row against the base and record the result. Mark a row that already passes "guard".
+- Give each edit as literal OLD and NEW text.
+- Give each "closed" or "held" claim a row that attacks it.
 - Do not build in this step.

@@ -100,21 +100,11 @@ Match it to the T2 paths in your `READBACK.md`. It takes effect through `require
 
 ## 4. Read-only reviewer (Claude Code)
 
-A reviewer agent that has no tool to write with can't write. Define it in `.claude/agents/readback-reviewer.md`:
+A reviewer agent that has no tool to write with can't write. Readback ships one, [agents/readback-reviewer.md](../agents/readback-reviewer.md), with `tools: Read, Grep, Glob` and `model: opus`. The plugin names it `readback:readback-reviewer`; `install.sh` copies it to `.claude/agents/readback-reviewer.md`. `install.sh` keeps a `readback-reviewer.md` you already have there (`--force` backs it up and replaces it); on that route your file decides the tools, so check its `tools:` line, and that it has no `memory:` line (that adds Write and Edit). `/readback-review` falls back to any fresh read-only agent when neither exists, and then the limit is not enforced.
 
-```markdown
----
-name: readback-reviewer
-description: Fresh-context, read-only reviewer for readback-review rounds.
-tools: Read, Grep, Glob
-model: opus
----
-Follow the brief you are given. Report findings only; never edit.
-```
+With no `Bash`, the reviewer can't run commands, so the orchestrator must run the gates, compute the diff, and pass both in the brief. Readback's rule already says the orchestrator runs the gates. If the reviewer needs to run read-only probes, define your own agent with `Bash` and accept that only the local layer below stops it from writing.
 
-With no `Bash`, the reviewer can't run commands, so the orchestrator must run the gates, compute the diff, and pass both in the brief. Readback's rule already says the orchestrator runs the gates. If the reviewer needs to run read-only probes, give it `Bash` and accept that only the local layer below stops it from writing.
-
-Use `model: opus` for T2 reviews. For T1, a second definition with your mid-tier model, or `model: inherit`, follows `T1 reviewer:` in `READBACK.md`.
+The shipped `model: opus` suits T2 reviews. For T1, the orchestrator passes your mid-tier model in the call, following `T1 reviewer:` in `READBACK.md`.
 
 ## 5. Local guards (bypassable)
 

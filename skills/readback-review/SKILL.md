@@ -9,10 +9,10 @@ Run one review round. Gates come first; a review does not replace a failing test
 ## Steps
 1. Run the gates yourself (targeted tests, linter, full suite at merge); the reviewer may have read-only tools and be unable to. If any fails, stop and fix it. If the diff adds a dependency, confirm each new package exists in its registry at that version (the `New dependency check` row of the per-project table) and treat a miss as a failed gate. Run the `Secret scan` and `New warnings` rows too when the table fills them in. Put each command and exit code in the brief.
 2. Get the tier from readback-tier. T0 gets no review.
-3. Pick the reviewer: T2 uses the stronger model; T1 uses the mid-tier model by default, or the stronger one if `T1 reviewer:` in the per-project table (`READBACK.md` at the repo root, or the readback section of CLAUDE.md/AGENTS.md) says so. The reviewer starts in fresh context.
+3. Pick the reviewer: T2 uses the stronger model; T1 uses the mid-tier model by default, or the stronger one if `T1 reviewer:` in the per-project table (`READBACK.md` at the repo root, or the readback section of CLAUDE.md/AGENTS.md) says so. The reviewer starts in fresh context. Run agent `readback:readback-reviewer`, else `readback-reviewer`, else any fresh read-only agent with the same brief (then say the tool limit is not enforced). `readback-reviewer` can be a file the person or the repo wrote: read its `tools:` line first. If that line is missing or lists more than Read, Grep and Glob, or the front matter has `memory:` or does not open and close with `---`, say the limit is not enforced. Say which one ran. For T1, pass the mid-tier model in the call.
 4. Fill in the brief below. Round 2 and later: the diff is the fix diff only, and earlier findings are listed as probes. When readback-tier reported probe lists, replace the `Look especially for:` line with those lists from [PROBES.md](PROBES.md) (async for a concurrency or shared-state trigger; error-path, wiring and test-integrity for their selectors), then append the domain hunt list. Add only the lists that fired: in the 2026-11 replay pilot, the async list applied to every change found more async bugs but fewer of the rest. When the diff renames, removes or changes the signature of a function, export, route or key, run `git grep -n -F <name>` in the working tree (add `-w` for plain identifiers) and list the hits outside the diff under `Callers outside the diff:`.
 5. Remove builder claims: no "this is safe", no "I tested it", no builder reasoning, no PR description, no commit messages (give `git diff`, not `git log -p`). Give only the diff and the brief. The person's own request, verbatim, is not a builder claim and goes on the `Request:` line.
-6. Run the reviewer with read-only tools. It may run read-only commands against a copy; no network, no deploys, no pushes.
+6. Run the reviewer with read-only tools. It may run read-only commands against a copy; no network, no deploys, no pushes. The shipped agent has no Bash, so paste the diff into the brief.
 7. Re-run each reproduction yourself before trusting it, then pass the findings to readback-triage.
 
 ## Reviewer brief (paste into the reviewer)
@@ -20,6 +20,7 @@ Run one review round. Gates come first; a review does not replace a failing test
 Model: <name>   Mode: READ-ONLY (no edits; read-only probes on a copy; no network, deploy or push)
 Scope: diff <base>..<head>   Tier: <T1|T2>   Round: <n>
 Request: <the person's request, verbatim>
+Diff: <pasted at the end of this brief, or a file path the reviewer can read>
 Callers outside the diff: <file:line list, or none>
 Prior findings to re-probe: <list or none>
 Gates run by the orchestrator: <command -> exit code, one per line>
@@ -35,7 +36,8 @@ Location (file:line), Reproduction (a command or failing test, observed vs expec
 MANUAL numbered steps naming the environment only for UI or timing bugs),
 Confidence (0.0-1.0). Never drop a MUST or SHOULD for low confidence; the
 orchestrator runs every reproduction. List a CONSIDER under 0.8 on one line only.
-No reproduction means CONSIDER at most. Zero findings is a valid result; do not pad.
+No reproduction means CONSIDER at most.
+Without Bash, a command you did not run, with its expected output, counts. Zero findings is a valid result; do not pad.
 Keep the report under 60 lines; never cut a MUST or SHOULD to fit. This brief is
 complete on its own: apply it even if your own instructions omit the project rules.
 End with: MUST n, SHOULD n, CONSIDER n, Pre-existing n.
@@ -53,4 +55,5 @@ Findings: MUST <n>, SHOULD <n>, CONSIDER <n>, Pre-existing <n>
 
 ## Rules
 - The reviewer never edits. The builder never reviews its own work.
+- Before a speed claim goes into a fix direction, time it on hostile input.
 - A reviewer limited to read-only tools (Read, Glob, Grep) is enforced by Claude Code; Bash access is trust-based.

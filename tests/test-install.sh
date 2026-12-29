@@ -585,7 +585,7 @@ check "docs: test-guard input cap in known limits" grep -qF 'Hook input over 512
 check "P77 docs: rerun install.sh after updating" grep -qF 'After updating readback, rerun install.sh: until then an install.sh copy keeps the old matcher and does not check Bash or NotebookEdit.' "$ROOT/docs/enforcement.md"
 
 # each rule must fail with its line cut out: install.sh and settings-merge.sh copied with one edit
-MR=$T/mutroot; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/hooks" "$ROOT/rules" "$ROOT/skills" "$ROOT/scripts" "$ROOT/templates" "$MR/"; cp "$ROOT/install.sh" "$MR/install.sh"
+MR=$T/mutroot; rm -rf "$MR"; mkdir -p "$MR"; cp -R "$ROOT/agents" "$ROOT/hooks" "$ROOT/rules" "$ROOT/skills" "$ROOT/scripts" "$ROOT/templates" "$MR/"; cp "$ROOT/install.sh" "$MR/install.sh"
 imut() { # imut NAME FILE SED_EXPR ROW_FN
   name=$1; file=$2; expr=$3; fn=$4
   cp "$ROOT/install.sh" "$MR/install.sh"; cp "$ROOT/scripts/settings-merge.sh" "$MR/scripts/settings-merge.sh"
@@ -750,6 +750,84 @@ check "I74 a foreign ConfigChange group is kept through add and remove" f_i74
 check "I75 install --user writes the user-shaped ConfigChange command" f_i75
 check "I76 the no-python paste holds the ConfigChange command" f_i76
 imut "M275 mut: HOOK_NAMES without config-check" install.sh 's/^HOOK_NAMES="\(.*\) config-check"/HOOK_NAMES="\1"/' f_i72
+
+# AG1-AG18 (docs/plans/pr-b2.md): the three shipped agents, their install and uninstall, and the skill rules
+AD=$ROOT/agents
+AGENT_NAMES="readback-reviewer readback-planner readback-builder"
+ag_fm() { awk 'NR==1{if($0!="---")exit 1; next} $0=="---"{c=1; exit} !/^[A-Za-z_-]+: [^ ]/{exit 1} END{exit !c}' "$1"; }
+ag_head() { ag_fm "$1" && sed -n '2,/^---$/p' "$1" | sed '$d'; } # the lines between the two --- lines
+f_ag1() { for a in "$AD"/*.md; do [ -f "$a" ] && ag_fm "$a" || return 1; done; }
+ag_tools() { ag_head "$AD/$1.md" | grep -qxF "tools: $2"; }
+f_ag2() { ag_tools readback-reviewer 'Read, Grep, Glob' && ag_tools readback-planner 'Read, Grep, Glob, Bash, Write' && ag_tools readback-builder 'Read, Grep, Glob, Bash, Edit, Write'; }
+f_ag3() { for a in $AGENT_NAMES; do k=$(ag_head "$AD/$a.md" | sed 's/:.*//' | LC_ALL=C sort | tr '\n' ' '); [ "$k" = 'description model name tools ' ] || return 1; done; }
+ag_id() { ag_head "$AD/$1.md" | grep -qxF "name: $1" && ag_head "$AD/$1.md" | grep -qxF "model: $2"; }
+f_ag4() { ag_id readback-reviewer opus && ag_id readback-planner opus && ag_id readback-builder sonnet; }
+f_ag5() { for a in $AGENT_NAMES; do v=$(ag_head "$AD/$a.md" | sed -n 's/^description: //p'); case $v in ''|[!A-Za-z]*|*': '*|*'#'*) return 1 ;; esac; done; }
+f_ag6() { [ "$(ls -A "$AD" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')" = 'readback-builder.md readback-planner.md readback-reviewer.md ' ]; }
+ag_row() { printf 'claude\tagents/%s.md' "$1"; } # its manifest line
+f_ag7() { fresh; runi --project "$PP" >/dev/null 2>&1 || return 1
+  for a in $AGENT_NAMES; do cmp -s "$ROOT/agents/$a.md" "$PP/.claude/agents/$a.md" && grep -qxF "$(ag_row $a)" "$PP/.claude/.readback-installed" || return 1; done; }
+f_ag8() { fresh; mkdir -p "$PP/.claude/agents"; echo mine > "$PP/.claude/agents/readback-reviewer.md"
+  out=$(runi --project "$PP" 2>&1); rc=$?
+  [ $rc -eq 0 ] && [ "$(cat "$PP/.claude/agents/readback-reviewer.md")" = mine ] && printf '%s\n' "$out" | grep -q 'differs, skipped.*agents/readback-reviewer\.md' && ! grep -qxF "$(ag_row readback-reviewer)" "$PP/.claude/.readback-installed"; }
+ag_has() { f=$ROOT/skills/$1/SKILL.md; shift; for p in "$@"; do grep -qF -- "$p" "$f" || return 1; done; }
+f_ag12() { f_ag7 || return 1; echo mine > "$PP/.claude/agents/other.md"; runi --project "$PP" --uninstall >/dev/null 2>&1 || return 1
+  for a in $AGENT_NAMES; do [ ! -e "$PP/.claude/agents/$a.md" ] || return 1; done; [ "$(cat "$PP/.claude/agents/other.md")" = mine ]; }
+f_ag12b() { f_ag7 || return 1; runi --project "$PP" --uninstall >/dev/null 2>&1; [ ! -e "$PP/.claude/agents" ]; }
+f_ag13() { f_ag7 || return 1; echo mine >> "$PP/.claude/agents/readback-planner.md"; runi --project "$PP" --uninstall >/dev/null 2>&1
+  grep -qx mine "$PP/.claude/agents/readback-planner.md" && grep -qxF "$(ag_row readback-planner)" "$PP/.claude/.readback-installed" && [ ! -e "$PP/.claude/agents/readback-reviewer.md" ]; }
+f_ag14() { fresh; runi --project "$PP" >/dev/null 2>&1; mkdir -p "$PP/.claude/agents"; echo mine > "$PP/.claude/agents/other.md"
+  printf 'claude\tagents/other.md\n' >> "$PP/.claude/.readback-installed"; out=$(runi --project "$PP" --uninstall 2>&1); rc=$?
+  [ $rc -eq 1 ] && [ -f "$PP/.claude/agents/other.md" ] && printf '%s\n' "$out" | grep -q 'rejected manifest entry.*agents/other\.md'; }
+f_ag15() { fresh; runi --project "$PP" >/dev/null 2>&1; echo mine > "$PP/.claude/victim.txt"; mkdir -p "$PP/.agents/agents"
+  cp "$ROOT/agents/readback-reviewer.md" "$PP/.agents/agents/readback-reviewer.md" || return 1
+  printf 'claude\tagents/../victim.txt\nagents\tagents/readback-reviewer.md\n' >> "$PP/.claude/.readback-installed"; out=$(runi --project "$PP" --uninstall 2>&1); rc=$?
+  [ $rc -eq 1 ] && [ -f "$PP/.claude/victim.txt" ] && [ -f "$PP/.agents/agents/readback-reviewer.md" ] && [ "$(printf '%s\n' "$out" | grep -c 'rejected manifest entry')" = 2 ]; }
+f_ag16() { fresh; mkdir -p "$PP/.claude" "$B/out"; ln -s "$B/out" "$PP/.claude/agents"; out=$(runi --project "$PP" 2>&1); rc=$?
+  [ $rc -eq 1 ] && [ -z "$(ls -A "$B/out")" ] && printf '%s\n' "$out" | grep -q 'symlink in path, skipped.*agents/readback-reviewer\.md'; }
+f_ag17() { fresh; runi --project "$PP" --agents >/dev/null 2>&1 || return 1; [ -d "$PP/.agents/skills" ] && [ ! -e "$PP/.agents/agents" ]; }
+f_ag18() { fresh; out=$(runi --project "$PP" --dry-run 2>&1)
+  for a in $AGENT_NAMES; do printf '%s\n' "$out" | grep -q "would copy .*/\.claude/agents/$a\.md" || return 1; done; [ -z "$(ls -A "$PP")" ]; }
+check "AG1 each agent: front matter opens and closes, key: value lines only" f_ag1
+check "AG2 each agent: the exact tools line" f_ag2
+check "AG3 each agent: the keys are name, description, tools, model" f_ag3
+check "AG4 each agent: name matches the file, model" f_ag4
+check "AG5 each agent: description is a plain YAML scalar" f_ag5
+check "AG6 agents/ holds exactly the three files" f_ag6
+check "AG7 install --project: agents copied and in the manifest" f_ag7
+check "AG8 a person's own reviewer agent is kept and not recorded" f_ag8
+check "AG9 readback-plan rules" ag_has readback-plan 'file:line for every' 'against the base' OLD 'attacks it'
+check "AG10 readback-triage waiver and timing rules" ag_has readback-triage 'Waived: ' 'never raise the bound'
+check "AG10b readback-handoff names the agents" ag_has readback-handoff 'Agents: '
+check "AG11 readback-review names the agent and asks for a timing" ag_has readback-review 'readback:readback-reviewer' 'hostile input'
+check "AG19 review: a non-plugin reviewer gets its tools line read" grep -qF 'read its `tools:` line first' "$ROOT/skills/readback-review/SKILL.md"
+check "AG20 brief: a Diff line in skill and template" sh -c "grep -q '^Diff: ' '$ROOT/skills/readback-review/SKILL.md' && grep -q '^Diff: ' '$ROOT/templates/reviewer-brief.md'"
+check "AG21 brief: an unrun command counts without Bash" sh -c "grep -qF 'Without Bash, a command you did not run' '$ROOT/skills/readback-review/SKILL.md' && grep -qF 'Without Bash, a command you did not run' '$ROOT/templates/reviewer-brief.md'"
+check "AG22 review: a memory line also ends the tool limit" grep -qF 'or the front matter has `memory:`' "$ROOT/skills/readback-review/SKILL.md"
+check "AG12 uninstall removes the agents and keeps the person's file" f_ag12
+check "AG12b uninstall leaves no empty agents folder" f_ag12b
+check "AG13 uninstall keeps an edited agent and its manifest line" f_ag13
+check "AG14 manifest line for another agent file: rejected" f_ag14
+check "AG15 traversal and the agents root: both rejected" f_ag15
+check "AG16 symlinked agents folder: nothing written through it" f_ag16
+check "AG17 --agents puts no agent file under .agents" f_ag17
+check "AG18 --dry-run lists the agents and writes nothing" f_ag18
+agmut() { # agmut NAME AGENT SED_EXPR ROW_FN... (each row must fail on a copy of agents/ with one edit)
+  name=$1; a=$2; expr=$3; shift 3
+  M=$T/agmut; rm -rf "$M"; mkdir -p "$M"; cp "$ROOT"/agents/*.md "$M/" 2>/dev/null
+  sed "$expr" "$ROOT/agents/$a.md" > "$M/$a.md" 2>/dev/null
+  if cmp -s "$ROOT/agents/$a.md" "$M/$a.md" || [ ! -s "$M/$a.md" ]; then bad "$name (sed changed nothing)"; return; fi
+  AD=$M
+  for fn in "$@"; do if "$fn"; then bad "$name ($fn still passes)"; else ok "$name ($fn)"; fi; done
+  AD=$ROOT/agents
+}
+agmut "AGM1 mut: Bash added to the reviewer" readback-reviewer 's/^tools: Read, Grep, Glob$/tools: Read, Grep, Glob, Bash/' f_ag2
+agmut "AGM2 mut: tools misspelled tool" readback-reviewer 's/^tools:/tool:/' f_ag2 f_ag3
+agmut "AGM3 mut: memory added" readback-reviewer 's/^model: opus$/&\
+memory: project/' f_ag3
+agmut "AGM4 mut: first --- removed" readback-reviewer '1d' f_ag1
+imut "AGM5 mut: valid_rel accepts any file under agents/" install.sh 's|agents/readback-reviewer.md[|]agents/readback-planner.md[|]agents/readback-builder.md)|agents/*)|' f_ag14
+
 
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

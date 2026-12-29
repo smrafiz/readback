@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# readback installer: copies the rule, skills and hooks from this clone into a project or user config.
+# readback installer: copies the rule, skills, Claude Code agents and hooks from this clone into a project or user config.
 # No network, no sudo, never edits CLAUDE.md or AGENTS.md. Hook entries go into <CFG>/settings.json through
 # scripts/settings-merge.sh (python3 or jq).
 set -u
@@ -124,7 +124,7 @@ root_dir() { case $1 in claude) printf '%s' "$CFG" ;; agents) printf '%s' "$AGEN
 HOOK_NAMES="lib test-guard claim-check gate-count session-start config-check"
 SENT_TEXT="installed by readback install.sh; the hooks here stand down when the readback plugin is enabled"
 
-# valid_rel NAME REL : only the shipped rule, readback skill files, the tier script, the toggle script (claude root only) and the hook files are acceptable
+# valid_rel NAME REL : only the shipped rule, readback skill files, the tier script, and (claude root only) the toggle script, the three agent files and the hook files are acceptable
 valid_rel() {
   case $2 in /*|*..*) return 1 ;; esac
   if [ "$1" = claude ] && [ "$2" = rules/readback.md ]; then return 0; fi
@@ -133,6 +133,7 @@ valid_rel() {
       hooks/readback/.installed) return 0 ;;
       hooks/readback/lib.sh|hooks/readback/test-guard.sh|hooks/readback/claim-check.sh|hooks/readback/gate-count.sh|hooks/readback/session-start.sh|hooks/readback/config-check.sh) return 0 ;;
       scripts/readback-toggle.sh) return 0 ;;
+      agents/readback-reviewer.md|agents/readback-planner.md|agents/readback-builder.md) return 0 ;;
     esac
   fi
   case $2 in skills/readback-*/?*|skills/readback/?*|scripts/readback-tier.sh) return 0 ;; esac
@@ -230,6 +231,11 @@ install_skills() {
     tg=$CFG/scripts/readback-toggle.sh
     if [ $DRY -eq 0 ] && ! linked_path "$tg" "$CFG" && cmp -s "$ROOT/scripts/readback-toggle.sh" "$tg"; then chmod 755 "$tg" 2>/dev/null; fi
   fi
+}
+
+# install_subagents : the Claude Code agent files, into <config>/agents (claude root only; not the .agents root of --agents)
+install_subagents() {
+  for sa in reviewer planner builder; do install_file claude "agents/readback-$sa.md"; done
 }
 
 # list_flags : readback-off flags are state in the user config, not installed files: print them, never delete them
@@ -388,6 +394,7 @@ say "scope: $SCOPE  target: $CFG"
 
 install_file claude rules/readback.md
 install_skills claude
+install_subagents
 if [ $AGENTS -eq 1 ]; then install_skills agents; fi
 install_hooks
 
@@ -410,6 +417,6 @@ if [ $HOOKS_DONE -eq 1 ]; then
   if [ "$SCOPE" = project ]; then say "Commit .claude/hooks/readback/ with .claude/settings.json so the hooks work for everyone."; fi
   say "To turn one off, set READBACK_HOOKS_OFF or the Hooks off row in READBACK.md; a reinstall re-adds an entry you deleted by hand."
 fi
-say "Use one route only: do not also install the Claude Code plugin (rule and skills would load twice)."
+say "Use one route only: do not also install the Claude Code plugin (rule, skills and agents would load twice)."
 [ $FAILED -eq 0 ] || exit 1
 exit 0
