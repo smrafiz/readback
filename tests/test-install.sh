@@ -45,6 +45,10 @@ check "triage: PR summary" grep -q "^## PR summary" "$ROOT/skills/readback-triag
 check "plan: saved to a file" grep -q "Save the plan to a file" "$ROOT/skills/readback-plan/SKILL.md"
 check "init skill: never overwrite" grep -q "never overwrite" "$ROOT/skills/readback-init/SKILL.md"
 check "init skill: confirm" grep -q "confirm" "$ROOT/skills/readback-init/SKILL.md"
+WF=$ROOT/.github/workflows/test.yml
+check "FR19 CI: one 45-minute limit" test "$(grep -c 'timeout-minutes: 45' "$WF")" = 1
+check "FR20 CI runs tests/test-rows.sh" grep -qF ' tests/test-rows.sh 2>&1 | tee -a suites.log' "$WF"
+check "FR20 CI runs test-hooks with no row ID" grep -qF ' tests/test-hooks.sh 2>&1 | tee -a suites.log' "$WF"
 check "template: new dependency row" grep -q "^| New dependency check |" "$ROOT/templates/PROJECT.md"
 sel="git diff -U0 --diff-filter=MD <base> -- <test paths> | grep -E '^-([^-]|$)'"
 check "tier: test-integrity selector command" grep -qF "$sel" "$ROOT/skills/readback-tier/SKILL.md"
