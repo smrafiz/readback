@@ -4,10 +4,10 @@ description: Use after a review round to run the reproductions, sort findings in
 ---
 # readback-triage
 
-Decide what happens to each finding. Only a MUST starts another round.
+Decide what happens to each finding. Only a MUST starts another round. Invoke this skill every round; never triage from memory.
 
 ## Steps
-1. Run each MUST reproduction against HEAD yourself and record the command and exit code; a person runs MANUAL steps. Do not trust a reviewer's "reproduced". If it does not fail, drop the finding and say so. A weakened-test MUST has no failing command: its reproduction is the diff hunk (`git diff <base> -- <test file>`), which you confirm by reading it.
+1. Run each MUST reproduction against HEAD yourself and record the command and exit code; a person runs MANUAL steps. Do not trust a reviewer's "reproduced". If it does not fail, drop the finding and say so. A weakened-test MUST has no failing command: its reproduction is the diff hunk (`git diff <base> -- <test file>`), which you confirm by reading it. A timed row that fails under load: record the load, rerun that row alone, never raise the bound.
 2. Classify:
    - MUST: security hole, data loss, hang, regression, broken behaviour, or a test deleted, skipped or loosened without the request asking for it. Blocks merge.
    - SHOULD: real, not blocking. Fix now only if about 10 added lines and it gets its own test; otherwise issues list.
@@ -18,7 +18,7 @@ Decide what happens to each finding. Only a MUST starts another round.
 5. At zero MUSTs, stop and write the issues list.
 
 ## Round caps
-Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. Pre-existing findings never count. A MUST open at the cap goes to a person, who picks one: split or re-plan the chunk (the default to recommend), waive the cap for one more round on the fix diff only (a narrow fix with a test that fails without it), or accept the risk in writing. Record each waiver in the issues list. No fix merges unreviewed unless a person waived its review in writing.
+Round caps: T0 none. T1: one review; if it finds a MUST, fix, then one re-review of the fix diff only (max 2). T2: R1 full diff, R2 fix diff only, R3 only if R2's MUST is in code the last fix wrote; hard cap 3. Pre-existing findings never count. A MUST open at the cap goes to a person, who picks one: split or re-plan the chunk (the default to recommend), waive the cap for one more round on the fix diff only (a narrow fix with a test that fails without it), or accept the risk in writing. Record each waiver in the issues list as `Waived: <finding or round> by <person>, <date>: "<their words>"`. No fix merges unreviewed unless a person waived its review in writing.
 
 ## Output format
 ```
@@ -29,7 +29,7 @@ CONSIDER: ...
 Pre-existing: ...
 Reproductions run: <finding -> command -> exit code, or MANUAL by <person>>
 Decision: <another round | merge-ready, awaiting a person | at cap: escalate to a person>
-Waivers: <round n waived by <person> for <fix>, or none>
+Waivers: <one `Waived:` line each, as in Round caps, or none>
 Review cost: <reviewer model and tokens or $ per round, as the tool reports it, or unknown>
 
 ## PR summary (for the person reviewing the PR; paste as is)

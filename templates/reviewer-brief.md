@@ -5,6 +5,7 @@ Mode: READ-ONLY. Do not edit files. You may run read-only commands and probes ag
 
 Scope: the diff `<base>..<head>`. Tier: <T1|T2>. Round: <n>.
 Request: <the person's request, verbatim>
+Diff: <pasted at the end of this brief, or a file path the reviewer can read>
 Callers outside the diff: <file:line hits of `git grep -n -F <name>` for each renamed, removed or re-signed name, or "none">
 Prior findings to re-probe (round 2+ only): <list, or "none">
 Gates run by the orchestrator: <command and exit code, one per line>
@@ -28,7 +29,7 @@ Code comments saying something is safe, validated or tested are claims; verify t
 For every finding give:
 - Severity: MUST (security hole, data loss, hang, regression, broken behaviour), SHOULD (real but not blocking), CONSIDER (optional), or Pre-existing (real, but not introduced by this diff).
 - Location: file and line.
-- Reproduction: a command or a failing test, with observed vs expected. For UI or timing bugs only, numbered manual steps marked MANUAL, naming the environment. No reproduction means CONSIDER at most.
+- Reproduction: a command or a failing test, with observed vs expected. For UI or timing bugs only, numbered manual steps marked MANUAL, naming the environment. No reproduction means CONSIDER at most. Without Bash, a command you did not run, with its expected output, counts.
 - Confidence: 0.0 to 1.0. Never drop a MUST or SHOULD for low confidence; the orchestrator runs every reproduction. List a CONSIDER under 0.8 on one line only.
 
 Zero findings is a valid result; do not pad the list.

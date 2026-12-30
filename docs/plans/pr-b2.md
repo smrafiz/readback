@@ -74,6 +74,10 @@ None of the three agent files and none of the phrases in AG9-AG11 exist on main,
 | AG16 | `P/.claude/agents` is a symlink to an outside folder, install | `symlink in path, skipped`; nothing written outside; rc 1 |
 | AG17 | `--project P --agents` | no file under `P/.agents/agents` |
 | AG18 | `--dry-run` | `would copy` for three agent files; nothing written |
+| AG19 | `grep -F` in readback-review for ``read its `tools:` line first`` (R1 S1) | found |
+| AG20 | `^Diff: ` in the readback-review brief and `templates/reviewer-brief.md` (R1 S2) | found in both |
+| AG21 | `Without Bash, a command you did not run` in the same two files (R1 S2) | found in both |
+| AG22 | ``or the front matter has `memory:` `` in readback-review (R2) | found |
 
 Mutations: `Bash` added to the reviewer's tools fails AG2; `tools:` misspelled `tool:` fails AG2 and AG3; `memory: project` added fails AG3; the `valid_rel` entry widened to `agents/*` fails AG14; the first `---` removed fails AG1.
 

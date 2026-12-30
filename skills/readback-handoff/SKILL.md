@@ -21,6 +21,7 @@ Long sessions carry old context on every call. End the session at a chunk bounda
 State: branch <b>, HEAD <sha>, tier <T>, review round <n>/<cap>
 Plan: <path of the readback-plan file, or none>
 Gates: <command> -> <result>
+Agents: <role> <agent name> <model>, one per round, or none
 Stuck on (after two failed attempts): <gate, what was tried, or none>
 Decided: <decision> because <reason>
 Rejected: <approach> because <reason>
